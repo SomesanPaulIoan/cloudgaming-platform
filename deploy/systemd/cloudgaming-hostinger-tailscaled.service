@@ -1,0 +1,19 @@
+[Unit]
+Description=CloudGaming private uplink in Tailscale userspace mode
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+DynamicUser=yes
+StateDirectory=cloudgaming-tailscale
+RuntimeDirectory=cloudgaming-tailscale
+RuntimeDirectoryMode=0700
+ExecStart=/opt/cloudgaming-tailscale/tailscaled --tun=userspace-networking --socket=/run/cloudgaming-tailscale/tailscaled.sock --state=/var/lib/cloudgaming-tailscale/tailscaled.state --socks5-server=127.0.0.1:11055 --port=0
+Restart=on-failure
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

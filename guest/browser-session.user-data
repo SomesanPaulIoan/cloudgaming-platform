@@ -1,0 +1,53 @@
+#cloud-config
+users: []
+ssh_pwauth: false
+disable_root: true
+growpart:
+  mode: auto
+  devices: ["/"]
+resize_rootfs: true
+runcmd:
+  - |
+    set -eu
+    phase=seed
+    report_failure() {
+      rc=$?
+      printf 'GAMING_STREAM_BOOTSTRAP_FAILED phase=%s exit=%s\n' "$phase" "$rc" >/dev/ttyS0
+      systemctl poweroff
+    }
+    trap report_failure 0
+    mkdir -p /run/browser-seed
+    mount -o ro LABEL=CIDATA /run/browser-seed
+    test -r /run/browser-seed/session
+    phase=install-selkies-local
+    if ! timeout 25s bash /run/browser-seed/install-selkies.sh --inside-disposable-guest /run/browser-seed/selkies.deb --offline; then
+      phase=wait-for-package-network
+      i=0
+      until ip -4 route show default | grep -q .; do
+        i=$((i+1)); test "$i" -lt 15; sleep 1
+      done
+      phase=package-index
+      timeout 40s apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=12 \
+        -o Acquire::https::Timeout=12 -o APT::Update::Error-Mode=any update -qq
+      phase=install-selkies
+      timeout 60s bash /run/browser-seed/install-selkies.sh --inside-disposable-guest /run/browser-seed/selkies.deb
+    fi
+    phase=configure-desktop
+    if blkid -L PCG_GTA3240220 >/dev/null; then
+      phase=mount-game-library
+      bash /run/browser-seed/configure-session.sh --inside-disposable-guest DP-0 --gta-pilot
+    elif blkid -L PCG_GTA271590 >/dev/null; then
+      phase=mount-game-library
+      bash /run/browser-seed/configure-session.sh --inside-disposable-guest DP-0 --gta-legacy-pilot
+    else
+      bash /run/browser-seed/configure-session.sh --inside-disposable-guest DP-0
+    fi
+    systemd-run --unit=pcg-browser-desktop --property=KillMode=control-group /bin/bash /run/browser-seed/browser-desktop.sh
+    systemd-run --unit=pcg-browser-vsock /usr/bin/python3 /run/browser-seed/selkies-vsock.py
+    phase=wait-for-stream
+    i=0
+    until ss -H -ltn 'sport = :8080' | grep -q '127.0.0.1:8080'; do
+      i=$((i+1)); test "$i" -lt 75; sleep 2
+    done
+    echo GAMING_STREAM_BOOTSTRAPPED >/dev/ttyS0
+    trap - 0

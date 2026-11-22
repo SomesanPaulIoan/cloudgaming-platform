@@ -1,0 +1,12 @@
+[Unit]
+Description=CloudGaming public HTTPS domain origin
+
+[Service]
+Type=exec
+Environment=PCG_PUBLIC_GATEWAY=1
+Environment=PCG_PRIVATE_GUEST_ORIGIN=https://gaming.example.net
+ExecStart=%h/private-cloud-gaming/launch-browser.sh https://cloudgaming.ro
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

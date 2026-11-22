@@ -1,0 +1,21 @@
+{
+	admin off
+	auto_https disable_redirects
+	https_port 51443
+	servers {
+		protocols h1 h2
+	}
+}
+
+cloudgaming.ro {
+	bind 192.0.2.31
+
+	tls {
+		issuer acme {
+			disable_http_challenge
+			alt_tlsalpn_port 51443
+		}
+	}
+
+	reverse_proxy 127.0.0.1:8876
+}

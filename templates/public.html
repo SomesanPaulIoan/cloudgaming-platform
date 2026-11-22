@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>CloudGaming.ro · {{ {'confirm':'Confirmare email', 'google':'Conectare Google', 'contact':'Contact', 'termeni':'Termeni', 'confidentialitate':'Confidențialitate', 'cookies':'Cookies'}[page] }}</title>
+<link rel="stylesheet" href="/static/main.css">
+<link rel="stylesheet" href="/static/landing.css?v=2">
+<meta name="robots" content="noindex, follow">
+<script defer src="/static/public.js?v=access-1"></script>
+</head>
+<body class="premium">
+<header class="site-header"><div class="header-inner"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>CloudGaming.ro</a><a href="/">← Prezentare</a></div></header>
+<main class="shell">
+<article class="surface legal-card">
+{% if page == "contact" %}
+  <p class="eyebrow">Contact</p><h1>Cum te putem ajuta?</h1>
+  <p>Trimite-ne o întrebare despre cont, ore sau sesiunea ta. Îți răspundem la adresa de email indicată.</p>
+  <form id="contact-form" method="post">
+    <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+    <label>Mesaj<textarea name="message" rows="6" minlength="10" maxlength="3000" required></textarea></label>
+    <p class="muted">Evită să incluzi parole sau date de autentificare. Vezi <a href="/confidentialitate">politica de confidențialitate</a>.</p>
+    <button class="button button-primary">Trimite mesajul</button>
+  </form>
+{% elif page == "confirm" %}
+  <p class="eyebrow">Contul tău</p><h1>Confirmă adresa de email</h1>
+  <p>Confirmă numai dacă tu ai cerut deschiderea contului.</p>
+  <form id="confirm-form" method="post">
+    <label>Parola aleasă la înscriere<input name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required></label>
+    <button class="button button-primary" type="submit" id="confirm-email">Confirmă adresa</button>
+  </form>
+  <p><a href="/#login">Mergi la conectare</a></p>
+{% elif page == "google" %}
+  <h1>Contul CloudGaming.ro</h1>
+  <p role="status">{{ google_message }}</p>
+  <p><a href="/#login">Înapoi la conectare</a></p>
+{% elif page == "termeni" %}
+  <p class="eyebrow">Versiune {{ terms_version }}</p><h1>Termenii pilotului privat</h1>
+  <h2>Acces și timp de joc</h2><p>Accesul la pilot se solicită prin formular. Activarea are loc după verificarea adresei și aprobarea unui administrator. Pachetele acordă timp de utilizare gratuit, fără plată și fără valoare monetară. Pornirea depinde de disponibilitatea configurației. La jocul pe loc, timpul se consumă când desktopul este pregătit. La rezervare, întregul interval se debitează la confirmare, inclusiv dacă este folosit parțial sau deloc.</p>
+  <h2>Sesiuni și salvări</h2><p>Păstrarea datelor depinde de joc și de tipul sesiunii. În sesiunile compatibile, Vault poate păstra progresul din GTA V Enhanced. Salvează în joc, închide-l și lasă sincronizarea să se finalizeze înainte de oprire.</p>
+  <h2>Conturi și jocuri</h2><p>Folosește propriile conturi și licențe pentru Steam și jocuri. Respectă regulile serviciilor terțe și folosește calculatorul pentru activități autorizate.</p>
+  <p>Pentru întrebări despre pilot, folosește <a href="/contact">formularul de contact</a>.</p>
+{% elif page == "confidentialitate" %}
+  <p class="eyebrow">Acces pilot</p><h1>Confidențialitate</h1>
+  <h2>Datele folosite de platformă</h2><p>Platforma folosește adresa de email și parola stocată sub formă de hash pentru cont, înregistrează acceptarea termenilor și păstrează istoricul sesiunilor și al creditelor. Pentru cererile de acces păstrăm și mesajul către administrator, adresa confirmată și starea aprobării. Dacă alegi Google, folosim adresa verificată și identificatorul contului Google pentru autentificare. Formatul mesajelor de contact include adresa de răspuns și textul trimis.</p>
+  <h2>Utilizare și acces</h2><p>Folosim datele pentru autentificare, confirmarea emailului, administrarea sesiunilor și răspunsurile la solicitări. Administratorii pilotului pot consulta conturile și mesajele. Când este configurată, trimiterea confirmării folosește furnizorul de email ales pentru pilot.</p>
+  <h2>Sesiunea de gaming</h2><p>Playerul transmite imaginea, sunetul și comenzile între browser și calculatorul de gaming. În sesiunile compatibile, platforma păstrează salvări pentru restaurarea progresului. Steam și celelalte servicii deschise din VM își aplică propriile politici.</p>
+  <p>Pentru acces, corectare sau ștergere a datelor din pilot, folosește <a href="/contact">formularul de contact</a>.</p>
+{% else %}
+  <p class="eyebrow">Acces pilot</p><h1>Politica de cookies</h1>
+  <h2>Autentificare</h2><p>Cookie-ul <code>__Host-pcg-auth</code> păstrează sesiunea de conectare timp de până la 12 ore. Îl eliminăm la deconectare.</p>
+  <h2>Acces la desktop și preferințe</h2><p>Gateway-ul setează cookie-ul temporar <code>__Secure-pcg-stream</code>, limitat la ruta desktopului, pentru a permite accesul la stream. Accesul se autorizează pentru intervale de până la 15 minute și este revocat la încheierea sesiunii. Selkies păstrează în browser preferințele de afișare și input. Le poți elimina din setările Chrome pentru acest site.</p>
+  <p>Pilotul folosește stocarea pentru autentificare și funcționarea desktopului. Site-ul nu încarcă servicii de publicitate sau de analiză.</p>
+{% endif %}
+<p id="public-message" role="status"></p>
+</article>
+</main>
+<footer class="site-footer"><a href="/">CloudGaming.ro</a><nav aria-label="Informații"><a href="/contact">Contact</a><a href="/termeni">Termeni</a><a href="/confidentialitate">Confidențialitate</a><a href="/cookies">Cookies</a></nav></footer>
+</body>
+</html>

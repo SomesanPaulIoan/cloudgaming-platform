@@ -1,0 +1,158 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="description" content="Joacă din browser pe un PC cu placă video RTX dedicată. Alege jocul, placa video și timpul de joc.">
+<title>Contul meu · CloudGaming.ro</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/static/art/cloudgaming.png" type="image/png">
+<link rel="stylesheet" href="/static/main.css?v=ux-2">
+<link rel="stylesheet" href="/static/workspace.css?v=3">
+<script defer src="/static/session-state.js"></script>
+<script defer src="/static/main.js?v=access-notices-1"></script>
+</head>
+<body class="workspace" data-dashboard="1">
+<a class="skip-link" href="#content">Sari la conținut</a>
+<header class="site-header">
+  <div class="header-inner">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>CloudGaming<span class="brand-suffix">.ro</span></span></a>
+    <nav id="app-nav" aria-label="Contul CloudGaming.ro" hidden>
+      <a href="#jocuri" data-view="jocuri">Jocuri</a>
+      <a href="#ore" data-view="ore">Ore de joc</a>
+      <a href="#riguri" data-view="riguri">GPU-uri</a>
+      <a id="admin-nav" href="#administrare" data-view="administrare" hidden>Administrare</a>
+      <details class="account-menu" id="account-menu">
+        <summary class="button button-quiet"><span>Cont <span class="account-menu-expanded-label">și activitate</span></span></summary>
+        <div class="surface account-menu-items">
+          <a href="#rezervari" data-view="rezervari">Rezervări</a>
+          <a href="#salvari" data-view="salvari">Salvările mele</a>
+          <a href="#istoric" data-view="istoric">Istoric</a>
+          <a href="/">Prezentare</a>
+          <button class="button button-quiet" id="logout" type="button">Ieși din cont</button>
+        </div>
+      </details>
+    </nav>
+  </div>
+</header>
+<main class="shell" id="content" tabindex="-1">
+  <p id="notice" class="notice" role="status" hidden></p>
+  <div class="account-loading surface" id="account-loading">
+    <p id="account-loading-message" role="status">Se încarcă datele contului…</p>
+    <button id="retry-account" type="button" class="button button-quiet" hidden>Reîncearcă</button>
+  </div>
+
+  <div id="account" hidden>
+    <aside class="surface session-banner" id="session-banner" aria-label="Sesiunea curentă" hidden>
+      <div><p class="eyebrow">Sesiunea ta</p><strong id="session-summary"></strong></div>
+      <a class="button button-primary" id="resume" hidden>Continuă sesiunea</a>
+    </aside>
+    <section id="ore" data-panel hidden>
+      <div class="section-heading"><div><p class="eyebrow">Portofel</p><h1>Ore de joc</h1><p class="muted">Adaugă ore gratuite în portofel. Timpul nefolosit rămâne în cont.</p></div><span class="badge" id="wallet-balance"></span></div>
+      {% if public_admin %}<p class="wallet-limit" id="wallet-limit">Poți adăuga până la {{ free_hours_limit }} ore gratuite într-un interval de 24 de ore. <span id="wallet-remaining"></span></p>{% endif %}
+      <div class="package-grid" id="packages">
+        {% for hours in packages %}
+        <article class="surface package"><p class="eyebrow">Pachet de timp</p><h2>{{ hours }} <small>ore</small></h2><p>Gratuit</p><button class="button button-primary" type="button" data-hours="{{ hours }}" aria-label="Adaugă {{ hours }} ore gratuit">Adaugă {{ hours }} ore <span aria-hidden="true">＋</span></button></article>
+        {% endfor %}
+      </div>
+      <section class="surface history-card"><h2>Istoricul orelor</h2><ul id="ledger" class="data-list"></ul></section>
+    </section>
+
+    <section id="istoric" data-panel hidden>
+      <div class="section-heading"><div><p class="eyebrow">Activitate</p><h1>Sesiuni de joc</h1></div></div>
+      <section class="surface history-card"><ul id="sessions" class="data-list"></ul></section>
+    </section>
+
+    <section id="riguri" data-panel hidden>
+      <div class="section-heading"><div><h1>GPU-uri</h1><p class="muted">Verifică ce plăci sunt libere, ocupate sau rezervate. Alege jocul din bibliotecă pentru a porni o sesiune.</p></div></div>
+      <div class="inventory-controls">
+        <label>Filtrează după stare<select id="gpu-status-filter"><option value="all">Toate plăcile</option><option value="ready">Disponibile</option></select></label>
+        <p id="gpu-inventory-count" class="muted" role="status"></p>
+      </div>
+      <section class="surface history-card"><ul id="rig-inventory" class="data-list"></ul></section>
+    </section>
+    <section id="rezervari" data-panel hidden>
+      <div class="section-heading"><div><h1>Rezervă o placă video</h1>
+        <p class="muted">Alege placa și intervalul. Debitul se face integral din sold la confirmare, inclusiv dacă folosești doar o parte din interval.</p></div></div>
+      {% if not bookings_enabled %}<p class="notice">Rezervările cu debit se activează după următoarea actualizare a streamingului.</p>{% endif %}
+      <p id="booking-access" class="surface access-banner muted" hidden>Rezervările se activează când contul primește acces la lansarea jocurilor.</p>
+      <div class="admin-grid">
+        <form id="booking-form" class="surface admin-form">
+          <h2>Interval nou</h2>
+          <label>Placă video<select name="gpu" required></select></label>
+          <label>Data și ora de început<input type="datetime-local" name="starts" required></label>
+          <label>Data și ora de sfârșit<input type="datetime-local" name="ends" required></label>
+          <p id="booking-zone" class="muted"></p>
+          <p class="muted">Între 30 min și 8 h. Rezervă cu cel puțin 15 min înainte.</p>
+          <p id="booking-price" class="muted" aria-live="polite"></p>
+          <button class="button button-primary" type="submit" {% if not bookings_enabled %}disabled{% endif %}>Confirmă și debitează intervalul</button>
+          <p class="form-message" id="booking-message" role="status"></p>
+        </form>
+        <section class="surface history-card"><h2>Rezervările mele</h2><ul id="bookings" class="data-list"></ul></section>
+      </div>
+    </section>
+    <section id="jocuri" data-panel hidden>
+      <header class="library-hero">
+        <div class="section-heading">
+          <div><h1>Biblioteca de jocuri</h1><p class="muted">Alege jocul și placa video, apoi intră în Steam din sesiune.</p></div>
+        </div>
+        <div class="library-toolbar">
+          <p id="name" class="muted"></p>
+          <a class="badge balance-link" href="#ore">Sold <span id="balance">—</span></a>
+          <button class="button button-primary" id="rig3-webrtc-play" type="button" hidden>Testează WebRTC · RTX 5080</button>
+          <span class="muted" id="rig3-webrtc-feedback" role="status"></span>
+        </div>
+      </header>
+      <aside class="surface access-banner" id="pilot-access" hidden>
+        <div><strong>Acces la sesiuni pilot</strong><p class="muted">Contul tău poate consulta biblioteca. Lansarea jocurilor este disponibilă momentan participanților la pilot.</p></div>
+        <a class="button button-quiet" href="/contact">Întreabă despre acces</a>
+      </aside>
+      <div id="game-booking" class="library-toolbar" hidden>
+        <span id="game-booking-label"></span>
+        <button id="clear-game-booking" type="button" class="button button-quiet">Renunță la selecție</button>
+      </div>
+      <div class="game-library-layout">
+        <div id="game-library" class="game-cards" aria-label="Ediții disponibile"><p class="muted" role="status">Încărcăm biblioteca…</p></div>
+        <section id="game-details" class="surface game-details" aria-labelledby="game-title" hidden>
+          <h2 id="game-title"></h2>
+          <p id="game-build-info" class="muted"></p>
+          <p id="game-save-status" class="game-save-status" hidden></p>
+          <div id="game-launch-controls">
+          <label for="game-gpu">Placă video</label>
+          <select id="game-gpu" aria-describedby="game-availability"></select>
+          <button id="start-game" type="button" class="button button-primary" disabled>Joacă <span aria-hidden="true">→</span></button>
+          <p id="game-availability" class="muted" aria-live="polite"></p>
+          <a href="#ore" id="game-add-time" hidden>Adaugă ore gratuite →</a>
+          </div>
+          <p id="game-start-message" class="form-message" role="status"></p>
+        </section>
+      </div>
+    </section>
+    <section id="salvari" data-panel hidden>
+      <div class="section-heading"><div><h1>Salvările mele</h1><p class="muted">Aici vezi salvarea curentă pentru fiecare joc sincronizat. Platforma o încarcă automat la pornirea unei sesiuni compatibile.</p></div></div>
+      <section class="surface history-card"><ul id="game-saves" class="data-list"></ul></section>
+    </section>
+    <section id="administrare" data-panel hidden>
+      <div class="section-heading"><div><p class="eyebrow">Controlul platformei</p><h1>Administrare</h1></div></div>
+      <section class="surface history-card"><h2>Cereri de acces</h2>
+        <p class="muted">Poți activa un cont după ce solicitantul își confirmă adresa.</p>
+        <p id="access-review-count" class="muted" role="status"></p>
+        <ul id="access-requests" class="data-list"></ul>
+        <p id="access-review-message" role="status"></p>
+      </section>
+      {% if not public_admin %}
+      <div id="admin-tools" hidden>
+      <div class="admin-grid">
+        <form id="create" class="surface admin-form"><h2>Creează cont</h2><label>Adresă de email<input name="email" type="email" autocomplete="email" maxlength="254" required></label><label>Parolă temporară<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><label>Confirmă parola<input name="password_confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label><button class="button button-primary">Creează cont</button></form>
+        <form id="credit" class="surface admin-form"><h2>Acordă ore</h2><label>Cont<select name="account" required></select></label><label>Ore<select name="hours"><option>2</option><option selected>10</option><option>50</option><option>100</option></select></label><button class="button button-primary">Acordă ore</button></form>
+      </div>
+      <section class="surface history-card"><h2>Mesaje de contact</h2><ul id="contact-inbox" class="data-list"></ul></section>
+      <section class="surface history-card"><h2>Inventar GPU</h2><p class="muted" id="rig"></p><ul id="gpus" class="data-list"></ul></section>
+      </div>
+      {% endif %}
+    </section>
+  </div>
+</main>
+<footer class="site-footer"><a href="/">CloudGaming.ro</a><nav aria-label="Informații"><a href="/contact">Contact</a><a href="/termeni">Termeni</a><a href="/confidentialitate">Confidențialitate</a><a href="/cookies">Cookies</a></nav></footer>
+</body>
+</html>

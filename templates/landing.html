@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CloudGaming.ro — Gaming performant direct în browser</title>
+<meta name="description" content="Joacă din browser pe hardware NVIDIA RTX. Descoperă biblioteca, salvările și accesul la pilotul CloudGaming.ro.">
+{% if not indexable %}<meta name="robots" content="noindex, follow">{% endif %}
+<link rel="canonical" href="{{ public_origin }}/">
+<link rel="icon" href="/static/art/cloudgaming.png" type="image/png">
+<link rel="stylesheet" href="/static/main.css?v=ux-2">
+<link rel="stylesheet" href="/static/landing.css?v=5">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ro_RO">
+<meta property="og:site_name" content="CloudGaming.ro">
+<meta property="og:title" content="CloudGaming.ro — Gaming performant direct în browser">
+<meta property="og:description" content="Jocurile tale, pe hardware NVIDIA RTX, direct în browser. Descoperă pilotul CloudGaming.ro.">
+<meta property="og:url" content="{{ public_origin }}/">
+<meta property="og:image" content="{{ public_origin }}/static/art/cloudgaming-og.jpg">
+<meta property="og:image:alt" content="CloudGaming.ro pe fundalul unei scene de curse originale">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="CloudGaming.ro — Gaming performant direct în browser">
+<meta name="twitter:description" content="Jocurile tale, pe hardware NVIDIA RTX, direct în browser.">
+<meta name="twitter:image" content="{{ public_origin }}/static/art/cloudgaming-og.jpg">
+<script defer src="/static/main.js?v=access-notices-1"></script>
+<script defer src="/static/landing.js?v=1"></script>
+</head>
+<body class="premium" data-dashboard="0">
+<a class="skip-link" href="#content">Sari la conținut</a>
+{% set sections = [('platforma','Platforma'),('cum-functioneaza','Cum funcționează'),('performanta','Performanță'),('jocuri-disponibile','Jocuri'),('preturi','Prețuri'),('faq','FAQ')] %}
+<header class="premium-header">
+  <div class="wrap header-row">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>CloudGaming<span>.ro</span></a>
+    <button class="menu-button" type="button" aria-expanded="false" aria-controls="premium-nav" hidden>Meniu <span aria-hidden="true">☰</span></button>
+    <nav id="premium-nav" aria-label="Navigație principală">
+      {% for id, title in sections %}<a href="#{{ id }}">{{ title }}</a>{% endfor %}
+      <a class="button action-outline" data-account-link data-signed-out-label="Conectare" href="#login">Conectare</a>
+    </nav>
+    <a class="button action-primary header-cta" data-access-link href="{{ '#cont-nou' if registration_enabled else '/contact' }}">Solicită acces</a>
+  </div>
+</header>
+<main id="content" tabindex="-1">
+  <div class="wrap"><p id="notice" class="notice" role="status" hidden></p></div>
+  <section class="hero wrap" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <p class="pilot-label"><span></span> Acces pilot</p>
+      <h1 id="hero-title">Jocurile tale.<br>Puterea RTX.<br><em>Direct în browser.</em></h1>
+      <p>Joacă pe un calculator de gaming la distanță, de pe laptopul sau desktopul pe care îl ai deja. Jocurile rulează pe hardware NVIDIA RTX din infrastructura noastră.</p>
+      <div class="actions">
+        <a class="button action-primary" data-access-link href="{{ '#cont-nou' if registration_enabled else '/contact' }}">Solicită acces <span aria-hidden="true">↗</span></a>
+        <a class="button action-outline" href="#cum-functioneaza">Cum funcționează</a>
+      </div>
+    </div>
+    <figure class="hero-visual">
+      <div class="stream-frame">
+        <div class="stream-chrome"><span aria-hidden="true">● ● ●</span><span>CloudGaming.ro <b> / </b> Player</span></div>
+        <picture>
+          <source media="(max-width: 600px)" srcset="/static/art/cloudgaming-hero-small.webp">
+          <img src="/static/art/cloudgaming-hero.webp" alt="Mașină sport pe un drum de munte la apus, într-o scenă de joc ilustrativă" width="1440" height="810" fetchpriority="high">
+        </picture>
+        <div class="stream-chrome stream-bottom"><span>▣ &nbsp; Desktop la distanță</span><span>NVIDIA RTX &nbsp; ↗</span></div>
+      </div>
+      <figcaption>Ilustrație a playerului · Scenă originală</figcaption>
+    </figure>
+  </section>
+
+  <div class="value-strip"><div class="wrap"><span>▣ &nbsp; Direct din browser</span><span>◇ &nbsp; GPU RTX dedicat</span><span>◈ &nbsp; Folosești contul tău Steam</span></div></div>
+
+  <section id="platforma" class="wrap section">
+    <div class="section-copy"><p class="kicker">Platforma</p><h2>Gaming performant.<br>Hardware la distanță.</h2><p>Resursele de gaming sunt alocate pentru sesiunea ta. Pe dispozitivul tău rulează playerul din browser.</p></div>
+    <div class="grid features">
+      {% for icon, title, copy in [
+        ('▣','Putere NVIDIA RTX','Jocul rulează pe o placă video dedicată sesiunii tale. Poți alege dintre RTX 5080, RTX 4090 sau RTX 4080.'),
+        ('⌘','Direct din browser','Experiență exact ca pe un calculator performant, direct în browserul tău!'),
+        ('↗','Fără upgrade-uri costisitoare','Cu o conexiune bună la internet, dispozitivul tău se transformă într-un PC de gaming ultraperformant.'),
+        ('◇','Resurse dedicate','Pe durata sesiunii primești acces la un calculator ultraperformant dedicat ție!'),
+        ('◈','Jocurile tale','Trebuie să ai un cont Steam cu acces la jocul pe care îți dorești să-l joci.'),
+        ('≋','Streaming interactiv','Calitatea și răspunsul la comenzi depind de joc, browser și conexiune.')
+      ] %}
+      <article class="panel"><span class="tile-icon" aria-hidden="true">{{ icon }}</span><h3>{{ title }}</h3><p>{{ copy }}</p></article>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section id="cum-functioneaza" class="section band">
+    <div class="wrap">
+      <div class="section-copy">
+        <p class="kicker">Cum funcționează</p>
+        <h2>Un PC de gaming ultra-performant.<br>Într-un tab de browser.</h2>
+        <p>Deschizi browserul și preiei controlul unui PC de gaming performant. Jocul rulează pe placa RTX dedicată sesiunii tale, iar tu controlezi calculatorul integral, direct de pe dispozitivul pe care îl ai deja.</p>
+      </div>
+      <ol class="grid steps">
+        <li class="panel"><span aria-hidden="true">01</span><h3>Alege ce vrei să joci</h3><p>Intră în cont și alege un titlu din bibliotecă. Jocul este deja instalat pe server.</p></li>
+        <li class="panel"><span aria-hidden="true">02</span><h3>Pornește PC-ul de gaming</h3><p>Alege o placă RTX disponibilă pentru jocul tău sau lasă platforma să aleagă automat. Îți pregătim calculatorul pentru sesiune.</p></li>
+        <li class="panel"><span aria-hidden="true">03</span><h3>Intră în joc din browser</h3><p>Deschide sesiunea, conectează-te în Steam cu propriul cont și lansează jocul. Poți trece în fullscreen direct din player.</p></li>
+      </ol>
+      <div class="signal" aria-label="Traseul streamingului"><strong>Browserul tău</strong><span aria-hidden="true">↔</span><strong>Imagine, sunet și comenzi</strong><span aria-hidden="true">↔</span><strong>PC-ul de gaming cu RTX</strong></div>
+    </div>
+  </section>
+
+  <section id="performanta" class="wrap section">
+    <div class="section-copy"><p class="kicker">Performanță</p><h2>Hardware puternic.<br>Fără să-l cumperi.</h2><p>Configurațiile pe care le poți alege depind de joc, de accesul contului și de disponibilitate. Selectorul din bibliotecă îți arată opțiunile când pornești.</p>{% if gpu_count %}<p><strong>{{ gpu_count }}</strong> plăci conectate la pilot în momentul acesta.</p>{% endif %}</div>
+    <div class="grid hardware">
+      {% for gpu in catalog %}
+      <article class="panel hardware-card {{ gpu.id }}"><span class="hardware-brand">NVIDIA GEFORCE</span><h3>{{ gpu.name }}</h3><div class="hardware-metrics">{% if gpu.count is not none %}<p class="memory">{{ gpu.count }} <span>{{ 'placă' if gpu.count == 1 else 'plăci' }} în inventar</span></p>{% endif %}<p class="memory">{{ gpu.vram }} <span>GB VRAM</span></p></div></article>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section id="jocuri-disponibile" class="section band">
+    <div class="wrap">
+      <div class="section-copy"><p class="kicker">Biblioteca pilotului</p><h2>Jocuri pregătite pe server.</h2><p>Jocurile din bibliotecă se lansează cu propriul cont Steam și cu licența potrivită. Autentificarea Steam se face în sesiunea de joc.</p></div>
+      <div class="game-filters" role="group" aria-label="Filtre pentru jocuri" hidden>
+        <button class="button action-outline" type="button" data-genre="all" aria-pressed="true">Toate</button>
+        <button class="button action-outline" type="button" data-genre="enhanced" aria-pressed="false">Enhanced</button>
+        <button class="button action-outline" type="button" data-genre="legacy" aria-pressed="false">Legacy</button>
+      </div>
+      <div class="grid game-grid">
+        {% for game in games %}
+        <article class="panel library-tile" data-genres="{{ game.style }}">
+          <div class="game-art {{ game.style }}" aria-hidden="true"></div>
+          <div class="game-copy"><p class="kicker">Lume deschisă · Mod poveste</p><h3>{{ game.title }}</h3><p>{{ game.description }}</p></div>
+        </article>
+        {% else %}
+        <p class="panel">Consultă biblioteca din cont pentru jocurile și configurațiile accesibile în pilot.</p>
+        {% endfor %}
+      </div>
+      <a class="button action-outline library-link" href="#login" data-account-link>Intră în cont</a>
+    </div>
+  </section>
+
+  <section class="wrap section">
+    <div class="section-copy"><p class="kicker">Dispozitive și conexiune</p><h2>Jocul e pe server.<br>Tu ești la comenzi.</h2></div>
+    <div class="grid features device-grid">
+      <article class="panel"><span class="tile-icon" aria-hidden="true">▱</span><h3>MacBook</h3><p>Testat în Chrome pe macOS, cu imagine, sunet, tastatură și mouse.</p></article>
+      <article class="panel"><span class="tile-icon" aria-hidden="true">▣</span><h3>Laptopuri și PC-uri Windows</h3><p>Chrome este browserul recomandat pentru testare. Validarea Windows este în curs.</p></article>
+      <article class="panel"><span class="tile-icon" aria-hidden="true">≋</span><h3>WebRTC</h3><p>Imaginea și sunetul ajung în browser. Comenzile se întorc către calculatorul de gaming. Pe sesiunile compatibile, media circulă direct când rețeaua permite.</p></article>
+    </div>
+  </section>
+
+  <section id="preturi" class="section band"><div class="wrap price-layout">
+    <div class="section-copy"><p class="kicker">Prețuri</p><h2>Timp de joc.<br>Fără achiziții în pilot.</h2><p>Prețurile și planurile vor fi anunțate la lansare. Accesul la pilot este pe bază de aprobare.</p></div>
+    <article class="panel price-card"><p class="kicker">Pilot</p><h3>Ore de joc gratuite</h3><p>În cont poți adăuga timp de test și consulta soldul. Configurația GPU depinde de joc și de disponibilitate. Jocurile necesită licențe proprii.</p>{% if bookings_enabled %}<p>O rezervare confirmată consumă din sold întregul interval ales.</p>{% endif %}<a class="button action-primary" data-access-link href="{{ '#cont-nou' if registration_enabled else '/contact' }}">Solicită acces</a></article>
+  </div></section>
+
+  <section class="wrap section"><div class="section-copy"><p class="kicker">Comparație</p><h2>Mai puțină grijă pentru hardware.</h2></div>
+    <div class="panel comparison"><table><caption class="sr-only">PC propriu și CloudGaming.ro</caption><thead><tr><th scope="col">Experiență</th><th scope="col">PC propriu</th><th scope="col">CloudGaming.ro</th></tr></thead><tbody>
+      {% for label, pc, cloud in [
+        ('Placă video','Achiziție proprie','Hardware la distanță'),
+        ('Upgrade-uri','Le gestionezi tu','Gestionate de platformă'),
+        ('Instalarea jocului','De regulă, pe PC','Pe calculatorul de gaming'),
+        ('Internet','Depinde de joc','Necesar pe durata sesiunii'),
+        ('Cost','Achiziție și întreținere','Ore pilot gratuite; tarife la lansare')
+      ] %}<tr><th scope="row">{{ label }}</th><td>{{ pc }}</td><td>{{ cloud }}</td></tr>{% endfor %}
+    </tbody></table></div>
+  </section>
+
+  <section id="faq" class="section band"><div class="wrap faq-layout">
+    <div class="section-copy"><p class="kicker">FAQ</p><h2>Întrebări frecvente.</h2><p>Ai o întrebare despre pilot? <a href="/contact">Scrie-ne.</a></p></div>
+    <div class="faq-list">{% for question, answer in faq %}<details><summary>{{ question }}</summary><p>{{ answer }}</p></details>{% endfor %}</div>
+  </div></section>
+
+  <section class="wrap section">
+    <div class="final-cta"><div><h2>PC-ul tău poate rămâne același.</h2><p>Încearcă gaming-ul în browser pe hardware-ul CloudGaming.ro.</p></div><a class="button action-primary" data-access-link href="{{ '#cont-nou' if registration_enabled else '/contact' }}">Solicită acces ↗</a></div>
+    {% include 'landing-account.html' %}
+  </section>
+</main>
+<footer class="premium-footer"><div class="wrap footer-grid">
+  <div><a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>CloudGaming<span>.ro</span></a><p>Gaming direct din browser, pe infrastructură NVIDIA RTX.</p></div>
+  <nav aria-label="Platforma">{% for id, title in sections %}<a href="#{{ id }}">{{ title }}</a>{% endfor %}</nav>
+  <nav aria-label="Cont și informații"><a href="#login" data-account-link data-signed-out-label="Conectare">Conectare</a>{% if registration_enabled %}<a href="#cont-nou">Înregistrare</a>{% endif %}<a href="/contact">Contact</a><a href="/termeni">Termeni</a><a href="/confidentialitate">Confidențialitate</a><a href="/cookies">Politica de cookies</a></nav>
+  <p class="copyright">© {{ year }} CloudGaming.ro</p>
+</div></footer>
+</body>
+</html>

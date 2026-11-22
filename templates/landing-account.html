@@ -1,0 +1,31 @@
+    <section class="surface login-card" id="login">
+      <div><h2>Intră în cont</h2><p class="muted">Deschide biblioteca, verifică orele disponibile și continuă o sesiune activă.</p></div>
+      <form id="login-form" method="post">
+        <label>Adresă de email<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
+        <label>Parolă<input name="password" type="password" autocomplete="current-password" required></label>
+        <button class="button button-primary" type="submit">Intră în cont <span aria-hidden="true">→</span></button>
+        {% if google_enabled %}<button type="button" class="button button-quiet" id="google-login">Conectează-te cu Google</button>{% endif %}
+        <p id="login-message" class="form-message" role="status"></p>
+        {% if registration_enabled %}<a href="#cont-nou">Solicită acces</a>{% endif %}
+      </form>
+    </section>
+    {% if registration_enabled %}
+    <section class="surface login-card" id="cont-nou">
+      <div>
+        <h2>Solicită acces</h2>
+        <p class="muted">Creează un cont și confirmă adresa de email. După confirmare, pilot sau un alt administrator îți va analiza cererea și va activa contul dacă o aprobă.</p>
+        {% if not mail_configured %}<p class="muted">Poți trimite cererea acum. Confirmarea prin email va fi disponibilă după activarea serviciului de email.</p>{% endif %}
+      </div>
+      <form id="register" method="post">
+        <label>Adresă de email<input type="email" name="email" autocomplete="email" maxlength="254" required></label>
+        <label>Parolă<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+        <label>Confirmă parola<input name="password_confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+        <label>Mesaj pentru administrator<textarea name="message" rows="3" maxlength="1000" required>Bună, pilot! Te rog să-mi aprobi cererea de acces la platformă.</textarea></label>
+        <label class="terms-check"><input type="checkbox" name="terms" value="{{ terms_version }}" required><span>Accept <a href="/termeni">termenii pilotului</a> și am citit <a href="/confidentialitate">politica de confidențialitate</a>.</span></label>
+        <button class="button button-primary">Trimite cererea</button>
+        {% if google_enabled %}<button type="button" class="button button-quiet" id="google-signup">Solicită acces cu Google</button>{% endif %}
+        {% if mail_configured %}<button type="button" class="button button-quiet" id="resend">Retrimite confirmarea emailului</button>{% endif %}
+        <p class="form-message" id="register-message" role="status"></p>
+      </form>
+    </section>
+    {% endif %}

@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sesiune de joc · CloudGaming.ro</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/static/art/cloudgaming.png" type="image/png">
+<link rel="stylesheet" href="/static/main.css">
+<link rel="stylesheet" href="/static/workspace.css?v=2">
+<script defer src="/static/session-state.js"></script>
+<script defer src="/static/gaming.js?v=stream-benchmark-5"></script>
+</head>
+<body class="workspace session-page">
+<main class="gaming" data-session="{{ session_id }}">
+  <header class="gaming-tools">
+    <div class="session-label"><a class="back" href="/cont#jocuri">← Biblioteca de jocuri</a><strong>Sesiune de joc · {{ model | replace("NVIDIA GeForce ", "") | replace("RTX 4080 SUPER", "RTX 4080") }}</strong></div>
+    <span class="badge" id="status" role="status">Verificăm sesiunea…</span>
+    <div class="gaming-time">
+      <span id="time"></span>
+      <button class="button button-quiet" id="extend" aria-haspopup="dialog" disabled hidden>Extinde</button>
+    </div>
+    <button class="button button-primary" id="connect" disabled>Deschide calculatorul</button>
+    <button class="button button-quiet" id="fullscreen" disabled>Fullscreen</button>
+    <button class="button button-quiet" id="game-mode" title="Fullscreen cu mouse capturat · Control + Shift + X" disabled>Mod joc</button>
+    <button class="button button-quiet" id="quality-toggle" aria-expanded="false" aria-controls="quality-panel" hidden>Conexiune</button>
+    <button class="button button-quiet" id="stop" disabled>Încheie sesiunea</button>
+  </header>
+  <dialog class="time-dialog surface" id="time-dialog" aria-labelledby="time-dialog-title">
+    <div class="time-dialog-header">
+      <h2 id="time-dialog-title">Extinde timpul de joc</h2>
+      <form method="dialog"><button class="button button-quiet" aria-label="Închide dialogul">✕</button></form>
+    </div>
+    <p class="muted">Pachetul se adaugă în sold, fără plată.</p>
+    <div class="time-options">
+      {% for hours in packages %}
+      <button class="button button-primary" type="button" data-hours="{{ hours }}">Adaugă {{ hours }} ore</button>
+      {% endfor %}
+    </div>
+    <p id="time-feedback" role="status"></p>
+  </dialog>
+  <p class="time-warning" id="time-warning" role="status" hidden></p>
+  <section class="quality-panel" id="quality-panel" aria-label="Calitatea conexiunii" hidden>
+    <div id="quality-metrics">Așteptăm măsurători din player…</div>
+  </section>
+  {% if pilot_private_url %}
+  <p class="game-alert">Sesiunea pilot se deschide prin <a href="{{ pilot_private_url }}">dashboardul privat Tailscale</a>. Autentifică-te mai întâi acolo.</p>
+  {% endif %}
+  <p id="game-alert" class="game-alert" role="alert" hidden></p>
+  <section class="session-stage" id="session-stage">
+    <div class="surface stage-card">
+      <p class="eyebrow">Calculatorul tău</p>
+      <h1 id="stage-title">Verificăm sesiunea…</h1>
+      <p class="muted" id="stage-description">Preluăm ultima stare de la agent.</p>
+      <p class="stage-clock" id="stage-clock"></p>
+      <ol class="stage-steps" id="stage-steps" aria-label="Etapele pornirii" hidden>
+        <li>Rezervarea calculatorului</li>
+        <li>Pregătirea plăcii video</li>
+        <li>Pregătirea stocării și pornirea Ubuntu</li>
+        <li>Verificarea streamingului</li>
+        <li>Desktop disponibil</li>
+      </ol>
+      <details id="stage-history" hidden>
+        <summary>Timpii de pornire</summary>
+        <ul id="stage-events"></ul>
+      </details>
+    </div>
+  </section>
+  <div class="stream-viewport" id="stream-viewport" hidden>
+    <iframe name="gaming-player" title="Desktop Ubuntu" id="player"
+      allow="fullscreen; autoplay; gamepad; clipboard-read; clipboard-write"
+      sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms"
+      referrerpolicy="no-referrer"></iframe>
+  </div>
+</main>
+</body>
+</html>
