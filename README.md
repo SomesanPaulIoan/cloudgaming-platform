@@ -1,19 +1,19 @@
 # CloudGaming.ro
 
-Platformă de cloud gaming în browser cu GPU NVIDIA dedicat fiecărei sesiuni. Controllerul orchestrează sesiunile, iar VM-ul, GPU-ul și biblioteca de jocuri rulează pe rig-ul alocat.
+A browser-based cloud gaming platform with a dedicated NVIDIA GPU for each session. A central controller orchestrates sessions, while the VM, GPU, and game library run on the assigned rig.
 
-## Ce conține proiectul
+## Features
 
-- Dashboard Flask/Jinja și JavaScript, autentificare prin email, aprobare de conturi, notificări SMTP și portofel de timp cu date în PostgreSQL.
-- Scheduler multi-rig, provisioning Ubuntu prin QEMU/KVM și libvirt, PCI passthrough și recuperare per GPU pentru mining Pearl.
-- Streaming Selkies cu NVENC și suport pentru WebRTC/UDP direct sau WebSocket, în funcție de configurarea sesiunii. Sunshine și Moonlight oferă acces nativ alternativ.
-- Bibliotecă locală pe SSD, imagini de bază și discuri private copy-on-write. Vault-ul de salvări cu checksum și versiuni include un profil pilot pentru GTA V Enhanced.
+- Flask and Jinja dashboard with JavaScript, email sign-in, account approval, SMTP notifications, and a PostgreSQL-backed playtime wallet.
+- Multi-rig scheduling, Ubuntu VM provisioning with QEMU/KVM and libvirt, PCI passthrough, and per-GPU recovery for Pearl mining.
+- Selkies streaming with NVIDIA NVENC over direct WebRTC/UDP or WebSocket, depending on the session configuration. Sunshine and Moonlight provide an alternative native streaming option.
+- Local SSD game libraries, reusable base images, and private copy-on-write disks. The save vault uses checksums and versioning and includes a pilot profile for GTA V Enhanced.
 
-Browserul folosește gateway-ul HTTPS pentru autentificare și semnalizare. Cu ICE și UDP direct funcționale, media trece între browser și rig. Accesul la Steam și jocuri folosește contul și licențele utilizatorului.
+The browser uses the HTTPS gateway for authentication and signaling. When ICE establishes a direct UDP connection, media travels between the browser and the rig. Players sign in to Steam with their own accounts and use their own game licenses.
 
-## Pornire locală
+## Local setup
 
-Ai nevoie de Python 3 și de o bază PostgreSQL dedicată pentru dezvoltare. Creează baza și rolul local înainte de a executa comenzile.
+Install Python 3 and PostgreSQL, then create a dedicated development database and role before running these commands.
 
 ```sh
 python3 -m venv .venv
@@ -24,27 +24,27 @@ export APP_ORIGIN='http://127.0.0.1:8873'
 .venv/bin/gunicorn --bind 127.0.0.1:8873 app:app
 ```
 
-Comanda `app.py` inițializează schema și cere parola administratorului interactiv. Apoi deschide `http://127.0.0.1:8873/` și conectează-te cu acel cont. Pentru actualizări de schemă consultă `migrations/`.
+The `app.py` command initializes the schema and prompts for the administrator password. Open `http://127.0.0.1:8873/` and sign in with that account. See [migrations/](migrations/) for schema updates.
 
-Pentru email, setează `SMTP_HOST`, `SMTP_PORT` (implicit 465), `SMTP_FROM` și, dacă serverul cere autentificare, `SMTP_USER` și un secret SMTP injectat prin systemd sau prin mediu. Fluxul de notificări administrative este în `scripts/access_request_mailer.py`.
+To enable email, set `SMTP_HOST`, `SMTP_PORT` (defaults to 465), and `SMTP_FROM`. If your SMTP server requires authentication, set `SMTP_USER` and provide the SMTP password through a systemd credential or an environment variable. The [access request mailer](scripts/access_request_mailer.py) handles administrator notifications.
 
-## Organizarea sursei
+## Repository layout
 
-| Director sau modul | Conținut |
+| Path | Purpose |
 | --- | --- |
-| `app.py`, `templates/`, `static/` | API, autentificare și interfață |
-| `scheduler.py`, `lifecycle.py`, `browser_rig.py` | Alocare GPU și ciclul de viață al sesiunii |
-| `guest/`, `scripts/` | Pregătirea imaginilor, worker, biblioteci și streaming |
-| `game_vault.py`, `schema.sql`, `migrations/` | Salvări și persistență |
-| `deploy/`, `Caddyfile.cloudgaming.ro` | Exemple de configurare pentru servicii și reverse proxy |
-| `tests/` | Teste automate |
+| `app.py`, `templates/`, `static/` | API, authentication, and web interface |
+| `scheduler.py`, `lifecycle.py`, `browser_rig.py` | GPU allocation and session lifecycle |
+| `guest/`, `scripts/` | VM image preparation, workers, game libraries, and streaming |
+| `game_vault.py`, `schema.sql`, `migrations/` | Game saves and database schema |
+| `deploy/`, `Caddyfile.cloudgaming.ro` | Example service and reverse proxy configuration |
+| `tests/` | Automated tests |
 
-Configurația publică include identificatori și adrese demonstrative. Pentru un rig real trebuie inventariate dispozitivele și adaptate căile, identitățile, rețelele și porturile la host. Verifică per placă grupul IOMMU, resetarea și revenirea minerului înainte de activare. Păstrează agentul, libvirt, PostgreSQL și Vault pe rețeaua administrativă. Fișierele jocurilor, imaginile VM, datele utilizatorilor și configurația de producție se gestionează separat.
+The public configuration uses example addresses and identifiers. For a real rig, inventory its devices and adapt the paths, identities, networks, and ports. Check each GPU's IOMMU group, reset behavior, and mining recovery before enabling it. Keep the rig agent, libvirt, PostgreSQL, and the save vault on the management network. Manage game files, VM images, user data, and production configuration separately.
 
-## Teste
+## Tests
 
 ```sh
 .venv/bin/python -m unittest discover -s tests -v
 ```
 
-Pentru testele PostgreSQL setează `TEST_DATABASE_URL` către o bază izolată. Validarea pe rig real acoperă separat pornirea guestului, NVENC, streamingul și recuperarea GPU-ului.
+Set `TEST_DATABASE_URL` to an isolated PostgreSQL database to run the database integration tests. Test guest boot, NVENC, streaming, and GPU recovery separately on physical hardware.
