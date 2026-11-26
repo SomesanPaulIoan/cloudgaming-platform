@@ -1,0 +1,71 @@
+# CloudGaming.ro 2.0 · Stadiul implementării
+
+## Acces QA
+
+Branch `cloudgaming-v2`, worktree `~/cloudgaming-v2` pe Rig 2. Preview-ul catalogului este servit doar pe loopback, într-un proces separat și cu un cluster PostgreSQL dedicat. Sursa de producție și indexul Git inițial sunt în checkout-ul `~/private-cloud-gaming`. Commitul `a5a2e30` este snapshotul sursei înainte de 2.0. Nu conține `runtime/`, secrete din mediu sau date PostgreSQL.
+
+De pe un dispozitiv cu acces SSH prin Tailscale:
+
+```bash
+ssh -N -L 18442:127.0.0.1:18442 paul-ioan-somesan-rig-ai-2@100.106.202.56
+```
+
+Deschide [preview-ul privat](http://127.0.0.1:18442/). Contul de preview este diferit de conturile de producție. Credențialele sunt în `~/cloudgaming-v2/runtime/v2-preview-login` pe Rig 2, cu permisiuni 0600. SSH rămâne conform politicii existente. Preview-ul este temporar și nu pornește după reboot.
+
+### Steam pe un viitor ingress QA HTTPS
+
+Flagul `PCG_V2_QA=1` permite pagina `/qa/catalog` numai administratorilor autentificați. Aplicați migrarea în PostgreSQL QA, configurați originea HTTPS exactă în `APP_ORIGIN` și permiteți callbackul `/auth/steam/callback` pe același origin. Omiteți query stringul acestui callback din access log-urile ingress înainte de activare. Un cont CloudGaming pornește fluxul din **Conectează contul Steam**. Steam verifică utilizatorul pe propriul domeniu. Callbackul întoarce o pagină care retransmite aserțiunea prin POST same-origin și șterge parametrii din bara de adrese. Provocarea este legată atât de cont, cât și de sesiunea CloudGaming inițială.
+
+`PCG_STEAM_WEB_API_KEY` este opțională și se configurează doar în backend. Ea este necesară pentru biblioteca vizibilă, nu pentru OpenID. Cache-ul confirmă numai aplicațiile din catalogul propriu și expiră vizual după 24 de ore. `PCG_STEAM_AUTO_SYNC=1` activează reîmprospătarea controlată când proprietarul deschide catalogul; limita pentru cereri este de 5 minute per cont. Biblioteca privată sau indisponibilă este necunoscută. OpenID validează identitatea, iar clientul Steam Windows păstrează propria autentificare și verifică licența jocului. Utilizați butonul recomandat de Valve înainte de publicarea integrării. [Steam OpenID](https://steamcommunity.com/dev) · [GetOwnedGames](https://partner.steamgames.com/doc/webapi/IPlayerService) · [OpenID 2.0](https://openid.net/specs/openid-authentication-2_0.html)
+
+## Milestones
+
+| Etapă | Livrat | Rămas |
+|---|---|---|
+| 1 · Audit, branch și backup | Handoff, arhitectură Phase 20, planuri Windows și storage, sursă salvată local, Postgres QA separat | Backup DB live înainte de orice migrare live |
+| 2 · Windows și joc nativ | Reutilizare installer Q35/OVMF/TPM și worker de staging; verificare QCOW2 și manifest; instalare cu hash și Authenticode; probe PowerShell pentru lansarea GTA prin URI oficial și observarea ferestrei | ISO aprobat și driver media, boot real, agent persistent, QA VFIO pe RTX 4090 |
+| 3 · Windows în browser | Probă locală WGC per HWND → D3D11 NV12 → NVENC H.264 P3 | Proba pe Windows, audio WASAPI → Opus, signaling și WebRTC end-to-end, input, DTLS, reconectare |
+| 4 · Steam | Asociere, unlink, deduplicare, anti-replay, verificare provider, cache controlat pentru bibliotecă | Round-trip real cu cont Steam autorizat și ingress HTTPS QA; API key pentru date reale |
+| 5 · Catalog | Catalog PostgreSQL extensibil, favorite, căutare, filtrare, GTA Enhanced și Legacy cu drepturi în verificare, starea instalărilor per rig în schema QA | Imagini, pagini de detalii și lansare prin scheduler când există runtime calificat |
+| 6 · Izolare | Reutilizare structură AppLocker, lansator local cere utilizator standard interactiv și acceptă doar două AppID-uri; captează o fereastră explicită în proba locală | Politica efectivă și audit pe Windows, shell restricționat, separarea loginului, testarea dialogurilor/launcherelor |
+| 7 · Storage și salvări | Design QCOW2 imuabil cu overlay; manifest respinge imagini dependente, snapshoturi și fișiere externe | Discuri Steam Windows autorizate, NTFS fără scrieri comune, persistență selectivă Windows și teste A/B |
+| 8 · Player | Player-ul fullscreen anterior rămâne calea preferată de reutilizare | SDP, playback, pointer lock, gamepad și revenire în catalog cu fluxul Windows live |
+| 9 · Scheduler și credite | Politică de tranziții, timeout și gates pentru media și release; preview fără endpoint de sesiuni sau wallet | Conectare live la lease-uri, worker, readiness și sistemul de contorizare existent |
+| 10 · Administrare | Catalog numai pentru QA administrativ și model de disponibilitate per rig | Dashboard runtime, stare imagine, health streaming, acțiuni autorizate și audit |
+| 11 · Teste | Unit, integrare PostgreSQL izolată, test Chromium și regresii staging | Hardware, comparație Windows/Linux, redeploy, securitate guest și stres multi-VM |
+| 12 · Distribuire | Preview privat pe Rig 2 | Pilot RTX 4090, apoi calificare Rig 1 și Rig 3. Fără extindere până la E2E Rig 2 |
+
+## Factory Windows și pilot
+
+Ediția candidată este Windows 11 Enterprise x64 pentru un pilot izolat, folosind media de evaluare Microsoft dacă licența aplicabilă și contul permit exact această utilizare, sau media furnizată printr-un contract de testare. Microsoft oferă o evaluare de 90 de zile cu înregistrare. Actualizarea și maturitatea driverele GeForce impun validare pe buildul exact pe care îl înregistrăm în manifest. Calea nu semnează în numele utilizatorului și nu achiziționează licențe. [Microsoft Evaluation Center](https://www.microsoft.com/en-us/evalcenter/evaluate-windows-11-enterprise)
+
+1. Introduceți în workspace-ul QA media Microsoft și VirtIO din surse oficiale, cu SHA-256 verificat. Folosiți `windows_image.py` pentru builder izolat, cu disc privat, din [runbook-ul Windows existent](docs/WINDOWS11_STAGING.md). XML-ul are consolă pe loopback, OVMF Secure Boot, TPM 2.0 virtual și zero NIC la instalare. Nu utilizați console de producție. Confirmați mai întâi disponibilitatea swtpm pentru libvirt pe Rig 2.
+2. În audit mode, integrați VirtIO și NVIDIA prin pachete autorizate. Manifestul pentru Install-QAGamingPackages are câmpul `packages` cu o listă ordonată de `file`, `sha256`, `signer` (amprenta certificatului) și `arguments`. Directorul de staging este administrat exclusiv de operator. Scriptul validează toate pachetele înainte de prima instalare și semnalează rebootul guest-ului. Instalați Steam și launcherul prin pachetele lor oficiale; nu conectați conturi personale în builder. Adaptați versiunea NVIDIA după suportul verificat pentru Ada și Blackwell. [Drivere în Windows Setup](https://learn.microsoft.com/en-us/windows-hardware/manufacture/desktop/add-device-drivers-to-windows-during-windows-setup) · [VirtIO Windows](https://github.com/virtio-win/kvm-guest-drivers-windows) · [NVIDIA Drivers](https://www.nvidia.com/en-us/drivers/)
+3. Generalizați înaintea exportului QCOW2 read-only, păstrați manifestul pachetelor și validați cu `python windows_golden.py IMAGE SHA256 IMAGE_VERSION WINDOWS_BUILD PACKAGE_MANIFEST`. Un manifest produs este candidat QA, nu certificare de boot. Asigurați un profil standard local separat, fără autentificări, cache de credențiale sau date personale în golden. Versiunile coexistă până se eliberează toate overlay-urile dependente. [Microsoft Sysprep](https://learn.microsoft.com/windows-hardware/manufacture/desktop/sysprep--generalize--a-windows-installation?view=windows-11)
+4. Pe Rig 2, mapați o singură placă prin schedulerul existent, verificați lease, rezervări și procesele GPU înainte de oprirea minerului asociat, apoi atribuiți placa și funcția audio VFIO. Porniți 8 vCPU / 16 GiB, fără acces de administrare prin rețea publică. Per sesiune, overlay, TPM/NVRAM și egress proprii. Aplicați AppLocker și eliberați GPU numai după oprirea și curățarea confirmate. Păstrați rollback la versiunea anterioară.
+5. În guest, `Start-QAGame.ps1` cere cont neprivilegiat interactiv și lasă autentificarea oficială în Steam/Rockstar. Detectarea unei ferestre este o probă diagnostică. Calificați la nivel de proces, cale și publisher semnat, nu după titlul ferestrei. `Test-GameCapture.ps1` necesită GStreamer cu pluginurile D3D11/NVENC; probează local o fereastră de joc fără publicarea desktopului. Apoi integrați GStreamer WebRTC cu signalingul autentificat și validate endpointuri de intrare separate. Măsurați tile/game frame pacing, captură, encoder și egress/ingress, plus input-to-present. [GStreamer Windows capture](https://gstreamer.freedesktop.org/documentation/d3d11/d3d11screencapturesrc.html) · [NVENC D3D11](https://gstreamer.freedesktop.org/documentation/nvcodec/nvd3d11h264enc.html) · [GStreamer WebRTC](https://gstreamer.freedesktop.org/documentation/webrtc/)
+
+## Distribuire și validare
+
+- Rig 2: RTX 4090, 51000–51004, o singură placă pentru pilot. Comparație pe același GPU, scenă și setări între Linux/Selkies, Linux/Sunshine, Windows/Sunshine și Windows/WebRTC. Scenele se rulează și local în guest, fără stream. Corelați întârzierile deja observate după egress-ul software.
+- Rig 1: RTX 4080/4080 SUPER, 50000–50999. Validați driverul, funcția audio și fiecare slot. Placa boot VGA rămâne în spatele gate-ului existent. Recalificați densitatea CPU/RAM/SSD și porturile.
+- Rig 3: RTX 5080, 52000–52004. Confirmați driverul Windows cu Blackwell, NVENC, stocarea și resetul VFIO. Rollout pe fiecare rig sub flag după două sesiuni QA concurente, apoi capacitate graduală confirmată. Rig 4 exclus.
+- Preîncălzire: pregătiți manifest, sursă locală și overlay înainte de rezervare. O VM fără GPU poate fi investigată separat pentru boot; niciun pool cu GPU rezervat permanent până la măsurarea câștigului și a costului Pearl.
+- Verificați între două conturi autentificarea oficială, resetul complet, salvările pe alt rig, absența accesului la desktop, shutdown și restartul gateway/worker. Ecranele de login aprobate și fereastra jocului folosesc surse de captură separate. Depozitați exclusiv salvările și setările permise per joc. Nu reutilizați cache-urile Steam, Rockstar sau browser între clienți.
+
+## Aprobări de obținut înainte de lansare
+
+- **Microsoft**: regim commercial hosting, accesul remote al clienților externi pe Windows 11 virtualizat, ediția și drepturile de imagine/activare pentru fiecare utilizator/dispozitiv aplicabil. [Windows virtual desktops](https://www.microsoft.com/licensing/guidance/Windows-11-Licensing-for-Virtual-Desktops)
+- **NVIDIA**: confirmare scrisă pentru hosting comercial cu driverul efectiv utilizat pe aceste RTX. Licența GeForce publică include restricții privind hostingul comercial și deploymentul în datacenter. Verificați separat drepturile SDK/NVENC, redistribuirea pachetelor și hardware-ul permis. [Acordul driverului GeForce](https://www.nvidia.com/en-us/drivers/geforce-license/)
+- **Valve**: utilizarea Steam, API Terms, condiții OpenID și reproducerea clientului în imagine. Steam Cloud Play și opt-in-ul unui publisher pentru GeForce NOW nu transferă drepturile către CloudGaming.ro. [Subscriber Agreement](https://store.steampowered.com/subscriber_agreement/) · [Cloud Play](https://partner.steamgames.com/doc/features/cloudgaming)
+- **Rockstar și ceilalți publisheri**: drepturi de instalare/cache/replicare, utilizare prin streaming comercial și imagini de catalog, teritoriul și ediția. Autorizați QA per titlu cu cont legitim și verificați compatibilitatea anti-cheat pe configurația efectivă. [Rockstar Legal](https://www.rockstargames.com/legal)
+- **Componente open source**: înainte de distribuire, inventar din versiunile și pluginurile efectiv instalate, licențele QEMU/libvirt, GStreamer și pluginurile Rust, Selkies, Sunshine și driverele virtuale de input. Verificați obligațiile copiilor modificate, ale redistribuirii și drepturile codec separat. Păstrați proveniența, hashurile și notices.
+- **Privacy**: SteamID și semnalele de bibliotecă în politica de confidențialitate, scop, retenție, unlink, ștergere de cont și export. Evitați access logs pentru aserțiuni și nu stocați parolele sau tokenurile launcherelor.
+
+## Teste, blocaje și rollback
+
+- 7 teste noi trecute, inclusiv PostgreSQL real izolat și `qemu-img` real cu discuri sintetice. Providerul OpenID și biblioteca au fost dublate în testele de integrare. Endpointul public oficial Steam a răspuns HTTP 200; nu s-a efectuat login live.
+- 18 teste de regresie relevante pentru planul multi-VM și workerul Ubuntu. Chromium a trecut loginul QA, catalogul, căutarea, favoritele, layoutul la 390 px și accesul blocat la API-ul administrativ al preview-ului.
+- Nu a fost identificată o imagine Windows sau media VirtIO aprobată în directoarele QA verificate pe Rig 2. `swtpm` nu era în PATH. PowerShell și pipeline-ul nu au fost rulate în guest Windows. Lansarea GTA, WebRTC Windows, audio, input, salvările, load-testul și comparația Windows/Linux rămân deschise.
+- Preview rollback pe Rig 2: `systemctl --user stop cloudgaming-v2-preview.service`. Clusterul PostgreSQL izolat a fost pornit cu `pg_ctl` și socket sub `runtime/`; poate fi oprit separat cu `pg_ctl -D "$HOME/cloudgaming-v2/runtime/db" stop -m fast`. Pentru un ingress viitor, dezactivați `PCG_V2_QA` și retrageți ruta. Păstrați datele QA; SQL-ul de rollback refuză ștergerea tabelelor cu asocieri, favorite sau catalog modificat.
+- Nu a fost aplicată nicio migrare live. `https://cloudgaming.ro/health` a răspuns 200. Cei cinci mineri Pearl de pe Rig 2 erau activi. Nu s-a revendicat niciun GPU și nu s-au inițiat plăți.
