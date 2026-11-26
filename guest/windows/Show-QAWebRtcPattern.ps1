@@ -6,46 +6,60 @@ param(
     [string]$Endpoint
 )
 $ErrorActionPreference = 'Stop'
-Add-Type -AssemblyName System.Windows.Forms
-Add-Type -AssemblyName System.Drawing
-$form = [Windows.Forms.Form]::new()
-$form.Text = 'CloudGaming WGC test pattern'
-$form.Width = 1024
-$form.Height = 768
-$form.StartPosition = 'CenterScreen'
-$form.BackColor = [Drawing.Color]::FromArgb(26, 46, 80)
-$label = [Windows.Forms.Label]::new()
-$label.Font = [Drawing.Font]::new('Segoe UI', 30)
-$label.ForeColor = [Drawing.Color]::White
-$label.AutoSize = $true
-$form.Controls.Add($label)
-$timer = [Windows.Forms.Timer]::new()
-$timer.Interval = 16
+Add-Type -AssemblyName PresentationCore, PresentationFramework, WindowsBase
+$window = [Windows.Window]::new()
+$window.Title = 'CloudGaming WGC test pattern'
+$window.Width = 1024
+$window.Height = 768
+$window.WindowStartupLocation = 'CenterScreen'
+$canvas = [Windows.Controls.Canvas]::new()
+$canvas.Background = [Windows.Media.SolidColorBrush]::new([Windows.Media.Color]::FromRgb(26,46,80))
+$marker = [Windows.Shapes.Rectangle]::new()
+$marker.Width = 190
+$marker.Height = 90
+$marker.Fill = [Windows.Media.Brushes]::Cyan
+[Windows.Controls.Canvas]::SetTop($marker, 300)
+[void]$canvas.Children.Add($marker)
+$window.Content = $canvas
 $clock = [Diagnostics.Stopwatch]::StartNew()
-$timer.Add_Tick({
-    $label.Text = "CloudGaming WGC " + $clock.ElapsedMilliseconds
-    $label.Left = [int](20 + 200 * (1 + [Math]::Sin($clock.Elapsed.TotalSeconds * 2)))
-    $label.Top = 300
-    if ($clock.Elapsed.TotalSeconds -gt 100 -or ($process -and $process.HasExited)) { $form.Close() }
-})
-$form.Add_Shown({
+$samples = [Collections.Generic.List[double]]::new()
+$script:previousRender = $null
+$script:process = $null
+$handler = {
+    param($sender, $eventArgs)
+    $time = $eventArgs.RenderingTime.TotalMilliseconds
+    if ($script:previousRender -ne $null -and $time -gt $script:previousRender) {
+        $samples.Add($time - $script:previousRender)
+    }
+    $script:previousRender = $time
+    [Windows.Controls.Canvas]::SetLeft($marker, 30 + 280 * (1 + [Math]::Sin($clock.Elapsed.TotalSeconds * 2)))
+    if ($clock.Elapsed.TotalSeconds -gt 100 -or ($script:process -and $script:process.HasExited)) { $window.Close() }
+}
+$window.Add_ContentRendered({
+    if ($script:process) { return }
     $sender = Join-Path $PSScriptRoot 'Test-QAWebRtc.ps1'
     $errorLog = Join-Path $env:TEMP 'cloudgaming-wgc-outer.stderr'
     $script:process = Start-Process "$PSHOME\powershell.exe" -WindowStyle Hidden -PassThru -RedirectStandardError $errorLog -ArgumentList @(
         '-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',('"{0}"' -f $sender),
         '-Endpoint',$Endpoint,'-PatternWindowPid',$PID)
-    $null = $process.Handle
-    $timer.Start()
+    $null = $script:process.Handle
 })
+[Windows.Media.CompositionTarget]::add_Rendering($handler)
 try {
-    [void]$form.ShowDialog()
-    if ($process -and $process.HasExited) { exit $process.ExitCode }
-}
-finally {
-    $timer.Dispose()
-    if ($process -and -not $process.HasExited) {
-        $null = $process.WaitForExit(5000)
-        if (-not $process.HasExited) { Stop-Process -InputObject $process -Force }
+    [void]$window.ShowDialog()
+    if ($script:process -and $script:process.HasExited) { exit $script:process.ExitCode }
+} finally {
+    [Windows.Media.CompositionTarget]::remove_Rendering($handler)
+    if ($samples.Count) {
+        $ordered = @($samples | Sort-Object)
+        $index = [int][Math]::Min($ordered.Count - 1, [Math]::Floor($ordered.Count * 0.99))
+        $total = ($samples | Measure-Object -Sum).Sum
+        @{frames=$samples.Count;source_fps=[Math]::Round(1000*$samples.Count/$total,2);
+          source_p99_ms=[Math]::Round($ordered[$index],2);source_gaps_above_50ms=@($samples | Where-Object {$_ -gt 50}).Count} |
+           ConvertTo-Json -Compress | Set-Content (Join-Path $env:TEMP 'cloudgaming-wgc-render.json')
     }
-    $form.Dispose()
+    if ($script:process -and -not $script:process.HasExited) {
+        $null = $script:process.WaitForExit(5000)
+        if (-not $script:process.HasExited) { Stop-Process -InputObject $script:process -Force }
+    }
 }

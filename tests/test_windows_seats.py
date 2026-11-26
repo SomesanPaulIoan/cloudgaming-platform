@@ -40,6 +40,8 @@ class SeatTests(TestCase):
 
         with psycopg.connect(os.environ["PCG_V2_TEST_DATABASE_URL"],row_factory=dict_row) as conn:
             with conn.transaction(force_rollback=True):
+                conn.execute("""UPDATE v2_windows_seats SET mode='COLD_READY',session_owner=NULL
+                    WHERE rig='rig2' AND slot='01'""")
                 row = conn.execute("SELECT revision,mode FROM v2_windows_seats WHERE rig='rig2' AND slot='01'").fetchone()
                 self.assertEqual(row["mode"],"COLD_READY")
                 changed = persist_transition(conn,"rig2","01","MAINTENANCE",row["revision"])

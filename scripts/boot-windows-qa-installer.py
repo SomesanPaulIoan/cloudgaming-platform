@@ -139,6 +139,21 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
         vfio = ["-device", "pcie-root-port,id=qa-gpu,chassis=1",
                 "-device", "vfio-pci,host=0000:01:00.0,bus=qa-gpu,addr=0.0,multifunction=on",
                 "-device", "vfio-pci,host=0000:01:00.1,bus=qa-gpu,addr=0.1"]
+    game_devices = []
+    game_disk = workspace / "game-library/seat01-preparation.qcow2"
+    if resume and vfio_slot_01 and game_disk.exists():
+        if not guest_devices or not game_disk.is_file() or game_disk.is_symlink():
+            raise RuntimeError("Invalid Windows QA game overlay")
+        image = json.loads(subprocess.check_output(
+            ["qemu-img", "info", "--output=json", str(game_disk)], text=True, timeout=10))
+        expected = game_disk.parent / "base-empty-v1.qcow2"
+        if (image.get("format") != "qcow2" or image.get("full-backing-filename") != str(expected)
+                or image.get("virtual-size") != 8 * 1024**3 or expected.stat().st_mode & 0o222):
+            raise RuntimeError("Unexpected Windows QA game disk backing chain")
+        if free.free < free.total // 5 + remaining + 9 * 1024**3:
+            raise RuntimeError("Insufficient host headroom for the attached game disk")
+        game_devices = ["-drive", f"if=none,id=qa-games,format=qcow2,file={game_disk}",
+                        "-device", "usb-storage,id=qa-game-disk,drive=qa-games,bus=pcg-usb.0,serial=PCGQAGAMES01"]
     network_scope = qa_uplink() if qa_egress else nullcontext()
     with tempfile.TemporaryDirectory(prefix="pcg-v2-qmp-") as temporary, network_scope as netns:
         sockets = Path(temporary)
@@ -175,7 +190,7 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
                 "-device",f"ide-cd,drive=install,bus=ide.1,bootindex={1 if resume else 0}",
                 "-drive",f"if=none,id=virtio,media=cdrom,readonly=on,file={virtio}",
                 "-device","ide-cd,drive=virtio,bus=ide.2",
-                "-device","VGA",*vfio,*devices,"-vnc",f"unix:{workspace / 'vnc.sock'}",*network,
+                "-device","VGA",*vfio,*devices,*game_devices,"-vnc",f"unix:{workspace / 'vnc.sock'}",*network,
                 "-qmp",f"unix:{qmp},server=on,wait=off","-display","none","-S",
             ])
             wait_socket(qmp,qemu)

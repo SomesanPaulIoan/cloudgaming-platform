@@ -24,10 +24,16 @@ if ($PatternWindowPid) {
     $source = @('d3d11screencapturesrc','capture-api=wgc',"window-handle=$($handle.ToInt64())",
         '!','d3d11convert','!','video/x-raw(memory:D3D11Memory),format=NV12,width=1920,height=1080,framerate=60/1')
 }
-$pipeline = @('-m','whipclientsink','name=sender',"signaller::whip-endpoint=$Endpoint",'video-caps=video/x-h264','audio-caps=audio/x-opus'
+$pipeline = @('-v','whipclientsink','name=sender',"signaller::whip-endpoint=$Endpoint",'video-caps=video/x-h264','audio-caps=audio/x-opus'
 ) + $source + @(
-    '!','nvd3d11h264enc','preset=p3','bitrate=15000','bframes=0','gop-size=60','zerolatency=true','!',
-    'h264parse','config-interval=-1','!','video/x-h264,stream-format=byte-stream,alignment=au','!','sender.video_0',
+    '!','tee','name=captured',
+    'captured.','!','queue','max-size-buffers=2','max-size-time=0','max-size-bytes=0','leaky=downstream','!',
+    'fpsdisplaysink','name=capture_rate','video-sink=fakesink','text-overlay=false','sync=false','fps-update-interval=1000',
+    'captured.','!','queue','!','nvd3d11h264enc','preset=p3','bitrate=15000','bframes=0','gop-size=60','zerolatency=true','!',
+    'h264parse','config-interval=-1','!','video/x-h264,stream-format=byte-stream,alignment=au','!','tee','name=encoded',
+    'encoded.','!','queue','max-size-buffers=2','max-size-time=0','max-size-bytes=0','leaky=downstream','!',
+    'fpsdisplaysink','name=encode_rate','video-sink=fakesink','text-overlay=false','sync=false','fps-update-interval=1000',
+    'encoded.','!','queue','!','sender.video_0',
     'audiotestsrc','is-live=true','volume=0.02','!','audioconvert','!','audioresample','!','opusenc','!','sender.audio_0')
 $env:GST_DEBUG = '3'
 $stdout = "$probeLog.stdout"

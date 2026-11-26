@@ -77,7 +77,7 @@ def run_payload(stream, file, *args, timeout=60, capture_errors=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock", "webrtc", "wgc"))
+    parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock", "webrtc", "wgc", "idle", "quiesce", "game-disk"))
     parser.add_argument("--ticket", type=Path)
     args = parser.parse_args()
     if (args.action in {"webrtc", "wgc"}) != bool(args.ticket):
@@ -141,6 +141,26 @@ try {
                                    command, timeout=130, capture_errors=True)
             if code:
                 raise RuntimeError(output.replace(ticket, "[probe]")[:2800])
+            return
+        if args.action in {"idle", "quiesce"}:
+            payload = r"""
+$ErrorActionPreference = 'Stop'
+$dir = Join-Path $env:ProgramData 'CloudGamingV2'
+$fence = Join-Path $dir 'pearl-seat-fence.json'
+$revision = if (Test-Path $fence) { (Get-Content -Raw $fence | ConvertFrom-Json).revision + 1 } else { 1 }
+& (Join-Path $dir 'Control-QAPearlSeat.ps1') -Action __ACTION__ -GpuUuid '__GPU__' -IdleMemoryMaxMiB 512 -Session ([Guid]::NewGuid()) -Revision $revision
+""".replace("__GPU__", GPU).replace("__ACTION__", "Resume" if args.action == "idle" else "Quiesce")
+            code, output = run(io, POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                               "RemoteSigned", "-Command", payload, timeout=45, capture_errors=True)
+            if code:
+                raise RuntimeError("Pearl seat command failed. " + output[:600])
+            print(json.dumps(json.loads(output)))
+            return
+        if args.action == "game-disk":
+            code, output = run_payload(io, "Initialize-QAGameDisk.ps1", capture_errors=True)
+            if code:
+                raise RuntimeError("QA game disk verification failed. " + output[:600])
+            print(json.dumps(json.loads(output)))
             return
         if args.action == "gpu":
             code, result = run(io, r"C:\Windows\System32\nvidia-smi.exe",
