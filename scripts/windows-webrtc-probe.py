@@ -23,6 +23,7 @@ document.getElementById("fullscreen").onclick = async () => {
     }
 };
 window.result = (async () => {
+    const startedAt = performance.now();
     const pc = new RTCPeerConnection({iceServers: []});
     const stream = new MediaStream();
     const player = document.querySelector('video');
@@ -48,9 +49,18 @@ window.result = (async () => {
     if (!reply.ok) throw new Error('Answer rejected: ' + reply.status);
     const intervals = [];
     let previous = null;
-    function frame(_now, info) {
-        if (previous && info.presentedFrames === previous.presentedFrames + 1) {
-            intervals.push(info.expectedDisplayTime - previous.expectedDisplayTime);
+    let missedCallbacks = 0;
+    let firstPresentationMs = null;
+    function frame(now, info) {
+        if (firstPresentationMs === null) firstPresentationMs = now - startedAt;
+        if (previous) {
+            const frameDelta = info.presentedFrames - previous.presentedFrames;
+            if (frameDelta === 1) {
+                const gap = info.expectedDisplayTime - previous.expectedDisplayTime;
+                if (Number.isFinite(gap) && gap > 0) intervals.push(gap);
+            } else if (frameDelta > 1) {
+                missedCallbacks += frameDelta - 1;
+            }
         }
         previous = info;
         player.requestVideoFrameCallback(frame);
@@ -69,11 +79,16 @@ window.result = (async () => {
             const p99 = intervals[Math.min(intervals.length - 1, Math.floor(intervals.length * .99))];
             return {presentationIntervals: intervals.length, presentationP99Ms: p99,
                 consecutiveGapsAbove50Ms: intervals.filter(gap => gap > 50).length,
+                missedCallbacks, firstPresentationMs,
+                framesReceived: entry.framesReceived, framesDropped: entry.framesDropped,
                 decodedFrames: entry.framesDecoded, resolution: [player.videoWidth, player.videoHeight],
                 codec: records.get(entry.codecId)?.mimeType, audioPackets: audio.packetsReceived,
                 localIce: local?.candidateType, remoteIce: remote?.candidateType,
                 protocol: local?.protocol, nominated: pair.nominated, connectionState: pc.connectionState,
                 receiverFps: entry.framesPerSecond, rttMs: pair.currentRoundTripTime * 1000,
+                packetsLost: entry.packetsLost, nackCount: entry.nackCount, jitterMs: entry.jitter * 1000,
+                avgJitterBufferMs: entry.jitterBufferEmittedCount > 0
+                    ? 1000 * entry.jitterBufferDelay / entry.jitterBufferEmittedCount : null,
                 audioCodec: records.get(audio.codecId)?.mimeType};
         }
         await new Promise(resolve => setTimeout(resolve, 500));
