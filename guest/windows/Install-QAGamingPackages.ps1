@@ -22,9 +22,15 @@ $verified = foreach ($package in $manifest.packages) {
             (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne $package.sha256) {
         throw 'Package checksum mismatch.'
     }
-    $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
-    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $package.signer) {
-        throw 'Package signature is not approved.'
+    # The exact GStreamer release is unsigned; its hash was checked against
+    # the upstream .sha256sum over TLS. Every other package uses Authenticode.
+    $publishedGStreamer = $package.file -eq 'gstreamer-1.0-msvc-x86_64-1.28.9.exe' -and
+        $package.sha256 -eq 'ce4008705e8c6fe92803535b82fb3d6551e183f438e6ef26682ac4d0aca61076'
+    if (-not $publishedGStreamer) {
+        $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+        if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $package.signer) {
+            throw 'Package signature is not approved.'
+        }
     }
     [pscustomobject]@{ Path = $file.FullName; Args = [string[]]$package.arguments }
 }
