@@ -1,0 +1,140 @@
+"""Run one isolated Windows installer on Rig 2, before reserving a physical GPU."""
+import argparse
+from pathlib import Path
+from hashlib import file_digest
+import json
+import os
+import pwd
+import shutil
+import signal
+import socket
+import subprocess
+import tempfile
+import time
+
+RIG = "paul-ioan-somesan-rig-ai-2"
+MICROSOFT_LTSC_EN_US = "67cec5865eaa037a72ddc633a717a10a2bed50778862267223ddb9c60ef5da68"
+PASSWORDLESS_QEMU_USER = pwd.getpwuid(os.getuid()).pw_name
+
+
+def check_iso(path, expected):
+    path = path.resolve(strict=True)
+    with path.open("rb") as source:
+        if file_digest(source, "sha256").hexdigest() != expected.casefold():
+            raise ValueError(f"Checksum mismatch for {path.name}")
+        source.seek(32769)
+        if source.read(5) != b"CD001":
+            raise ValueError(f"{path.name} is not an ISO image")
+    return path
+
+
+def qmp_command(sock, command, arguments=None):
+    with socket.socket(socket.AF_UNIX) as channel:
+        channel.settimeout(3)
+        channel.connect(str(sock))
+        with channel.makefile("rwb", buffering=0) as io:
+            json.loads(io.readline())
+            for name, args in (("qmp_capabilities", {}), (command, arguments or {})):
+                io.write(json.dumps({"execute":name,"arguments":args}).encode() + b"\n")
+                for line in io:
+                    message = json.loads(line)
+                    if "error" in message:
+                        raise RuntimeError(message["error"])
+                    if "return" in message:
+                        break
+
+
+def wait_socket(sock, process):
+    for _ in range(100):
+        if sock.is_socket():
+            return
+        if process.poll() is not None:
+            raise RuntimeError(f"Subprocess exited: {process.returncode}")
+        time.sleep(.1)
+    raise RuntimeError(f"Socket did not become ready: {sock.name}")
+
+
+def run(workspace, media, virtio, virtio_hash, tpm):
+    if socket.gethostname().split(".")[0] != RIG or os.getuid() == 0:
+        raise RuntimeError("Use the unprivileged development account on Rig 2")
+    os.umask(0o077)
+    media = check_iso(media, MICROSOFT_LTSC_EN_US)
+    virtio = check_iso(virtio, virtio_hash)
+    workspace.mkdir(mode=0o700)
+    workspace = workspace.resolve()
+    free = shutil.disk_usage(workspace)
+    if free.free < free.total // 5 + 100 * 1024**3:
+        raise RuntimeError("Insufficient capacity for a 96 GiB QA guest and host reserve")
+    with open("/proc/meminfo") as info:
+        available = next(int(line.split()[1]) for line in info if line.startswith("MemAvailable:"))
+    if available < 48 * 1024**2:
+        raise RuntimeError("Insufficient idle RAM for the QA installer and host reserve")
+    tpm = tpm.resolve(strict=True)
+    tpm_bin = tpm / "usr/bin/swtpm"
+    libraries = tpm / "usr/lib/x86_64-linux-gnu"
+    env = {**os.environ, "LD_LIBRARY_PATH": f"{libraries}:{libraries / 'swtpm'}"}
+    disk = workspace / "windows.qcow2"
+    vars_file = workspace / "ovmf-vars.fd"
+    state = workspace / "tpm"
+    state.mkdir(mode=0o700)
+    shutil.copyfile("/usr/share/OVMF/OVMF_VARS_4M.ms.fd", vars_file)
+    subprocess.run(["qemu-img","create","-f","qcow2",str(disk),"96G"],check=True)
+    with tempfile.TemporaryDirectory(prefix="pcg-v2-qmp-") as temporary:
+        sockets = Path(temporary)
+        qmp, tpm_socket = sockets / "qmp", sockets / "tpm"
+        (workspace / "qmp-path").write_text(str(qmp) + "\n")
+        emulator = subprocess.Popen([str(tpm_bin),"socket","--tpm2","--tpmstate",f"dir={state}",
+                                     "--ctrl",f"type=unixio,path={tpm_socket}","--terminate"],env=env)
+        qemu = None
+        try:
+            wait_socket(tpm_socket,emulator)
+            qemu = subprocess.Popen([
+                "sudo","-n","-u",PASSWORDLESS_QEMU_USER,"-g","kvm","qemu-system-x86_64",
+                "-name","pcg-v2-windows-installer","-machine","q35,accel=kvm,smm=on",
+                "-global","driver=cfi.pflash01,property=secure,value=on","-cpu","host",
+                "-m","16384","-smp","8,sockets=1,cores=8,threads=1","-no-user-config","-nodefaults",
+                "-drive","if=pflash,format=raw,unit=0,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.secboot.fd",
+                "-drive",f"if=pflash,format=raw,unit=1,file={vars_file}",
+                "-chardev",f"socket,id=chrtpm,path={tpm_socket}",
+                "-tpmdev","emulator,id=tpm0,chardev=chrtpm","-device","tpm-crb,tpmdev=tpm0",
+                "-drive",f"if=none,id=system,format=qcow2,cache=none,file={disk}",
+                "-device","ide-hd,drive=system,bus=ide.0,bootindex=1",
+                "-drive",f"if=none,id=install,media=cdrom,readonly=on,file={media}",
+                "-device","ide-cd,drive=install,bus=ide.1,bootindex=0",
+                "-drive",f"if=none,id=virtio,media=cdrom,readonly=on,file={virtio}",
+                "-device","ide-cd,drive=virtio,bus=ide.2",
+                "-device","VGA","-vnc",f"unix:{workspace / 'vnc.sock'}","-nic","none",
+                "-qmp",f"unix:{qmp},server=on,wait=off","-display","none","-S",
+            ])
+            wait_socket(qmp,qemu)
+            qmp_command(qmp,"cont")
+            for _ in range(4):
+                time.sleep(1)
+                qmp_command(qmp,"send-key",{"keys":[{"type":"qcode","data":"ret"}]})
+            print("Isolated Windows VM booted; waiting for setup.",flush=True)
+            return qemu.wait()
+        finally:
+            if qemu and qemu.poll() is None:
+                try:
+                    qmp_command(qmp,"quit")
+                    qemu.wait(timeout=10)
+                except (OSError, TimeoutError, subprocess.TimeoutExpired):
+                    qemu.terminate()
+            if emulator.poll() is None:
+                emulator.terminate()
+            emulator.wait(timeout=10)
+
+
+def interrupted(_number,_frame):
+    raise SystemExit(130)
+
+
+if __name__ == "__main__":
+    cli = argparse.ArgumentParser(description=__doc__)
+    cli.add_argument("workspace",type=Path)
+    cli.add_argument("media",type=Path)
+    cli.add_argument("virtio",type=Path)
+    cli.add_argument("virtio_hash")
+    cli.add_argument("tpm",type=Path)
+    signal.signal(signal.SIGTERM,interrupted)
+    raise SystemExit(run(**vars(cli.parse_args())))

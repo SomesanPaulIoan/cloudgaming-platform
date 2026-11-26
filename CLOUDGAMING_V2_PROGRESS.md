@@ -69,3 +69,30 @@ Ediția candidată este Windows 11 Enterprise x64 pentru un pilot izolat, folosi
 - Nu a fost identificată o imagine Windows sau media VirtIO aprobată în directoarele QA verificate pe Rig 2. `swtpm` nu era în PATH. PowerShell și pipeline-ul nu au fost rulate în guest Windows. Lansarea GTA, WebRTC Windows, audio, input, salvările, load-testul și comparația Windows/Linux rămân deschise.
 - Preview rollback pe Rig 2: `systemctl --user stop cloudgaming-v2-preview.service`. Clusterul PostgreSQL izolat a fost pornit cu `pg_ctl` și socket sub `runtime/`; poate fi oprit separat cu `pg_ctl -D "$HOME/cloudgaming-v2/runtime/db" stop -m fast`. Pentru un ingress viitor, dezactivați `PCG_V2_QA` și retrageți ruta. Păstrați datele QA; SQL-ul de rollback refuză ștergerea tabelelor cu asocieri, favorite sau catalog modificat.
 - Nu a fost aplicată nicio migrare live. `https://cloudgaming.ro/health` a răspuns 200. Cei cinci mineri Pearl de pe Rig 2 erau activi. Nu s-a revendicat niciun GPU și nu s-au inițiat plăți.
+
+## Pilot Windows și ingress HTTPS
+
+Preview-ul administrativ este publicat la [https://cloudgaming.ro/qa/catalog](https://cloudgaming.ro/qa/catalog). Autentificarea CloudGaming existentă este verificată la fiecare cerere din QA pe ruta locală de profil. Intrarea unui cont fără rol administrativ este respinsă. Origin-ul QA persistă doar identificatorul contului și digestul sesiunii în PostgreSQL izolat. Rutele de sesiuni, billing și administrare generală nu sunt proxate către QA. Callback-ul OpenID real este `https://cloudgaming.ro/auth/steam/callback`. Browserul folosește Steam pentru autentificare. Callbackul este exclus din access log și are `no-store`, CSP și `no-referrer`.
+
+Cheia opțională Valve se pune într-un fișier privat al utilizatorului de serviciu pe Rig 2:
+
+```bash
+umask 077
+mkdir -p "$HOME/.config/cloudgaming-v2"
+read -rsp 'Steam Web API Key: ' pcg_steam_key
+printf '%s\n' "$pcg_steam_key" > "$HOME/.config/cloudgaming-v2/steam-api-key"
+unset pcg_steam_key
+systemctl --user restart cloudgaming-v2-https-origin
+```
+
+Folosește [pagina Valve pentru Web API](https://steamcommunity.com/dev/apikey). Asocierea OpenID rămâne disponibilă fără această cheie. Nu transmite parola, codurile Steam Guard sau cheia prin chat.
+
+Caddy a fost validat înainte de reload. Rutele existente au fost păstrate și doar lista explicită QA ajunge la noul relay cu surse fixate. Rollback imediat pe Hostinger: comparați configurația actuală cu `/root/pcg-v2-ingress.Ljijql5l/Caddyfile`. Dacă este aceeași, copiați conținutul din `Caddyfile.before` peste fișierul montat `/root/zecelaexamene-app/Caddyfile`, executați `docker exec zle-prod-caddy-1 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile` și opriți `cloudgaming-v2-caddy-relay.service`. Opriți origin-ul și relay-ul cu `systemctl --user stop cloudgaming-v2-https-origin cloudgaming-v2-tailnet` pe Rig 2. Toate unitățile QA sunt tranzitorii.
+
+### Izolarea instalatorului Windows
+
+APT a arătat trei pachete noi, fără upgrade, dar ar fi executat și configurarea unui `nvidia-docker2` rămas într-o stare incompletă. Am descărcat prin APT pachetele oficiale `swtpm`, `swtpm-tools` și `libtpms0` și le-am extras în `runtime/tpm-root` pentru a folosi TPM fără modificări în baza dpkg sau în serviciile NVIDIA. swtpm 0.7.3 funcționează din acel director.
+
+Builderul `scripts/boot-windows-qa-installer.py` folosește QEMU/KVM cu 8 vCPU, 16 GiB, OVMF Secure Boot, TPM 2.0 propriu, disc QCOW2 de 96 GiB și consola VNC pe socket Unix privat. Are instalatorul Microsoft și VirtIO montate read-only și pornește fără interfață de rețea sau hardware GPU. Etapa de instalare este separată de calificarea RTX 4090, astfel încât Pearl nu pierde GPU în timp ce Windows Setup așteaptă. Fișierele VirtIO trebuie să treacă verificarea de semnătură Windows înainte de a fi folosite ca drivere. Instalați în mediu QA; termenii/acordurile și autentificarea cerute efectiv de instalator rămân în sarcina utilizatorului autorizat.
+
+Pachetele Steam, Rockstar, GStreamer 1.28.9 și Sunshine sunt pregătite în `runtime/windows-packages` pentru instalare, după verificarea semnăturilor native. Pipeline-ul privat din `guest/windows/Test-GameCapture.ps1 -PrivateWebRTC` captează doar HWND-ul jocului, encodează H.264 prin NVENC, captează audio prin WASAPI loopback doar pentru arborele procesului și transmite către GStreamer WebRTC. Signalingul se leagă exclusiv la loopback-ul guest-ului. Rămân de conectat gateway-ul per sesiune, ICE/porturi externe și inputul. Varianta cu encoder fix menține o singură encodare hardware și nu dovedește bitrate adaptiv. [GStreamer WebRTC](https://gstreamer.freedesktop.org/documentation/rswebrtc/webrtcsink.html) · [WASAPI](https://gstreamer.freedesktop.org/documentation/wasapi2/wasapi2src.html)
