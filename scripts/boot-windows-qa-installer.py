@@ -54,14 +54,17 @@ def wait_socket(sock, process):
     raise RuntimeError(f"Socket did not become ready: {sock.name}")
 
 
-def run(workspace, media, virtio, virtio_hash, tpm):
+def run(workspace, media, virtio, virtio_hash, tpm, resume=False):
     if socket.gethostname().split(".")[0] != RIG or os.getuid() == 0:
         raise RuntimeError("Use the unprivileged development account on Rig 2")
     os.umask(0o077)
     media = check_iso(media, MICROSOFT_LTSC_EN_US)
     virtio = check_iso(virtio, virtio_hash)
-    workspace.mkdir(mode=0o700)
-    workspace = workspace.resolve()
+    if not resume:
+        workspace.mkdir(mode=0o700)
+    workspace = workspace.resolve(strict=True)
+    if workspace.stat().st_uid != os.getuid() or workspace.stat().st_mode & 0o077:
+        raise RuntimeError("Windows QA workspace must be private")
     free = shutil.disk_usage(workspace)
     if free.free < free.total // 5 + 100 * 1024**3:
         raise RuntimeError("Insufficient capacity for a 96 GiB QA guest and host reserve")
@@ -76,9 +79,16 @@ def run(workspace, media, virtio, virtio_hash, tpm):
     disk = workspace / "windows.qcow2"
     vars_file = workspace / "ovmf-vars.fd"
     state = workspace / "tpm"
-    state.mkdir(mode=0o700)
-    shutil.copyfile("/usr/share/OVMF/OVMF_VARS_4M.ms.fd", vars_file)
-    subprocess.run(["qemu-img","create","-f","qcow2",str(disk),"96G"],check=True)
+    if resume:
+        old_qmp = Path((workspace / "qmp-path").read_text().strip())
+        if old_qmp.is_socket() or (workspace / "vnc.sock").is_socket():
+            raise RuntimeError("Previous console is still present; reconcile its VM first")
+        if not (disk.is_file() and vars_file.is_file() and state.is_dir()):
+            raise RuntimeError("Windows installation disk, firmware or TPM state missing")
+    else:
+        state.mkdir(mode=0o700)
+        shutil.copyfile("/usr/share/OVMF/OVMF_VARS_4M.ms.fd", vars_file)
+        subprocess.run(["qemu-img","create","-f","qcow2",str(disk),"96G"],check=True)
     with tempfile.TemporaryDirectory(prefix="pcg-v2-qmp-") as temporary:
         sockets = Path(temporary)
         qmp, tpm_socket = sockets / "qmp", sockets / "tpm"
@@ -98,17 +108,20 @@ def run(workspace, media, virtio, virtio_hash, tpm):
                 "-chardev",f"socket,id=chrtpm,path={tpm_socket}",
                 "-tpmdev","emulator,id=tpm0,chardev=chrtpm","-device","tpm-crb,tpmdev=tpm0",
                 "-drive",f"if=none,id=system,format=qcow2,cache=none,file={disk}",
-                "-device","ide-hd,drive=system,bus=ide.0,bootindex=1",
+                "-device",f"ide-hd,drive=system,bus=ide.0,bootindex={0 if resume else 1}",
                 "-drive",f"if=none,id=install,media=cdrom,readonly=on,file={media}",
-                "-device","ide-cd,drive=install,bus=ide.1,bootindex=0",
+                "-device",f"ide-cd,drive=install,bus=ide.1,bootindex={1 if resume else 0}",
                 "-drive",f"if=none,id=virtio,media=cdrom,readonly=on,file={virtio}",
                 "-device","ide-cd,drive=virtio,bus=ide.2",
+                "-device","qemu-xhci,id=pcg-usb","-device","usb-tablet,bus=pcg-usb.0",
+                "-chardev",f"socket,id=qga,path={workspace / 'guest-agent.sock'},server=on,wait=off",
+                "-device","virtio-serial-pci","-device","virtserialport,chardev=qga,name=org.qemu.guest_agent.0",
                 "-device","VGA","-vnc",f"unix:{workspace / 'vnc.sock'}","-nic","none",
                 "-qmp",f"unix:{qmp},server=on,wait=off","-display","none","-S",
             ])
             wait_socket(qmp,qemu)
             qmp_command(qmp,"cont")
-            for _ in range(4):
+            for _ in range(0 if resume else 4):
                 time.sleep(1)
                 qmp_command(qmp,"send-key",{"keys":[{"type":"qcode","data":"ret"}]})
             print("Isolated Windows VM booted; waiting for setup.",flush=True)
@@ -136,5 +149,6 @@ if __name__ == "__main__":
     cli.add_argument("virtio",type=Path)
     cli.add_argument("virtio_hash")
     cli.add_argument("tpm",type=Path)
+    cli.add_argument("--resume",action="store_true")
     signal.signal(signal.SIGTERM,interrupted)
     raise SystemExit(run(**vars(cli.parse_args())))

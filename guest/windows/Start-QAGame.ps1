@@ -2,7 +2,9 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet(271590,3240220)][int]$AppId,
-    [ValidateRange(15,300)][int]$TimeoutSeconds = 120
+    [ValidateRange(15,900)][int]$TimeoutSeconds = 300,
+    [string]$ApprovedGameExecutable,
+    [string]$PrivateWebRTCGStreamerBin
 )
 $ErrorActionPreference = 'Stop'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -15,17 +17,33 @@ if (-not (Get-ItemProperty -LiteralPath 'Registry::HKEY_CLASSES_ROOT\steam\shell
     throw 'The official Steam URI handler is unavailable.'
 }
 $gameNames = @{ 271590 = 'GTA5'; 3240220 = 'GTA5_Enhanced' }
+$approved = $null
+if ($ApprovedGameExecutable) {
+    $approved = (Get-Item -LiteralPath $ApprovedGameExecutable).FullName
+    if ([IO.Path]::GetFileNameWithoutExtension($approved) -ne $gameNames[$AppId]) {
+        throw 'The approved executable does not match this AppID.'
+    }
+}
+if ($PrivateWebRTCGStreamerBin -and -not $approved) {
+    throw 'Private streaming requires an explicit approved executable.'
+}
 $session = (Get-Process -Id $PID).SessionId
 $timer = [Diagnostics.Stopwatch]::StartNew()
 Start-Process -FilePath "steam://rungameid/$AppId"
 while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
     $game = Get-Process -Name $gameNames[$AppId] -ErrorAction SilentlyContinue |
-        Where-Object { $_.SessionId -eq $session -and $_.MainWindowHandle -ne 0 } |
+        Where-Object { $_.SessionId -eq $session -and $_.MainWindowHandle -ne 0 -and
+            (-not $approved -or $_.Path -eq $approved) } |
         Select-Object -First 1
     if ($game) {
         # A window is only a diagnostic signal, never rendering or stream readiness.
         @{ stage = 'GAME_WINDOW_OBSERVED'; pid = $game.Id; elapsed_ms = $timer.ElapsedMilliseconds } |
             ConvertTo-Json -Compress
+        if ($PrivateWebRTCGStreamerBin) {
+            & (Join-Path $PSScriptRoot 'Test-GameCapture.ps1') -GamePid $game.Id -ProcessName $gameNames[$AppId] `
+                -GStreamerBin $PrivateWebRTCGStreamerBin -PrivateWebRTC
+            exit $LASTEXITCODE
+        }
         exit 0
     }
     Start-Sleep -Seconds 1
