@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)][ValidateSet(271590,3240220)][int]$AppId,
     [ValidateRange(15,900)][int]$TimeoutSeconds = 300,
     [string]$ApprovedGameExecutable,
-    [string]$PrivateWebRTCGStreamerBin
+    [string]$PrivateWebRTCGStreamerBin,
+    [string]$ReceiptPath
 )
 $ErrorActionPreference = 'Stop'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -43,8 +44,10 @@ while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
         Select-Object -First 1
     if ($game) {
         # A window is only a diagnostic signal, never rendering or stream readiness.
-        @{ stage = 'GAME_WINDOW_OBSERVED'; pid = $game.Id; elapsed_ms = $timer.ElapsedMilliseconds } |
+        $receipt = @{ stage = 'GAME_WINDOW_OBSERVED'; pid = $game.Id; elapsed_ms = $timer.ElapsedMilliseconds } |
             ConvertTo-Json -Compress
+        if ($ReceiptPath) { Set-Content -LiteralPath $ReceiptPath -Value $receipt }
+        $receipt
         if ($PrivateWebRTCGStreamerBin) {
             & (Join-Path $PSScriptRoot 'Test-GameCapture.ps1') -GamePid $game.Id -ProcessName $gameNames[$AppId] `
                 -GStreamerBin $PrivateWebRTCGStreamerBin -PrivateWebRTC
@@ -54,5 +57,7 @@ while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
     }
     Start-Sleep -Seconds 1
 }
-@{stage='GAME_WINDOW_TIMEOUT'; elapsed_ms=$timer.ElapsedMilliseconds} | ConvertTo-Json -Compress
+$receipt = @{stage='GAME_WINDOW_TIMEOUT'; elapsed_ms=$timer.ElapsedMilliseconds} | ConvertTo-Json -Compress
+if ($ReceiptPath) { Set-Content -LiteralPath $ReceiptPath -Value $receipt }
+$receipt
 exit 1

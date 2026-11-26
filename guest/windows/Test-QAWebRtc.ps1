@@ -6,6 +6,7 @@ param(
     [string]$Endpoint,
     [ValidateRange(0,2147483647)][int]$PatternWindowPid = 0,
     [switch]$Direct3DPattern,
+    [switch]$GtaEnhanced,
     [ValidateRange(-1,15)][int]$AdapterIndex = -1
 )
 $ErrorActionPreference = 'Stop'
@@ -14,9 +15,35 @@ if (-not $root) { $root = 'C:\gstreamer\1.0\msvc_x86_64' }
 $launch = Join-Path $root 'bin\gst-launch-1.0.exe'
 $probeLog = Join-Path $env:ProgramData 'CloudGamingV2\webrtc-probe.stderr'
 $source = @('videotestsrc','is-live=true','pattern=ball','!','video/x-raw,format=NV12,width=1920,height=1080,framerate=60/1','!','d3d11upload')
+if ($GtaEnhanced) {
+    $inventory = Join-Path $env:TEMP 'cloudgaming-qa-graphics.json'
+    $nvidia = @(Get-Content -Raw -LiteralPath $inventory | ConvertFrom-Json | Where-Object {
+        $_.Vendor -eq 4318 -and ($_.Outputs | Where-Object {$_.Attached -and $_.Width -eq 1920 -and $_.Height -eq 1080})
+    })
+    if ($nvidia.Count -ne 1) { throw 'The required 1080p NVIDIA output is not verified.' }
+    $AdapterIndex = [int]$nvidia[0].Index
+    $game = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
+    $window = @(Get-Process -Name GTA5_Enhanced -ErrorAction SilentlyContinue | Where-Object {
+        $_.Path -eq $game -and $_.SessionId -eq (Get-Process -Id $PID).SessionId -and $_.MainWindowHandle
+    })
+    if ($window.Count -ne 1) { throw 'The GTA Enhanced window is unavailable.' }
+    $PatternWindowPid = $window[0].Id
+    $signature = Get-AuthenticodeSignature -LiteralPath $game
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Rockstar|Take-Two') {
+        throw 'Unexpected GTA Enhanced executable signature.'
+    }
+    Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class QAGtaWindow {
+    [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+}
+'@
+}
 if ($PatternWindowPid) {
     $window = Get-Process -Id $PatternWindowPid
-    $approved = if ($Direct3DPattern) {
+    $approved = if ($GtaEnhanced) { $window.Path -eq $game } elseif ($Direct3DPattern) {
         $window.Path -eq $launch -and $window.MainWindowTitle -match 'Direct3D|D3D11'
     } else { $window.MainWindowTitle -eq 'CloudGaming WGC test pattern' }
     if (-not $approved -or
@@ -29,6 +56,9 @@ if ($PatternWindowPid) {
     $source = @('d3d11screencapturesrc','capture-api=wgc',"adapter=$AdapterIndex","window-handle=$($handle.ToInt64())",
         '!','d3d11convert','!','video/x-raw(memory:D3D11Memory),format=NV12,width=1920,height=1080,framerate=60/1')
 }
+$audio = if ($GtaEnhanced) {
+    @('wasapi2src','loopback=true','loopback-mode=include-process-tree',"loopback-target-pid=$PatternWindowPid",'low-latency=true')
+} else { @('audiotestsrc','is-live=true','volume=0.02') }
 $pipeline = @('-v','whipclientsink','name=sender',"signaller::whip-endpoint=$Endpoint",'video-caps=video/x-h264','audio-caps=audio/x-opus'
 ) + $source + @(
     '!','tee','name=captured',
@@ -38,8 +68,8 @@ $pipeline = @('-v','whipclientsink','name=sender',"signaller::whip-endpoint=$End
     'h264parse','config-interval=-1','!','video/x-h264,stream-format=byte-stream,alignment=au','!','tee','name=encoded',
     'encoded.','!','queue','max-size-buffers=2','max-size-time=0','max-size-bytes=0','leaky=downstream','!',
     'fpsdisplaysink','name=encode_rate','video-sink=fakesink','text-overlay=false','sync=false','fps-update-interval=1000',
-    'encoded.','!','queue','!','sender.video_0',
-    'audiotestsrc','is-live=true','volume=0.02','!','audioconvert','!','audioresample','!','opusenc','!','sender.audio_0')
+    'encoded.','!','queue','!','sender.video_0') + $audio + @(
+    '!','audioconvert','!','audioresample','!','opusenc','!','sender.audio_0')
 $env:GST_DEBUG = '3'
 $stdout = "$probeLog.stdout"
 $proc = Start-Process -FilePath $launch -ArgumentList $pipeline -NoNewWindow -PassThru -RedirectStandardError $probeLog -RedirectStandardOutput $stdout
@@ -51,6 +81,9 @@ try {
             $window.Refresh()
             if ($window.HasExited -or $window.MainWindowHandle -ne $handle) {
                 throw 'The QA pattern window closed.'
+            }
+            if ($GtaEnhanced -and ([QAGtaWindow]::IsIconic($handle) -or -not [QAGtaWindow]::IsWindowVisible($handle))) {
+                throw 'The GTA Enhanced window is no longer visible.'
             }
         }
     }
