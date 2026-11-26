@@ -39,6 +39,21 @@ try {
 $connected = $false
 $startedDisplay = $false
 try {
+    # Renew our monitor when preparing a new game. A monitor can still report
+    # connected shortly before the previous QA task reaches its time limit.
+    $previous = Get-ScheduledTask -TaskName $displayTask -TaskPath $taskPath -ErrorAction SilentlyContinue
+    if ($previous -and $previous.State -eq 'Running') {
+        Stop-ScheduledTask -InputObject $previous
+        for ($attempt = 0; $attempt -lt 15; $attempt++) {
+            $state = (Get-ScheduledTask -TaskName $displayTask -TaskPath $taskPath).State
+            $current = & $control status | Out-String
+            if ($state -ne 'Running' -and $current -match 'Monitor: disconnected\.') { break }
+            Start-Sleep -Seconds 1
+        }
+        if ($state -eq 'Running' -or $current -notmatch 'Monitor: disconnected\.') {
+            throw 'The previous QA display task did not release its monitor.'
+        }
+    }
     $current = & $control status | Out-String
     if ($current -notmatch 'Monitor: connected\.') {
         $file = Join-Path $root 'ConnectSeat.ps1'
