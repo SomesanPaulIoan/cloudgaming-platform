@@ -31,13 +31,25 @@ p { margin-block: .55rem; }
 .feature {
   display: grid;
   align-items: end;
+  position: relative;
+  isolation: isolate;
   min-height: clamp(20rem, 46vw, 32rem);
-  background: linear-gradient(90deg, #12131eee 12%, #12131e88 66%, #12131e55),
-    url('/static/art/gta-v-enhanced.jpg') center right / cover;
+  overflow: hidden;
+  background: linear-gradient(130deg, #272039, #151823 65%, #211b24);
   border-radius: 1rem;
   border: 1px solid var(--line);
 }
-.feature-copy { padding: clamp(1.25rem, 6vw, 4rem); max-width: 44rem; }
+.feature::before {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset-block: clamp(1rem, 4vw, 2.5rem);
+  inset-inline-end: clamp(1rem, 5vw, 4rem);
+  width: min(38%, 18rem);
+  border-radius: .7rem;
+  background: linear-gradient(90deg, #15182340, transparent), url('/static/art/gta-v-enhanced.jpg') center / cover;
+}
+.feature-copy { padding: clamp(1.25rem, 6vw, 4rem); max-width: min(62%, 44rem); }
 .feature h1 { font-size: clamp(2.6rem, 7vw, 5.3rem); }
 .platform, .availability { color: #ddd4ff; }
 .primary {
@@ -61,6 +73,14 @@ button:disabled { opacity: .7; cursor: wait; }
 button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 @media (max-width: 34rem) {
+  .feature { background: linear-gradient(90deg, #151823, #1e182b); }
+  .feature::before {
+    inset: 0 0 0 auto;
+    width: 66%;
+    opacity: .45;
+    background-image: linear-gradient(90deg, #151823, transparent), url('/static/art/gta-v-enhanced.jpg');
+  }
+  .feature-copy { max-width: 100%; }
   #game-search, #game-filter { display: block; width: 100%; margin: .3rem 0 .7rem; }
   .steam-panel button { margin-bottom: .4rem; }
 }
