@@ -42,7 +42,9 @@ def catalog():
             (sync_requested_at IS NULL OR sync_requested_at<now()-interval '5 minutes') AS sync_due
             FROM v2_steam_links
             WHERE account_id=%s""", (g.account["id"],)).fetchone()
-    return render_template("v2-catalog.html", games=games, steam=steam,
+        seats = conn.execute("""SELECT rig,slot,mode,changed_at FROM v2_windows_seats
+                ORDER BY rig,slot""").fetchall() if os.environ.get("PCG_V2_WINDOWS_SEATS") == "1" else ()
+    return render_template("v2-catalog.html", games=games, steam=steam, seats=seats,
                            library_enabled=bool(os.environ.get("PCG_STEAM_WEB_API_KEY")),
                            steam_enabled=os.environ["APP_ORIGIN"].startswith("https://"),
                            auto_sync=os.environ.get("PCG_STEAM_AUTO_SYNC") == "1")

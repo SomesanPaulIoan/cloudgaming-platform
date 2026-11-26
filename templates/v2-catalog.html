@@ -46,6 +46,12 @@ Steam conectat · <a href="https://steamcommunity.com/profiles/{{ steam.steam_id
 {% endfor %}
 </div>
 </section>
+{% if seats %}
+<section aria-labelledby="windows-seats">
+<h2 id="windows-seats">Instanțe Windows în QA</h2>
+<ul>{% for seat in seats %}<li>{{ seat.rig | upper }} · GPU {{ seat.slot }} · <strong>{{ seat.mode }}</strong></li>{% endfor %}</ul>
+</section>
+{% endif %}
 </main>
 </body>
 </html>

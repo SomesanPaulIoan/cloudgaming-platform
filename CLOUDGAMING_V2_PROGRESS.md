@@ -114,3 +114,26 @@ Pachetele Steam, Rockstar, GStreamer 1.28.9 și Sunshine sunt pregătite în `ru
 ### Verificare Steam cu providerul real
 
 Cheia furnizată de administrator este configurată în fișierul privat `~/.config/cloudgaming-v2/steam-api-key`, cu permisiuni 0600. Valoarea rămâne în afara Git. Asociația OpenID reală exista deja în QA; problema catalogului gol era sincronizarea neefectuată. GetOwnedGames a răspuns pentru contul asociat cu GTA V Legacy (271590) și Enhanced (3240220), atât cu filtrul catalogului, cât și fără el. GetPlayerSummaries a furnizat profil și avatar. AppID 730 nu a fost returnat în răspunsul real al bibliotecii. Counter-Strike 2 este vizibil în secțiunea de jocuri gratuite QA, păstrând starea LICENSE_PENDING. Capturile și identitatea contului au rămas în workspace-ul privat.
+
+## Pilot always-on cu Pearl
+
+Pilotul este limitat la Rig 2, slot 01, RTX 4090. Catalogul administrativ [QA](https://cloudgaming.ro/qa/catalog) afișează `COLD_READY` cât timp placa rămâne cu minerul Ubuntu. Migrarea stărilor este aplicată exclusiv în baza QA.
+
+Containerul activ este `pearlfortune/pearl-miner:v2.3.7`, cu proxy-ul `global.pearlfortune.org:443`. Release-ul Windows v2.4.2 de la același furnizor suportă conectarea nativă la același pool. Arhiva Windows corespunde digestului publicat în release, SHA-256 `997ce64d222e8249c38ba8bb498905f61d383f2cffb145706548e63cb680293f`. Doar miner.exe a fost extras și verificat; scriptul upstream de auto-restart rămâne în afara guest-ului. Nu a fost găsit asset Windows în release-ul Linux v2.3.7, deci comparația între v2.3.7 și v2.4.2 include și o schimbare de versiune. [Pearl Fortune](https://github.com/pearlfortune/pearl-miner)
+
+Address și pool identice cu configurația operatorului au fost copiate într-un ISO privat. Workerul Windows primește sufix QA. ISO-ul a fost montat read-only și apoi detașat din guest. Installerul a confirmat `PEARL_STAGED_DISABLED` în Windows. Taskul administrativ rulează binarul direct ca Local Service și nu are trigger sau restart automat. Un operator poate verifica proprietatea executabilului și revizia comenzii înainte de schimbarea stării. Controllerul persistă tranzițiile și păstrează lease-ul dacă operația eșuează. Pentru resume, observarea procesului este doar primul pas; disponibilitatea economică cere un share acceptat nou. Ordinea este lease → quiesce → verificarea VRAM → profil privat și media → revoke/save/cleanup → reluare → confirmare pool. Modul de gaming nu poate fi declarat doar după oprirea taskului.
+
+| Măsurătoare | Linux nativ, RTX 4090 | Windows VFIO |
+|---|---:|---|
+| Hashrate median, 70 eșantioane miner | 270,23 TH/s | Neexecutat |
+| Accepări / respingeri per pool, fereastra minerului de ~11 min | 8 / 0 | Neexecutat |
+| Putere GPU medie, 56,4 secunde | 272,15 W | Neexecutat |
+| Temperatură GPU medie | 69,25 °C | Neexecutat |
+| Memorie GPU medie | 772 MiB | Neexecutat |
+| CPU / RAM container, ultimul eșantion | 1,08% / 165,6 MiB | Neexecutat |
+
+Puterea este telemetrie GPU și nu include consumul întregului rig. Confirmările sunt ACK-urile pool-ului din logurile minerului. Nu s-au schimbat walletul, versiunea Linux sau parametrii de mining. Compararea timpilor cold/warm/reutilizare cere browserul Windows calificat și două profiluri izolate.
+
+Windows a pornit offline după un shutdown controlat. Au fost adăugate driverele VirtIO NetKVM și vioserial cu PnPUtil. Serviciul QEMU-GA a fost observat RUNNING. Restartul cu egress izolat este probat separat pentru activarea oficială. Handoff-ul fizic are nevoie de un lease per GPU recunoscut de toate căile de alocare live, plus criteriile de reset și de refacere a minerului Ubuntu. În lipsa acelor confirmări, schedulerul comercial și ceilalți mineri rămân în configurația existentă.
+
+Rollback de pilot: opriți doar unitatea QA Windows și verificați ștergerea namespace-ului. Odată ce un GPU va fi detașat în pilot, reutilizați jurnalul VFIO și verificați oprirea QEMU, reparcarea audio și video în driverul host, restaurarea Pearl și un ACK nou. Păstrați GPU în maintenance la orice rezultat ambiguu.

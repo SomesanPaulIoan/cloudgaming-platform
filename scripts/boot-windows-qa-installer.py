@@ -130,7 +130,7 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
         try:
             wait_socket(tpm_socket,emulator)
             enter = ["sudo","-n","ip","netns","exec",netns] if netns else []
-            network = ["-netdev","user,id=qa,ipv6=off","-device","e1000e,netdev=qa"] if netns else ["-nic","none"]
+            network = ["-netdev","user,id=qa,ipv6=off","-device","virtio-net-pci,netdev=qa"] if netns else ["-nic","none"]
             devices = [
                 "-device","qemu-xhci,id=pcg-usb","-device","usb-tablet,bus=pcg-usb.0",
                 "-chardev",f"socket,id=qga,path={workspace / 'guest-agent.sock'},server=on,wait=off",

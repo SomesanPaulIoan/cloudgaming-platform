@@ -13,7 +13,7 @@ from werkzeug.serving import run_simple
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 os.environ.update(DATABASE_URL=f"dbname=postgres host={ROOT / 'runtime'} port=55442",
-                  APP_ORIGIN="https://cloudgaming.ro", PCG_V2_QA="1")
+                  APP_ORIGIN="https://cloudgaming.ro", PCG_V2_QA="1", PCG_V2_WINDOWS_SEATS="1")
 
 key_file = Path.home() / ".config/cloudgaming-v2/steam-api-key"
 os.environ.pop("PCG_STEAM_WEB_API_KEY", None)
