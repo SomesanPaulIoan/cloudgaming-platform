@@ -82,7 +82,7 @@ def qa_uplink():
         privileged(["ip","netns","delete",egress.namespace],check=True,timeout=10)
 
 
-def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=False):
+def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=False, guest_devices=False):
     if socket.gethostname().split(".")[0] != RIG or os.getuid() == 0:
         raise RuntimeError("Use the unprivileged development account on Rig 2")
     if qa_egress and not resume:
@@ -131,6 +131,11 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
             wait_socket(tpm_socket,emulator)
             enter = ["sudo","-n","ip","netns","exec",netns] if netns else []
             network = ["-netdev","user,id=qa,ipv6=off","-device","e1000e,netdev=qa"] if netns else ["-nic","none"]
+            devices = [
+                "-device","qemu-xhci,id=pcg-usb","-device","usb-tablet,bus=pcg-usb.0",
+                "-chardev",f"socket,id=qga,path={workspace / 'guest-agent.sock'},server=on,wait=off",
+                "-device","virtio-serial-pci","-device","virtserialport,chardev=qga,name=org.qemu.guest_agent.0",
+            ] if guest_devices else []
             qemu = subprocess.Popen([*enter,
                 "sudo","-n","-u",PASSWORDLESS_QEMU_USER,"-g","kvm","qemu-system-x86_64",
                 "-name","pcg-v2-windows-installer","-machine","q35,accel=kvm,smm=on",
@@ -146,10 +151,7 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
                 "-device",f"ide-cd,drive=install,bus=ide.1,bootindex={1 if resume else 0}",
                 "-drive",f"if=none,id=virtio,media=cdrom,readonly=on,file={virtio}",
                 "-device","ide-cd,drive=virtio,bus=ide.2",
-                "-device","VGA","-device","qemu-xhci,id=pcg-usb","-device","usb-tablet,bus=pcg-usb.0",
-                "-chardev",f"socket,id=qga,path={workspace / 'guest-agent.sock'},server=on,wait=off",
-                "-device","virtio-serial-pci","-device","virtserialport,chardev=qga,name=org.qemu.guest_agent.0",
-                "-vnc",f"unix:{workspace / 'vnc.sock'}",*network,
+                "-device","VGA",*devices,"-vnc",f"unix:{workspace / 'vnc.sock'}",*network,
                 "-qmp",f"unix:{qmp},server=on,wait=off","-display","none","-S",
             ])
             wait_socket(qmp,qemu)
@@ -184,5 +186,6 @@ if __name__ == "__main__":
     cli.add_argument("tpm",type=Path)
     cli.add_argument("--resume",action="store_true")
     cli.add_argument("--qa-egress",action="store_true")
+    cli.add_argument("--guest-devices",action="store_true")
     signal.signal(signal.SIGTERM,interrupted)
     raise SystemExit(run(**vars(cli.parse_args())))
