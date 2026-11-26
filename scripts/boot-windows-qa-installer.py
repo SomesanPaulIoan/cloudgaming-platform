@@ -1,6 +1,10 @@
 """Run one isolated Windows installer on Rig 2, before reserving a physical GPU."""
 import argparse
 from pathlib import Path
+from contextlib import contextmanager, nullcontext
+from ipaddress import IPv4Address, IPv4Network
+from uuid import uuid4
+import sys
 from hashlib import file_digest
 import json
 import os
@@ -11,6 +15,9 @@ import socket
 import subprocess
 import tempfile
 import time
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from staging_egress import SteamEgress
 
 RIG = "paul-ioan-somesan-rig-ai-2"
 MICROSOFT_LTSC_EN_US = "67cec5865eaa037a72ddc633a717a10a2bed50778862267223ddb9c60ef5da68"
@@ -54,9 +61,32 @@ def wait_socket(sock, process):
     raise RuntimeError(f"Socket did not become ready: {sock.name}")
 
 
-def run(workspace, media, virtio, virtio_hash, tpm, resume=False):
+@contextmanager
+def qa_uplink():
+    route = json.loads(subprocess.check_output(["ip","-4","-j","route","get","1.1.1.1"]))
+    if len(route) != 1 or route[0].get("dev") != "eno1":
+        raise RuntimeError("Unexpected Rig 2 uplink")
+    egress = SteamEgress(uuid4(), IPv4Network("172.31.254.240/30"), "eno1",
+                         tuple(map(IPv4Address, ("31.97.46.227", "82.29.168.56", "192.168.1.136"))))
+
+    def privileged(args, **kwargs):
+        return subprocess.run(["sudo","-n",*args],**kwargs)
+
+    egress.preflight(privileged)
+    privileged(["ip","netns","add",egress.namespace],check=True,timeout=10)
+    try:
+        privileged(["ip","-n",egress.namespace,"link","set","lo","up"],check=True,timeout=10)
+        with egress.activated(privileged):
+            yield egress.namespace
+    finally:
+        privileged(["ip","netns","delete",egress.namespace],check=True,timeout=10)
+
+
+def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=False):
     if socket.gethostname().split(".")[0] != RIG or os.getuid() == 0:
         raise RuntimeError("Use the unprivileged development account on Rig 2")
+    if qa_egress and not resume:
+        raise ValueError("Egress is reserved for the installed QA guest")
     os.umask(0o077)
     media = check_iso(media, MICROSOFT_LTSC_EN_US)
     virtio = check_iso(virtio, virtio_hash)
@@ -89,7 +119,8 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False):
         state.mkdir(mode=0o700)
         shutil.copyfile("/usr/share/OVMF/OVMF_VARS_4M.ms.fd", vars_file)
         subprocess.run(["qemu-img","create","-f","qcow2",str(disk),"96G"],check=True)
-    with tempfile.TemporaryDirectory(prefix="pcg-v2-qmp-") as temporary:
+    network_scope = qa_uplink() if qa_egress else nullcontext()
+    with tempfile.TemporaryDirectory(prefix="pcg-v2-qmp-") as temporary, network_scope as netns:
         sockets = Path(temporary)
         qmp, tpm_socket = sockets / "qmp", sockets / "tpm"
         (workspace / "qmp-path").write_text(str(qmp) + "\n")
@@ -98,7 +129,9 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False):
         qemu = None
         try:
             wait_socket(tpm_socket,emulator)
-            qemu = subprocess.Popen([
+            enter = ["sudo","-n","ip","netns","exec",netns] if netns else []
+            network = ["-netdev","user,id=qa,ipv6=off","-device","e1000e,netdev=qa"] if netns else ["-nic","none"]
+            qemu = subprocess.Popen([*enter,
                 "sudo","-n","-u",PASSWORDLESS_QEMU_USER,"-g","kvm","qemu-system-x86_64",
                 "-name","pcg-v2-windows-installer","-machine","q35,accel=kvm,smm=on",
                 "-global","driver=cfi.pflash01,property=secure,value=on","-cpu","host",
@@ -116,7 +149,7 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False):
                 "-device","qemu-xhci,id=pcg-usb","-device","usb-tablet,bus=pcg-usb.0",
                 "-chardev",f"socket,id=qga,path={workspace / 'guest-agent.sock'},server=on,wait=off",
                 "-device","virtio-serial-pci","-device","virtserialport,chardev=qga,name=org.qemu.guest_agent.0",
-                "-device","VGA","-vnc",f"unix:{workspace / 'vnc.sock'}","-nic","none",
+                "-device","VGA","-vnc",f"unix:{workspace / 'vnc.sock'}",*network,
                 "-qmp",f"unix:{qmp},server=on,wait=off","-display","none","-S",
             ])
             wait_socket(qmp,qemu)
@@ -150,5 +183,6 @@ if __name__ == "__main__":
     cli.add_argument("virtio_hash")
     cli.add_argument("tpm",type=Path)
     cli.add_argument("--resume",action="store_true")
+    cli.add_argument("--qa-egress",action="store_true")
     signal.signal(signal.SIGTERM,interrupted)
     raise SystemExit(run(**vars(cli.parse_args())))
