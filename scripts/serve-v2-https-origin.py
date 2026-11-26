@@ -35,7 +35,7 @@ from app import app, db, digest, login_cookie
 
 ASSETS = {"/static/v2-catalog.css", "/static/v2-catalog.js", "/static/v2-steam-return.js"}
 POST = {"/api/v2/steam/" + action for action in ("start", "verify", "unlink", "sync")}
-POST.add("/qa/catalog")
+POST.update({"/qa/catalog", "/qa/windows-signal"})
 
 
 def error(environ, start_response, status):

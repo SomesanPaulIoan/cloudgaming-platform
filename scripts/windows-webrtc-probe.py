@@ -138,6 +138,7 @@ class Probe(ThreadingHTTPServer):
         self.prefix = "/" + ticket + "/"
         self.condition = Condition()
         self.offer = self.answer = None
+        self.revoked = False
         self.peer_port_file = peer_port_file
 
 
@@ -162,8 +163,10 @@ class Handler(BaseHTTPRequestHandler):
         if self.path != self.server.prefix + "offer":
             return self.reply(404)
         with self.server.condition:
-            if not self.server.condition.wait_for(lambda: self.server.offer, timeout=65):
+            if not self.server.condition.wait_for(lambda: self.server.offer or self.server.revoked, timeout=65):
                 return self.reply(504)
+            if self.server.revoked:
+                return self.reply(410)
             return self.reply(200, self.server.offer, "application/sdp")
 
     def do_POST(self):
@@ -180,6 +183,8 @@ class Handler(BaseHTTPRequestHandler):
         if not data.startswith(b"v=0") or b"\nm=video " not in data:
             return self.reply(400)
         with self.server.condition:
+            if self.server.revoked:
+                return self.reply(410)
             if asset == "answer":
                 if not self.server.offer or self.server.answer:
                     return self.reply(409)
@@ -207,13 +212,24 @@ class Handler(BaseHTTPRequestHandler):
             self.server.offer = data
             print("Windows offer", json.dumps(sdp_summary(data)), flush=True)
             self.server.condition.notify_all()
-            if not self.server.condition.wait_for(lambda: self.server.answer, timeout=20):
+            if not self.server.condition.wait_for(lambda: self.server.answer or self.server.revoked, timeout=20):
+                self.server.revoked = True
+                self.server.offer = None
+                self.server.condition.notify_all()
                 return self.reply(504)
+            if self.server.revoked:
+                return self.reply(410)
             return self.reply(201, self.server.answer, "application/sdp",
                               Location=self.server.prefix + "resource")
 
     def do_DELETE(self):
-        self.reply(204 if self.path == self.server.prefix + "resource" else 404)
+        if self.path != self.server.prefix + "resource":
+            return self.reply(404)
+        with self.server.condition:
+            self.server.revoked = True
+            self.server.offer = self.server.answer = None
+            self.server.condition.notify_all()
+        self.reply(204)
 
 
 if __name__ == "__main__":

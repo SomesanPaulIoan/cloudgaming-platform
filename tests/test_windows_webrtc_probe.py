@@ -56,6 +56,14 @@ class WindowsWebRTCProbeTests(TestCase):
                     with self.assertRaises(HTTPError) as repeated:
                         post("whip", OFFER)
                     self.assertEqual(repeated.exception.code, 409)
+                    with urlopen(Request(api + "resource", method="DELETE"), timeout=2) as revoked:
+                        self.assertEqual(revoked.status, 204)
+                    with self.assertRaises(HTTPError) as after_revoke:
+                        urlopen(api + "offer", timeout=2)
+                    self.assertEqual(after_revoke.exception.code, 410)
+                    with self.assertRaises(HTTPError) as answer_after_revoke:
+                        post("answer", ANSWER)
+                    self.assertEqual(answer_after_revoke.exception.code, 410)
                 finally:
                     server.shutdown()
                     serve.join(3)

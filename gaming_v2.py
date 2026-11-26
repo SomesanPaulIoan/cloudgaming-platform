@@ -50,6 +50,43 @@ def catalog():
                            auto_sync=os.environ.get("PCG_STEAM_AUTO_SYNC") == "1")
 
 
+@bp.post("/qa/windows-signal")
+def windows_signal():
+    """Authenticated control plane. Media setup remains a local seat operation."""
+    from uuid import UUID
+    from app import body, db
+    import windows_pilot_signaling as signaling
+
+    guard()
+    owner = os.environ.get("PCG_V2_WINDOWS_PILOT_OWNER")
+    if not owner or g.account["username"] != owner:
+        abort(404)
+    data = body()
+    action = data.get("action")
+    try:
+        with db() as conn:
+            if action == "start":
+                return jsonify(signaling.start(conn, g.account["id"]))
+            session_id = UUID(data["session_id"])
+            account_id = g.account["id"]
+            if action == "revoke":
+                if not signaling.revoke(conn, account_id, session_id):
+                    abort(404)
+                return "", 204
+            if action == "offer":
+                row = signaling.active(conn, account_id, session_id)
+                if row is None:
+                    abort(404)
+                return jsonify(generation=row["generation"], offer=row["offer"])
+            if action == "restart" and type(data.get("generation")) is int:
+                return jsonify(generation=signaling.restart(conn, account_id, session_id, data["generation"]))
+    except (ValueError, KeyError, TypeError, AttributeError):
+        abort(400, "Date de semnalizare invalide.")
+    except signaling.SignalingConflict as exc:
+        return jsonify(error=str(exc)), 409
+    abort(400, "Acțiune de semnalizare invalidă.")
+
+
 @bp.post("/qa/catalog")
 def save_catalog_game():
     from app import body, db
