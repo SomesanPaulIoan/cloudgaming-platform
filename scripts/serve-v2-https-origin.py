@@ -82,5 +82,29 @@ def origin(environ, start_response):
     return app(environ, start_response)
 
 
+def periodic_sync():
+    from gaming_v2 import sync_account
+
+    key = os.environ.get("PCG_STEAM_WEB_API_KEY")
+    if not key:
+        return
+    with db() as conn:
+        accounts = conn.execute("""SELECT l.account_id FROM v2_steam_links l
+            JOIN accounts a ON a.id=l.account_id
+            WHERE a.username LIKE 'live-qa-admin-%'
+            AND (l.synced_at IS NULL OR l.synced_at<now()-interval '12 hours')
+            AND (l.sync_requested_at IS NULL OR l.sync_requested_at<now()-interval '30 minutes')
+            ORDER BY l.sync_requested_at NULLS FIRST LIMIT 10""").fetchall()
+    for account in accounts:
+        try:
+            sync_account(account["account_id"], key)
+        except (ValueError, RuntimeError, LookupError, requests.RequestException):
+            # Provider exceptions may embed URLs containing the key.
+            print("Steam periodic refresh failed; next interval will retry.", file=sys.stderr)
+
+
 if __name__ == "__main__":
-    run_simple("127.0.0.1", 18444, origin, threaded=True)
+    if sys.argv[1:] == ["--sync"]:
+        periodic_sync()
+    else:
+        run_simple("127.0.0.1", 18444, origin, threaded=True)

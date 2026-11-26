@@ -56,6 +56,16 @@ class PolicyTests(TestCase):
         with self.assertRaisesRegex(RuntimeError, "temporar"):
             steam_link.owned_games(STEAM_ID,"test-token")
 
+    @patch("steam_link.requests.get")
+    def test_profile_only_returns_requested_account_and_steam_avatar(self, get):
+        avatar = "https://avatars.steamstatic.com/" + "a" * 40 + "_medium.jpg"
+        players = [{"steamid":"76561198000000002","personaname":"Different user"},
+                   {"steamid":STEAM_ID,"personaname":"QA Steam","avatarmedium":avatar}]
+        get.return_value = SimpleNamespace(status_code=200,json=lambda:{"response":{"players":players}})
+        self.assertEqual(steam_link.public_profile(STEAM_ID,"test-token"),("QA Steam",avatar))
+        players[1]["avatarmedium"] = "https://avatars.steamstatic.com.attacker.test/user.jpg"
+        self.assertEqual(steam_link.public_profile(STEAM_ID,"test-token"),("QA Steam",None))
+
     def test_windows_timeout_media_and_lease(self):
         now = datetime.now(timezone.utc)
         stream = Job("CONNECTING_STREAM",now)
@@ -115,8 +125,9 @@ class PostgresTests(TestCase):
         return parse_qs(urlsplit(callback).query)["state"][0]
 
     @patch("steam_link.verify")
+    @patch("steam_link.public_profile", return_value=("QA Steam", None))
     @patch("steam_link.owned_games")
-    def test_link_replay_cross_account_privacy_unlink(self, owned, verify):
+    def test_link_replay_cross_account_privacy_unlink(self, owned, profile, verify):
         a,b = self.clients
         verify.return_value = (STEAM_ID,uuid4().hex)
         state = self.start(a)
@@ -135,6 +146,7 @@ class PostgresTests(TestCase):
         self.assertEqual(self.post(a,"steam/sync").status_code,429)
         self.assertNotIn(STEAM_ID,b.get("/qa/catalog",base_url=ORIGIN).get_data(as_text=True))
         self.assertIn("privată",a.get("/qa/catalog",base_url=ORIGIN).get_data(as_text=True))
+        self.assertIn("QA Steam",a.get("/qa/catalog",base_url=ORIGIN).get_data(as_text=True))
         self.assertEqual(self.post(a,"favorite/3240220",{"selected":True}).status_code,200)
         self.assertIn('data-favorite="true"',a.get("/qa/catalog",base_url=ORIGIN).get_data(as_text=True))
         self.assertNotIn('data-favorite="true"',b.get("/qa/catalog",base_url=ORIGIN).get_data(as_text=True))

@@ -36,6 +36,8 @@ def catalog():
             LEFT JOIN v2_steam_links l ON l.account_id=%s ORDER BY added_at DESC,title""",
             (g.account["id"], g.account["id"])).fetchall()
         steam = conn.execute("""SELECT steam_id,library_status,synced_at,
+            CASE WHEN synced_at>now()-interval '24 hours' THEN profile_name END AS profile_name,
+            CASE WHEN synced_at>now()-interval '24 hours' THEN avatar_url END AS avatar_url,
             (synced_at IS NULL OR synced_at<now()-interval '24 hours') AND
             (sync_requested_at IS NULL OR sync_requested_at<now()-interval '5 minutes') AS sync_due
             FROM v2_steam_links
@@ -144,32 +146,46 @@ def steam_unlink():
     return jsonify(linked=False)
 
 
-@bp.post("/api/v2/steam/sync")
-def steam_sync():
+def sync_account(account, key):
+    """Single refresh shared by explicit and periodic requests."""
     from app import db
-    guard()
-    key = os.environ.get("PCG_STEAM_WEB_API_KEY")
-    if not key:
-        abort(503, "Sincronizarea Steam nu este configurată.")
     token = uuid4()
     with db() as conn:
         row = conn.execute("""UPDATE v2_steam_links SET sync_requested_at=now(), sync_token=%s
             WHERE account_id=%s AND (sync_requested_at IS NULL OR
                 sync_requested_at < now()-interval '5 minutes') RETURNING steam_id""",
-            (token,g.account["id"])).fetchone()
+            (token, account)).fetchone()
         if not row:
-            abort(429, "Conectează contul Steam sau așteaptă cinci minute.")
+            return None
         catalog_ids = [game["app_id"] for game in conn.execute("SELECT app_id FROM v2_games")]
+    app_ids = steam_link.owned_games(row["steam_id"], key, catalog_ids) if catalog_ids else []
     try:
-        app_ids = steam_link.owned_games(row["steam_id"], key, catalog_ids) if catalog_ids else []
+        name, avatar = steam_link.public_profile(row["steam_id"], key)
     except (ValueError, RuntimeError, requests.RequestException):
-        abort(503, "Nu am putut sincroniza biblioteca Steam. Încearcă mai târziu.")
+        name, avatar = None, None
     status = "visible" if app_ids is not None else "unavailable"
     with db() as conn:
         updated = conn.execute("""UPDATE v2_steam_links SET library_status=%s,
-            library_app_ids=%s,synced_at=now(),sync_token=NULL
+            library_app_ids=%s,synced_at=now(),sync_token=NULL,profile_name=%s,avatar_url=%s
             WHERE account_id=%s AND sync_token=%s RETURNING account_id""",
-            (status, app_ids or [], g.account["id"],token)).fetchone()
+            (status, app_ids or [], name, avatar, account, token)).fetchone()
         if not updated:
-            abort(409, "Asocierea Steam s-a schimbat.")
+            raise LookupError("Asocierea Steam s-a schimbat.")
+    return status
+
+
+@bp.post("/api/v2/steam/sync")
+def steam_sync():
+    guard()
+    key = os.environ.get("PCG_STEAM_WEB_API_KEY")
+    if not key:
+        abort(503, "Sincronizarea Steam nu este configurată.")
+    try:
+        status = sync_account(g.account["id"], key)
+    except LookupError:
+        abort(409, "Asocierea Steam s-a schimbat.")
+    except (ValueError, RuntimeError, requests.RequestException):
+        abort(503, "Nu am putut sincroniza biblioteca Steam. Încearcă mai târziu.")
+    if status is None:
+        abort(429, "Conectează contul Steam sau așteaptă cinci minute.")
     return jsonify(status=status)

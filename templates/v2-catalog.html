@@ -13,7 +13,8 @@
 <section aria-labelledby="accounts">
 <h2 id="accounts">Conturi de gaming</h2>
 {% if steam %}
-<p>Steam conectat · {{ steam.steam_id }}</p>
+<p>{% if steam.avatar_url %}<img src="{{ steam.avatar_url }}" alt="" width="32" height="32" referrerpolicy="no-referrer">{% endif %}
+Steam conectat · <a href="https://steamcommunity.com/profiles/{{ steam.steam_id }}" rel="noreferrer">{{ steam.profile_name or steam.steam_id }}</a></p>
 {% if steam.library_status == 'unavailable' %}<p>Biblioteca Steam este privată sau indisponibilă. Poți continua să explorezi catalogul.</p>{% endif %}
 {% if library_enabled %}<button type="button" data-action="sync"{% if auto_sync and steam.sync_due %} data-auto-sync{% endif %}>Sincronizează biblioteca</button>{% endif %}
 <button type="button" data-action="unlink">Deconectează Steam</button>

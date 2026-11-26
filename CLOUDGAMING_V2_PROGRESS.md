@@ -80,12 +80,17 @@ Cheia opțională Valve se pune într-un fișier privat al utilizatorului de ser
 umask 077
 mkdir -p "$HOME/.config/cloudgaming-v2"
 read -rsp 'Steam Web API Key: ' pcg_steam_key
-printf '%s\n' "$pcg_steam_key" > "$HOME/.config/cloudgaming-v2/steam-api-key"
-unset pcg_steam_key
+printf '\n'
+if [[ $pcg_steam_key =~ ^[[:xdigit:]]{32}$ ]]; then
+    key_tmp=$(mktemp "$HOME/.config/cloudgaming-v2/.steam-key.XXXXXX")
+    printf '%s\n' "$pcg_steam_key" > "$key_tmp"
+    mv -T "$key_tmp" "$HOME/.config/cloudgaming-v2/steam-api-key"
+fi
+unset pcg_steam_key key_tmp
 systemctl --user restart cloudgaming-v2-https-origin
 ```
 
-Folosește [pagina Valve pentru Web API](https://steamcommunity.com/dev/apikey). Asocierea OpenID rămâne disponibilă fără această cheie. Nu transmite parola, codurile Steam Guard sau cheia prin chat.
+Folosește [pagina Valve pentru Web API](https://steamcommunity.com/dev/apikey). Asocierea OpenID rămâne disponibilă fără această cheie. Timerul QA verifică la 30 de minute asocierile vechi de cel puțin 12 ore. Profilul public și avatarul sunt preluate prin GetPlayerSummaries și sunt vizibile numai în contul asociat. Nu transmite parola, codurile Steam Guard sau cheia prin chat.
 
 Caddy a fost validat înainte de reload. Rutele existente au fost păstrate și doar lista explicită QA ajunge la noul relay cu surse fixate. Rollback imediat pe Hostinger: comparați configurația actuală cu `/root/pcg-v2-ingress.Ljijql5l/Caddyfile`. Dacă este aceeași, copiați conținutul din `Caddyfile.before` peste fișierul montat `/root/zecelaexamene-app/Caddyfile`, executați `docker exec zle-prod-caddy-1 caddy reload --config /etc/caddy/Caddyfile --adapter caddyfile` și opriți `cloudgaming-v2-caddy-relay.service`. Opriți origin-ul și relay-ul cu `systemctl --user stop cloudgaming-v2-https-origin cloudgaming-v2-tailnet` pe Rig 2. Toate unitățile QA sunt tranzitorii.
 

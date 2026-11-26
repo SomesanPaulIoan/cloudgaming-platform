@@ -71,3 +71,23 @@ def owned_games(steam_id, key, catalog_ids=()):
     return sorted({item["appid"] for item in games if isinstance(item, dict)
                    and type(item.get("appid")) is int and 0 < item["appid"] <= 2147483647
                    and (not allowed or item["appid"] in allowed)})
+
+
+def public_profile(steam_id, key):
+    url = "https://api.steampowered.com/ISteamUser/GetPlayerSummaries/v2/"
+    response = requests.get(url, params={"key": key, "steamids": steam_id},
+                            timeout=(3, 5), allow_redirects=False)
+    if response.status_code != 200:
+        raise RuntimeError("Profilul Steam nu este disponibil temporar.")
+    players = response.json().get("response", {}).get("players", [])
+    row = next((item for item in players if item.get("steamid") == steam_id), {})
+    name = row.get("personaname")
+    avatar = row.get("avatarmedium")
+    # Only fixed Steam CDN URL shapes. Nothing from this API is fetched by our backend.
+    if not isinstance(avatar, str) or not re.fullmatch(
+        r"https://(?:avatars\.(?:steamstatic|fastly\.steamstatic|akamai\.steamstatic)\.com/"
+        r"|steamcdn-a\.akamaihd\.net/steamcommunity/public/images/avatars/[a-f0-9]{2}/)"
+        r"[a-f0-9]{40}(?:_medium)?\.jpg", avatar
+    ):
+        avatar = None
+    return name.strip()[:120] if isinstance(name, str) and name.strip() else None, avatar
