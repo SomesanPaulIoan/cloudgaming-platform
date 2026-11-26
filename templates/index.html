@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="/static/workspace.css?v=footer-1">
 <link rel="stylesheet" href="/static/pricing.css?v=1">
 <script defer src="/static/session-state.js"></script>
-<script defer src="/static/main.js?v=exact-time-1"></script>
+<script defer src="/static/main.js?v=game-library-2"></script>
 {% if commercial_payments or commercial_sms or commercial_admin %}<script defer src="/static/commerce.js?v=invoice-tab-1"></script>{% endif %}
 <link rel="stylesheet" href="/static/footer.css?v=2">
 </head>
@@ -35,6 +35,7 @@
             <a href="#salvari" data-view="salvari">Salvările mele</a>
             <a href="#istoric" data-view="istoric">Istoric sesiuni</a>
             <a href="#riguri" data-view="riguri">Plăci video</a>
+            <a id="v2-library-nav" href="/qa/catalog" hidden>Biblioteca Steam</a>
             <a id="admin-nav" href="#administrare" data-view="administrare" hidden>Administrare</a>
             <a href="/contact">Ajutor și contact</a>
             <button class="button button-quiet" id="logout" type="button">Ieși din cont</button>

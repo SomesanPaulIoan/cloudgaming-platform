@@ -103,6 +103,8 @@ function setAccount(account) {
   if (loading) loading.hidden = true;
   for (const id of ['app-nav', 'account']) byId(id).hidden = false;
   byId('admin-nav').hidden = !account.admin;
+  const steamLibrary = byId('v2-library-nav');
+  if (steamLibrary) steamLibrary.hidden = !account.admin || location.hostname !== 'cloudgaming.ro';
   const adminTools = byId('admin-tools');
   if (adminTools) adminTools.hidden = !account.admin;
   byId('name').textContent = account.email || 'Contul tău';
