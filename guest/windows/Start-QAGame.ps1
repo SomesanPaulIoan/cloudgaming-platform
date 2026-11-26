@@ -26,6 +26,7 @@ if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notm
 $gameNames = @{ 271590 = 'GTA5'; 3240220 = 'GTA5_Enhanced' }
 $approved = $null
 if ($ApprovedGameExecutable) {
+    . (Join-Path $PSScriptRoot 'Get-QAGameImage.ps1')
     $approved = (Get-Item -LiteralPath $ApprovedGameExecutable).FullName
     if ([IO.Path]::GetFileNameWithoutExtension($approved) -ne $gameNames[$AppId]) {
         throw 'The approved executable does not match this AppID.'
@@ -48,7 +49,7 @@ $reportedInstaller = $false
 while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
     $game = Get-Process -Name $gameNames[$AppId] -ErrorAction SilentlyContinue |
         Where-Object { $_.SessionId -eq $session -and $_.MainWindowHandle -ne 0 -and
-            (-not $approved -or $_.Path -eq $approved) } |
+            (-not $approved -or [QAGameImage]::Path($_.Id) -eq $approved) } |
         Select-Object -First 1
     if ($game) {
         # A window is only a diagnostic signal, never rendering or stream readiness.
@@ -63,7 +64,7 @@ while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
     if ($AppId -eq 3240220 -and $approved -and -not $reportedInstaller) {
         $installer = Join-Path (Split-Path -Parent $approved) 'GTA5_Enhanced_BE.exe'
         $setup = Get-Process -Name GTA5_Enhanced_BE -ErrorAction SilentlyContinue |
-            Where-Object { $_.SessionId -eq $session -and $_.Path -eq $installer -and
+            Where-Object { $_.SessionId -eq $session -and [QAGameImage]::Path($_.Id) -eq $installer -and
                 $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -eq 'BattlEye Launcher' } |
             Select-Object -First 1
         if ($setup) {
