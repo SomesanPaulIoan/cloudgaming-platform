@@ -99,6 +99,8 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
         raise RuntimeError("Windows QA workspace must be private")
     free = shutil.disk_usage(workspace)
     disk = workspace / "windows.qcow2"
+    gta_install = workspace / "game-library/enhanced-install-qa.qcow2"
+    preserve_gta_install = resume and vfio_slot_01 and not seat_release and gta_install.exists()
     shared_games = None
     if seat_release:
         if not (resume and vfio_slot_01 and guest_devices):
@@ -106,7 +108,21 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
         root, session, windows_version, games_version = seat_release
     committed = disk.stat().st_blocks * 512 if resume and not seat_release else 0
     remaining = max(0, 100 * 1024**3 - committed)
-    if not seat_release and free.free < free.total // 5 + remaining:
+    reserve = free.total // 5
+    if preserve_gta_install:
+        if gta_install.is_symlink() or not gta_install.is_file():
+            raise RuntimeError("Unexpected GTA install disk")
+        info = json.loads(subprocess.check_output(
+            ["qemu-img", "info", "--force-share", "--output=json", str(gta_install)], timeout=10))
+        if info["format"] != "qcow2" or info["virtual-size"] != 125 * 1024**3 or info.get("backing-filename"):
+            raise RuntimeError("Unexpected GTA install disk format")
+        # Single-slot QA capacity already approved when this install disk was attached.
+        reserve = free.total * 15 // 100
+        maximum = json.loads(subprocess.check_output(
+            ["qemu-img", "measure", "--output=json", "-O", "qcow2",
+             "--size", str(info["virtual-size"])], timeout=10))["fully-allocated"]
+        remaining += max(0, maximum - gta_install.stat().st_blocks * 512)
+    if not seat_release and free.free < reserve + remaining:
         raise RuntimeError("Insufficient capacity for a 96 GiB QA guest and host reserve")
     with open("/proc/meminfo") as info:
         available = next(int(line.split()[1]) for line in info if line.startswith("MemAvailable:"))
@@ -164,10 +180,15 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
         if (image.get("format") != "qcow2" or image.get("full-backing-filename") != str(expected)
                 or image.get("virtual-size") != 8 * 1024**3 or expected.stat().st_mode & 0o222):
             raise RuntimeError("Unexpected Windows QA game disk backing chain")
-        if free.free < free.total // 5 + remaining + 9 * 1024**3:
+        if free.free < reserve + remaining + 9 * 1024**3:
             raise RuntimeError("Insufficient host headroom for the attached game disk")
         game_devices = ["-drive", f"if=none,id=qa-games,format=qcow2,file={game_disk}",
                         "-device", "usb-storage,id=qa-game-disk,drive=qa-games,bus=pcg-usb.0,serial=PCGQAGAMES01"]
+    if preserve_gta_install:
+        game_devices += ["-drive", f"if=none,id=qa-gta-enhanced,format=qcow2,file={gta_install}",
+                         "-device", "usb-storage,id=qa-gta-drive,drive=qa-gta-enhanced,bus=pcg-usb.0,serial=PCGQAGTA125"]
+    audio_devices = ["-audiodev", "none,id=qa-audio", "-device", "ich9-intel-hda",
+                     "-device", "hda-output,audiodev=qa-audio"] if vfio_slot_01 else []
     network_scope = qa_uplink() if qa_egress else nullcontext()
     with tempfile.TemporaryDirectory(prefix="pcg-v2-qmp-") as temporary, network_scope as netns:
         sockets = Path(temporary)
@@ -204,7 +225,7 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
                 "-device",f"ide-cd,drive=install,bus=ide.1,bootindex={1 if resume else 0}",
                 "-drive",f"if=none,id=virtio,media=cdrom,readonly=on,file={virtio}",
                 "-device","ide-cd,drive=virtio,bus=ide.2",
-                "-device","VGA",*vfio,*devices,*game_devices,"-vnc",f"unix:{workspace / 'vnc.sock'}",*network,
+                "-device","VGA",*vfio,*devices,*game_devices,*audio_devices,"-vnc",f"unix:{workspace / 'vnc.sock'}",*network,
                 "-qmp",f"unix:{qmp},server=on,wait=off","-display","none","-S",
             ])
             wait_socket(qmp,qemu)
