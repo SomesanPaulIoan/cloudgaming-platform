@@ -119,7 +119,9 @@ def steam_verify():
         with db() as conn:
             conn.execute("SELECT id FROM accounts WHERE id=%s FOR UPDATE", (g.account["id"],))
             if not conn.execute("""DELETE FROM v2_steam_challenges WHERE token_hash=%s
-                AND account_id=%s AND login_hash=%s AND expires_at>now() RETURNING token_hash""",
+                AND account_id=%s AND login_hash=%s AND expires_at>now()
+                AND EXISTS (SELECT 1 FROM login_tokens t WHERE t.token_hash=login_hash AND t.expires_at>now())
+                RETURNING token_hash""",
                 challenge).fetchone():
                 abort(403, "Cererea Steam a expirat.")
             conn.execute("DELETE FROM v2_steam_nonces WHERE expires_at<now()")
