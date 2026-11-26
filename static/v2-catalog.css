@@ -1,0 +1,11 @@
+:root { color-scheme: dark; font: 16px/1.5 system-ui; background: #090e17; color: #edf3ff; }
+body { margin: 0; }
+main { max-width: 70rem; margin: auto; padding: clamp(1rem, 4vw, 3rem); }
+section { border-top: 1px solid #30415b; padding-block: 1rem; }
+.games { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr)); gap: 1rem; margin-block: 1rem; }
+article { padding: 1rem; background: #141f31; border: 1px solid #30415b; border-radius: .65rem; }
+a { color: #9ce9ff; }
+button, input, select { font: inherit; padding: .65rem; max-width: 100%; border: 1px solid #7491ba; border-radius: .4rem; background: #19273c; color: inherit; }
+button { cursor: pointer; }
+button[aria-pressed="true"] { border-color: #74e4ff; color: #9ce9ff; }
+:focus-visible { outline: 2px solid #74e4ff; outline-offset: 3px; }

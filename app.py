@@ -81,10 +81,14 @@ from commerce import WEBHOOK as COMMERCE_WEBHOOK, bp as commerce_blueprint, acce
 from payment_providers import PACKAGE_PRICES_BANI
 
 app.register_blueprint(commerce_blueprint)
+from gaming_v2 import bp as gaming_v2_blueprint
+app.register_blueprint(gaming_v2_blueprint)
 
 
 @app.before_request
 def authenticate():
+    if request.path == "/auth/steam/callback" and request.method in {"GET", "HEAD"}:
+        return
     if request.path == COMMERCE_WEBHOOK and request.method == "POST":
         return
     if request.path == "/internal/game-save" or request.path.startswith("/internal/rig-worker/"):

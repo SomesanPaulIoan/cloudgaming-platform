@@ -1,0 +1,173 @@
+"""Game-first preview, activated only for QA administrators."""
+import os
+import re
+from uuid import uuid4
+import psycopg
+import requests
+from flask import Blueprint, abort, g, jsonify, make_response, render_template, request
+import steam_link
+
+bp = Blueprint("gaming_v2", __name__)
+
+
+def guard(*, callback=False):
+    if os.environ.get("PCG_V2_QA") != "1":
+        abort(404)
+    if not callback and not g.account["admin"]:
+        abort(404)
+
+
+@bp.after_request
+def private(response):
+    response.headers["Cache-Control"] = "no-store"
+    response.headers["Referrer-Policy"] = "no-referrer"
+    response.headers["X-Robots-Tag"] = "noindex"
+    return response
+
+
+@bp.get("/qa/catalog")
+def catalog():
+    from app import db
+    guard()
+    with db() as conn:
+        games = conn.execute("""SELECT g.*, f.app_id IS NOT NULL AS favorite,
+            CASE WHEN l.library_status='visible' AND l.synced_at>now()-interval '24 hours' THEN g.app_id=ANY(l.library_app_ids) END AS owned
+            FROM v2_games g LEFT JOIN v2_favorites f ON f.app_id=g.app_id AND f.account_id=%s
+            LEFT JOIN v2_steam_links l ON l.account_id=%s ORDER BY added_at DESC,title""",
+            (g.account["id"], g.account["id"])).fetchall()
+        steam = conn.execute("""SELECT steam_id,library_status,synced_at,
+            (synced_at IS NULL OR synced_at<now()-interval '24 hours') AND
+            (sync_requested_at IS NULL OR sync_requested_at<now()-interval '5 minutes') AS sync_due
+            FROM v2_steam_links
+            WHERE account_id=%s""", (g.account["id"],)).fetchone()
+    return render_template("v2-catalog.html", games=games, steam=steam,
+                           library_enabled=bool(os.environ.get("PCG_STEAM_WEB_API_KEY")),
+                           steam_enabled=os.environ["APP_ORIGIN"].startswith("https://"),
+                           auto_sync=os.environ.get("PCG_STEAM_AUTO_SYNC") == "1")
+
+
+@bp.post("/api/v2/favorite/<int:app_id>")
+def favorite(app_id):
+    from app import body, db
+    guard()
+    selected = body().get("selected")
+    if type(selected) is not bool:
+        abort(400)
+    with db() as conn:
+        if not conn.execute("SELECT 1 FROM v2_games WHERE app_id=%s", (app_id,)).fetchone():
+            abort(404)
+        if selected:
+            conn.execute("INSERT INTO v2_favorites VALUES (%s,%s) ON CONFLICT DO NOTHING",
+                         (g.account["id"], app_id))
+        else:
+            conn.execute("DELETE FROM v2_favorites WHERE account_id=%s AND app_id=%s",
+                         (g.account["id"], app_id))
+    return jsonify(selected=selected)
+
+
+@bp.post("/api/v2/steam/start")
+def steam_start():
+    import secrets
+    from app import db, digest, login_cookie
+    guard()
+    origin = os.environ["APP_ORIGIN"]
+    if not origin.startswith("https://"):
+        abort(503, "Conectarea Steam necesită HTTPS.")
+    token = secrets.token_urlsafe(32)
+    with db() as conn:
+        conn.execute("SELECT id FROM accounts WHERE id=%s FOR UPDATE", (g.account["id"],))
+        if conn.execute("SELECT 1 FROM v2_steam_links WHERE account_id=%s", (g.account["id"],)).fetchone():
+            abort(409, "Deconectează mai întâi contul Steam.")
+        conn.execute("DELETE FROM v2_steam_challenges WHERE expires_at<now() OR account_id=%s",
+                     (g.account["id"],))
+        conn.execute("""INSERT INTO v2_steam_challenges VALUES
+            (%s,%s,%s,now()+interval '10 minutes')""",
+            (digest(token),g.account["id"],digest(request.cookies[login_cookie()])))
+    return jsonify(url=steam_link.authorization_url(origin, token))
+
+
+@bp.get("/auth/steam/callback")
+def steam_callback():
+    # Steam's cross-site redirect cannot carry the application's Strict cookie.
+    # The same-origin script subsequently POSTs the assertion with that cookie.
+    guard(callback=True)
+    response = make_response(render_template("v2-steam-return.html"))
+    response.headers["Content-Security-Policy"] = "default-src 'none'; script-src 'self'; connect-src 'self'; base-uri 'none'; frame-ancestors 'none'"
+    return response
+
+
+@bp.post("/api/v2/steam/verify")
+def steam_verify():
+    from app import body, db, digest, login_cookie
+    guard()
+    data = body()
+    state = data.get("state")
+    if not isinstance(state,str) or not re.fullmatch(r"[\w-]{43}",state,flags=re.ASCII):
+        abort(400, "Cerere Steam invalidă.")
+    challenge = (digest(state),g.account["id"],digest(request.cookies[login_cookie()]))
+    with db() as conn:
+        if not conn.execute("""SELECT 1 FROM v2_steam_challenges WHERE token_hash=%s
+            AND account_id=%s AND login_hash=%s AND expires_at>now()""",challenge).fetchone():
+            abort(403, "Reconectează Steam din catalog.")
+    try:
+        steam_id, nonce = steam_link.verify(data.get("fields"), os.environ["APP_ORIGIN"], state)
+    except ValueError:
+        abort(400, "Răspunsul Steam este invalid sau a expirat.")
+    except requests.RequestException:
+        abort(503, "Steam nu poate fi contactat momentan.")
+    try:
+        with db() as conn:
+            conn.execute("SELECT id FROM accounts WHERE id=%s FOR UPDATE", (g.account["id"],))
+            if not conn.execute("""DELETE FROM v2_steam_challenges WHERE token_hash=%s
+                AND account_id=%s AND login_hash=%s AND expires_at>now() RETURNING token_hash""",
+                challenge).fetchone():
+                abort(403, "Cererea Steam a expirat.")
+            conn.execute("DELETE FROM v2_steam_nonces WHERE expires_at<now()")
+            conn.execute("INSERT INTO v2_steam_nonces VALUES (%s,now()+interval '15 minutes')",(nonce,))
+            conn.execute("INSERT INTO v2_steam_links(account_id,steam_id) VALUES (%s,%s)",
+                         (g.account["id"],steam_id))
+    except psycopg.errors.UniqueViolation:
+        abort(409, "Asocierea Steam nu este disponibilă.")
+    return jsonify(linked=True)
+
+
+@bp.post("/api/v2/steam/unlink")
+def steam_unlink():
+    from app import db
+    guard()
+    with db() as conn:
+        conn.execute("SELECT id FROM accounts WHERE id=%s FOR UPDATE", (g.account["id"],))
+        conn.execute("DELETE FROM v2_steam_challenges WHERE account_id=%s", (g.account["id"],))
+        conn.execute("DELETE FROM v2_steam_links WHERE account_id=%s", (g.account["id"],))
+    return jsonify(linked=False)
+
+
+@bp.post("/api/v2/steam/sync")
+def steam_sync():
+    from app import db
+    guard()
+    key = os.environ.get("PCG_STEAM_WEB_API_KEY")
+    if not key:
+        abort(503, "Sincronizarea Steam nu este configurată.")
+    token = uuid4()
+    with db() as conn:
+        row = conn.execute("""UPDATE v2_steam_links SET sync_requested_at=now(), sync_token=%s
+            WHERE account_id=%s AND (sync_requested_at IS NULL OR
+                sync_requested_at < now()-interval '5 minutes') RETURNING steam_id""",
+            (token,g.account["id"])).fetchone()
+        if not row:
+            abort(429, "Conectează contul Steam sau așteaptă cinci minute.")
+        catalog_ids = [game["app_id"] for game in conn.execute("SELECT app_id FROM v2_games")]
+    try:
+        app_ids = steam_link.owned_games(row["steam_id"], key, catalog_ids) if catalog_ids else []
+    except (ValueError, RuntimeError, requests.RequestException):
+        abort(503, "Nu am putut sincroniza biblioteca Steam. Încearcă mai târziu.")
+    status = "visible" if app_ids is not None else "unavailable"
+    with db() as conn:
+        updated = conn.execute("""UPDATE v2_steam_links SET library_status=%s,
+            library_app_ids=%s,synced_at=now(),sync_token=NULL
+            WHERE account_id=%s AND sync_token=%s RETURNING account_id""",
+            (status, app_ids or [], g.account["id"],token)).fetchone()
+        if not updated:
+            abort(409, "Asocierea Steam s-a schimbat.")
+    return jsonify(status=status)
