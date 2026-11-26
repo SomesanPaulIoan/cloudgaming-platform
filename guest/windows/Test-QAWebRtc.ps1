@@ -4,7 +4,8 @@ param(
     [Parameter(Mandatory)]
     [ValidatePattern('^http://10\.0\.2\.2:18751/[a-zA-Z0-9_-]{32}/whip$')]
     [string]$Endpoint,
-    [ValidateRange(0,2147483647)][int]$PatternWindowPid = 0
+    [ValidateRange(0,2147483647)][int]$PatternWindowPid = 0,
+    [switch]$Direct3DPattern
 )
 $ErrorActionPreference = 'Stop'
 $root = [Environment]::GetEnvironmentVariable('GSTREAMER_1_0_ROOT_MSVC_X86_64','Machine')
@@ -14,7 +15,10 @@ $probeLog = Join-Path $env:ProgramData 'CloudGamingV2\webrtc-probe.stderr'
 $source = @('videotestsrc','is-live=true','pattern=ball','!','video/x-raw,format=NV12,width=1920,height=1080,framerate=60/1','!','d3d11upload')
 if ($PatternWindowPid) {
     $window = Get-Process -Id $PatternWindowPid
-    if ($window.MainWindowTitle -ne 'CloudGaming WGC test pattern' -or
+    $approved = if ($Direct3DPattern) {
+        $window.Path -eq $launch -and $window.MainWindowTitle -match 'Direct3D|D3D11'
+    } else { $window.MainWindowTitle -eq 'CloudGaming WGC test pattern' }
+    if (-not $approved -or
             $window.SessionId -eq 0 -or $window.SessionId -ne (Get-Process -Id $PID).SessionId -or
             $window.MainWindowHandle -eq [IntPtr]::Zero) {
         throw 'The interactive QA pattern window is not available.'

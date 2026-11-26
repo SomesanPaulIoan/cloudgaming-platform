@@ -77,16 +77,16 @@ def run_payload(stream, file, *args, timeout=60, capture_errors=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock", "webrtc", "wgc", "idle", "quiesce", "game-disk"))
+    parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock", "webrtc", "wgc", "d3d", "d3d-dxgi", "idle", "quiesce", "game-disk"))
     parser.add_argument("--ticket", type=Path)
     args = parser.parse_args()
-    if (args.action in {"webrtc", "wgc"}) != bool(args.ticket):
+    if (args.action in {"webrtc", "wgc", "d3d"}) != bool(args.ticket):
         parser.error("A private QA ticket is required for WebRTC probes")
     stream = channel()
     try:
         io = next(stream)
-        if args.action in {"webrtc", "wgc"}:
-            ticket = args.ticket.read_text().strip()
+        if args.action in {"webrtc", "wgc", "d3d", "d3d-dxgi"}:
+            ticket = args.ticket.read_text().strip() if args.ticket else "0" * 32
             if not re.fullmatch(r"[A-Za-z0-9_-]{32}", ticket):
                 raise ValueError("Invalid QA media capability")
             endpoint = "http://10.0.2.2:18751/" + ticket + "/whip"
@@ -95,7 +95,8 @@ def main():
                                            timeout=110, capture_errors=True)
             else:
                 upload_payload(io, "Test-QAWebRtc.ps1")
-                upload_payload(io, "Show-QAWebRtcPattern.ps1")
+                fixture = "Show-QADirect3D.ps1" if args.action.startswith("d3d") else "Show-QAWebRtcPattern.ps1"
+                upload_payload(io, fixture)
                 command = r'''
 $ErrorActionPreference='Stop'
 $identity = (Get-CimInstance Win32_ComputerSystem).UserName
@@ -114,11 +115,11 @@ if ((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePo
 $sid = [Security.Principal.NTAccount]::new($identity).Translate([Security.Principal.SecurityIdentifier]).Value
 & icacls.exe $dir '/inheritance:r' '/grant:r' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' "*${sid}:(OI)(CI)RX" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'QA pattern ACL were not applied.' }
-foreach ($file in @('Show-QAWebRtcPattern.ps1','Test-QAWebRtc.ps1')) {
+foreach ($file in @('__FIXTURE__','Test-QAWebRtc.ps1')) {
     Copy-Item -LiteralPath (Join-Path $source $file) -Destination (Join-Path $dir $file) -Force
 }
-$agent = Join-Path $dir 'Show-QAWebRtcPattern.ps1'
-$cmd = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $agent + '" -Endpoint __ENDPOINT__'
+$agent = Join-Path $dir '__FIXTURE__'
+$cmd = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $agent + '" -Endpoint __ENDPOINT____EXTRA__'
 $action = New-ScheduledTaskAction -Execute "$PSHOME\powershell.exe" -Argument $cmd
 $principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::FromMinutes(2)) -MultipleInstances IgnoreNew
@@ -136,7 +137,7 @@ try {
     Stop-ScheduledTask -TaskName $name -TaskPath $path -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $name -TaskPath $path -Confirm:$false
 }
-'''.replace("__ENDPOINT__", endpoint)
+'''.replace("__ENDPOINT__", endpoint).replace("__FIXTURE__", fixture).replace("__EXTRA__", " -LocalDxgi" if args.action == "d3d-dxgi" else "")
                 code, output = run(io, POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
                                    command, timeout=130, capture_errors=True)
             if code:
