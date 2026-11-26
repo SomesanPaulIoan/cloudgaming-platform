@@ -77,15 +77,15 @@ def run_payload(stream, file, *args, timeout=60, capture_errors=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock", "webrtc", "wgc", "gta", "d3d", "d3d-dxgi", "graphics", "steam-signin", "idle", "quiesce", "game-disk", "library"))
+    parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock", "webrtc", "wgc", "gta", "gta-default", "d3d", "d3d-dxgi", "graphics", "gta-display", "steam-signin", "idle", "quiesce", "game-disk", "library"))
     parser.add_argument("--ticket", type=Path)
     args = parser.parse_args()
-    if (args.action in {"webrtc", "wgc", "gta", "d3d"}) != bool(args.ticket):
+    if (args.action in {"webrtc", "wgc", "gta", "gta-default", "d3d"}) != bool(args.ticket):
         parser.error("A private QA ticket is required for WebRTC probes")
     stream = channel()
     try:
         io = next(stream)
-        if args.action in {"webrtc", "wgc", "gta", "d3d", "d3d-dxgi", "graphics", "steam-signin"}:
+        if args.action in {"webrtc", "wgc", "gta", "gta-default", "d3d", "d3d-dxgi", "graphics", "gta-display", "steam-signin"}:
             ticket = args.ticket.read_text().strip() if args.ticket else "0" * 32
             if not re.fullmatch(r"[A-Za-z0-9_-]{32}", ticket):
                 raise ValueError("Invalid QA media capability")
@@ -95,7 +95,7 @@ def main():
                                            timeout=110, capture_errors=True)
             else:
                 upload_payload(io, "Test-QAWebRtc.ps1")
-                fixture = {"gta": "Test-QAWebRtc.ps1", "graphics": "Test-QAGraphics.ps1", "steam-signin": "Test-QASteamSignIn.ps1",
+                fixture = {"gta-display": "Place-QAGtaWindow.ps1", "gta": "Test-QAWebRtc.ps1", "gta-default": "Test-QAWebRtc.ps1", "graphics": "Test-QAGraphics.ps1", "steam-signin": "Test-QASteamSignIn.ps1",
                            "d3d": "Show-QADirect3D.ps1",
                            "d3d-dxgi": "Show-QADirect3D.ps1"}.get(args.action, "Show-QAWebRtcPattern.ps1")
                 upload_payload(io, fixture)
@@ -139,9 +139,9 @@ try {
     Stop-ScheduledTask -TaskName $name -TaskPath $path -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $name -TaskPath $path -Confirm:$false
 }
-'''.replace("__FIXTURE__", fixture).replace("__ARGS__", "" if args.action in {"graphics", "steam-signin"} else
+'''.replace("__FIXTURE__", fixture).replace("__ARGS__", " -ExternalOnly" if args.action == "gta-display" else "" if args.action in {"graphics", "steam-signin"} else
     (" -Endpoint " + endpoint + {"d3d": " -Nvidia",
-        "gta": " -GtaEnhanced", "d3d-dxgi": " -LocalDxgi -Nvidia"}.get(args.action, "")))
+        "gta": " -GtaEnhanced", "gta-default": " -GtaEnhanced -UseWindowAdapter", "d3d-dxgi": " -LocalDxgi -Nvidia"}.get(args.action, "")))
                 code, output = run(io, POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
                                    command, timeout=130, capture_errors=True)
             if code:

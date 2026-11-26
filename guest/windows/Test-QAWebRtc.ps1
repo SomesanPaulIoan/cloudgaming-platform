@@ -7,6 +7,7 @@ param(
     [ValidateRange(0,2147483647)][int]$PatternWindowPid = 0,
     [switch]$Direct3DPattern,
     [switch]$GtaEnhanced,
+    [switch]$UseWindowAdapter,
     [ValidateRange(-1,15)][int]$AdapterIndex = -1
 )
 $ErrorActionPreference = 'Stop'
@@ -29,7 +30,7 @@ if ($GtaEnhanced) {
         $_.Vendor -eq 4318 -and ($_.Outputs | Where-Object {$_.Attached -and $_.Width -eq 1920 -and $_.Height -eq 1080})
     })
     if ($nvidia.Count -ne 1) { throw 'The required 1080p NVIDIA output is not verified.' }
-    $AdapterIndex = [int]$nvidia[0].Index
+    if (-not $UseWindowAdapter) { $AdapterIndex = [int]$nvidia[0].Index }
     $game = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
     $window = @(Get-Process -Name GTA5_Enhanced -ErrorAction SilentlyContinue | Where-Object {
         $_.Path -eq $game -and $_.SessionId -eq (Get-Process -Id $PID).SessionId -and $_.MainWindowHandle

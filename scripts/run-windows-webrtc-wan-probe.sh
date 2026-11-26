@@ -6,7 +6,7 @@ ns=$(sudo -n ip netns identify "$(sudo -n fuser /dev/vfio/49 2>/dev/null | awk '
 peer=$(cat runtime/windows-installer/webrtc-external-dir)
 [[ "$peer" =~ ^/var/tmp/pcg-windows-qa\.[A-Za-z0-9]{8}$ ]]
 mode=${1:-webrtc}
-[[ "$mode" = webrtc || "$mode" = wgc || "$mode" = d3d || "$mode" = gta ]]
+[[ "$mode" = webrtc || "$mode" = wgc || "$mode" = d3d || "$mode" = gta || "$mode" = gta-default ]]
 work=$(mktemp -d "$PWD/runtime/windows-installer/wan.XXXXXXXX")
 ticket="$work/ticket"
 portfile="$work/peer"

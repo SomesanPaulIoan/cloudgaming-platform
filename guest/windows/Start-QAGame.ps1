@@ -36,7 +36,15 @@ if ($PrivateWebRTCGStreamerBin -and -not $approved) {
 }
 $session = (Get-Process -Id $PID).SessionId
 $timer = [Diagnostics.Stopwatch]::StartNew()
+function Write-LaunchReceipt($Stage, $GameProcessId = $null) {
+    $receipt = @{stage=$Stage; elapsed_ms=$timer.ElapsedMilliseconds}
+    if ($GameProcessId) { $receipt.pid = $GameProcessId }
+    $payload = $receipt | ConvertTo-Json -Compress
+    if ($ReceiptPath) { Set-Content -LiteralPath $ReceiptPath -Value $payload }
+    $payload
+}
 Start-Process -FilePath $steam.FullName -WorkingDirectory $steam.DirectoryName -ArgumentList @('-applaunch', $AppId.ToString())
+$reportedInstaller = $false
 while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
     $game = Get-Process -Name $gameNames[$AppId] -ErrorAction SilentlyContinue |
         Where-Object { $_.SessionId -eq $session -and $_.MainWindowHandle -ne 0 -and
@@ -44,10 +52,7 @@ while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
         Select-Object -First 1
     if ($game) {
         # A window is only a diagnostic signal, never rendering or stream readiness.
-        $receipt = @{ stage = 'GAME_WINDOW_OBSERVED'; pid = $game.Id; elapsed_ms = $timer.ElapsedMilliseconds } |
-            ConvertTo-Json -Compress
-        if ($ReceiptPath) { Set-Content -LiteralPath $ReceiptPath -Value $receipt }
-        $receipt
+        Write-LaunchReceipt 'GAME_WINDOW_OBSERVED' $game.Id
         if ($PrivateWebRTCGStreamerBin) {
             & (Join-Path $PSScriptRoot 'Test-GameCapture.ps1') -GamePid $game.Id -ProcessName $gameNames[$AppId] `
                 -GStreamerBin $PrivateWebRTCGStreamerBin -PrivateWebRTC
@@ -55,9 +60,21 @@ while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
         }
         exit 0
     }
+    if ($AppId -eq 3240220 -and $approved -and -not $reportedInstaller) {
+        $installer = Join-Path (Split-Path -Parent $approved) 'GTA5_Enhanced_BE.exe'
+        $setup = Get-Process -Name GTA5_Enhanced_BE -ErrorAction SilentlyContinue |
+            Where-Object { $_.SessionId -eq $session -and $_.Path -eq $installer -and
+                $_.MainWindowHandle -ne 0 -and $_.MainWindowTitle -eq 'BattlEye Launcher' } |
+            Select-Object -First 1
+        if ($setup) {
+            $setupSignature = Get-AuthenticodeSignature -LiteralPath $installer
+            if ($setupSignature.Status -eq 'Valid' -and $setupSignature.SignerCertificate.Subject -match 'Rockstar|Take-Two') {
+                Write-LaunchReceipt 'OFFICIAL_INSTALLER_WAITING'
+                $reportedInstaller = $true
+            }
+        }
+    }
     Start-Sleep -Seconds 1
 }
-$receipt = @{stage='GAME_WINDOW_TIMEOUT'; elapsed_ms=$timer.ElapsedMilliseconds} | ConvertTo-Json -Compress
-if ($ReceiptPath) { Set-Content -LiteralPath $ReceiptPath -Value $receipt }
-$receipt
+if (-not $reportedInstaller) { Write-LaunchReceipt 'GAME_WINDOW_TIMEOUT' }
 exit 1

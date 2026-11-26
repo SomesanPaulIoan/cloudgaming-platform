@@ -78,7 +78,14 @@ window.result = (async () => {
         }
         await new Promise(resolve => setTimeout(resolve, 500));
     }
-    throw new Error('No usable media. ICE ' + pc.iceConnectionState);
+    const finalStats = [...(await pc.getStats()).values()];
+    const video = finalStats.find(s => s.type === 'inbound-rtp' && s.kind === 'video');
+    const audio = finalStats.find(s => s.type === 'inbound-rtp' && s.kind === 'audio');
+    throw new Error('Media did not meet probe thresholds. ' + JSON.stringify({
+        ice: pc.iceConnectionState, videoPackets: video?.packetsReceived ?? null,
+        framesDecoded: video?.framesDecoded ?? null, framesReceived: video?.framesReceived ?? null,
+        audioPackets: audio?.packetsReceived ?? null, receivedFps: video?.framesPerSecond ?? null
+    }));
 })();
 </script>"""
 
