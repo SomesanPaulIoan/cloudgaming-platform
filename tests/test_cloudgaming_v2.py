@@ -202,3 +202,36 @@ class GoldenImageTests(TestCase):
                 manifest(overlay,digest(overlay),"qa-01","26100.1",packages)
             with self.assertRaises(ValueError):
                 manifest(base,"0" * 64,"qa-01","26100.1",packages)
+
+
+@skipUnless(os.environ.get("PCG_V2_TEST_DATABASE_URL"),"isolated PostgreSQL required")
+class PublicOriginTests(TestCase):
+    def test_routes_check_live_role_and_only_store_session_digest(self):
+        import runpy
+        from werkzeug.test import Client
+        from werkzeug.wrappers import Response
+        from app import db, digest
+
+        with patch.dict(os.environ,{"DATABASE_URL":os.environ["PCG_V2_TEST_DATABASE_URL"]}):
+            origin = runpy.run_path("scripts/serve-v2-https-origin.py")["origin"]
+            origin_url = "https://cloudgaming.ro"
+            anonymous = Client(origin,Response)
+            self.assertEqual(anonymous.get("/qa/catalog",base_url=origin_url).status_code,401)
+            self.assertEqual(anonymous.get("/api/admin/accounts",base_url=origin_url).status_code,404)
+            token = "r" * 43
+            client = Client(origin,Response)
+            client.set_cookie("__Host-pcg-auth",token,domain="cloudgaming.ro",secure=True)
+            fake_id = uuid4().int % (2**60)
+            with patch("requests.get") as get:
+                get.return_value = SimpleNamespace(status_code=200,json=lambda:{"admin":False,"id":fake_id})
+                self.assertEqual(client.get("/qa/catalog",base_url=origin_url).status_code,404)
+                get.return_value = SimpleNamespace(status_code=200,json=lambda:{"admin":True,"id":fake_id})
+                try:
+                    self.assertEqual(client.get("/qa/catalog",base_url=origin_url).status_code,200)
+                    with db() as con:
+                        self.assertIsNone(con.execute("SELECT 1 FROM login_tokens WHERE token_hash=%s",(token,)).fetchone())
+                        self.assertIsNotNone(con.execute("SELECT 1 FROM login_tokens WHERE token_hash=%s",(digest(token),)).fetchone())
+                finally:
+                    with db() as con:
+                        con.execute("DELETE FROM login_tokens WHERE token_hash=%s",(digest(token),))
+                        con.execute("DELETE FROM accounts WHERE username=%s",(f"live-qa-admin-{fake_id}",))
