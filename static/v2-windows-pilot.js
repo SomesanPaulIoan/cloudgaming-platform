@@ -75,6 +75,7 @@ async function connect() {
       video.srcObject = null;
       ({generation} = await signal('restart', {generation}));
     }
+    status.textContent = 'Așteptăm oferta media de la Windows.';
     let offer;
     for (let attempt = 0; attempt < 160 && !ended; attempt++) {
       const reply = await signal('offer');
@@ -102,7 +103,16 @@ async function connect() {
     await peer.setRemoteDescription({type: 'offer', sdp: offer});
     await peer.setLocalDescription(await peer.createAnswer());
     await gather(peer);
-    if (!ended) await signal('answer', {generation, sdp: approvedAnswer(peer.localDescription.sdp)});
+    if (!ended) {
+      await signal('answer', {generation, sdp: approvedAnswer(peer.localDescription.sdp)});
+      if (connection.connectionState !== 'connected') status.textContent = 'Așteptăm conexiunea UDP pentru imagine și sunet.';
+      setTimeout(() => {
+        if (peer === connection && !ended && !['connected', 'closed'].includes(connection.connectionState)) {
+          status.textContent = 'Imaginea nu a pornit. Browserul nu a stabilit conexiunea UDP.';
+          reconnect.disabled = false;
+        }
+      }, 12000);
+    }
   } catch (error) {
     if (!ended) {
       status.textContent = error.message;
