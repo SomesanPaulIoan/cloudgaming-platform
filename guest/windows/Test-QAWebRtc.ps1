@@ -73,6 +73,11 @@ using System.Runtime.InteropServices;
 public static class QAGtaWindow {
     [DllImport("user32.dll")] public static extern bool IsIconic(IntPtr window);
     [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint pid);
+    public static bool BelongsTo(IntPtr window, int process) {
+        uint pid;
+        return GetWindowThreadProcessId(window, out pid) != 0 && pid == (uint) process;
+    }
 }
 '@
 }
@@ -117,7 +122,8 @@ try {
             if ($window.HasExited -or $window.MainWindowHandle -ne $handle) {
                 throw 'The QA pattern window closed.'
             }
-            if ($GtaEnhanced -and ([QAGtaWindow]::IsIconic($handle) -or -not [QAGtaWindow]::IsWindowVisible($handle))) {
+            if ($GtaEnhanced -and (-not [QAGtaWindow]::BelongsTo($handle, $PatternWindowPid) -or
+                [QAGtaWindow]::IsIconic($handle) -or -not [QAGtaWindow]::IsWindowVisible($handle))) {
                 throw 'The GTA Enhanced window is no longer visible.'
             }
         }

@@ -102,10 +102,10 @@ def main():
                 service.shutdown()
                 receiver.join()
                 if sender is not None and sender.poll() is None:
-                    # The guest sender has a bounded Task Scheduler execution window.
-                    # Keep the slot fenced until guest cleanup has been confirmed.
                     sender.terminate()
                     sender.wait(timeout=5)
+                    subprocess.run(["/usr/bin/python3", seat_probe, "gta-media-stop", "--ticket", str(path)],
+                                   check=True, cwd=ROOT, timeout=50)
     with db() as conn:
         revoke(conn, args.account, args.session, args.generation)
 

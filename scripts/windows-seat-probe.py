@@ -78,14 +78,32 @@ def run_payload(stream, file, *args, timeout=60, capture_errors=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock", "webrtc", "wgc", "gta", "gta-default", "d3d", "d3d-dxgi", "graphics", "gta-display", "gta-local", "gta-launch", "gta-running", "gta-prepare", "gta-display-restore", "steam-signin", "idle", "quiesce", "game-disk", "library"))
+    parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock", "webrtc", "wgc", "gta", "gta-default", "d3d", "d3d-dxgi", "graphics", "gta-display", "gta-local", "gta-launch", "gta-running", "gta-stop", "gta-media-stop", "gta-prepare", "gta-display-restore", "steam-signin", "idle", "quiesce", "game-disk", "library"))
     parser.add_argument("--ticket", type=Path)
     args = parser.parse_args()
-    if (args.action in {"webrtc", "wgc", "gta", "gta-default", "d3d"}) != bool(args.ticket):
+    if (args.action in {"webrtc", "wgc", "gta", "gta-default", "d3d", "gta-media-stop"}) != bool(args.ticket):
         parser.error("A private QA ticket is required for WebRTC probes")
     stream = channel()
     try:
         io = next(stream)
+        if args.action == "gta-media-stop":
+            ticket = args.ticket.read_text().strip()
+            if not re.fullmatch(r"[A-Za-z0-9_-]{32}", ticket):
+                raise ValueError("Invalid QA media capability")
+            command = r"""
+$ErrorActionPreference='Stop'
+$task = Get-ScheduledTask -TaskPath '\CloudGamingV2\' -TaskName 'WebRTC-Window-QA' -ErrorAction SilentlyContinue
+if (!$task) { exit 0 }
+if ($task.Actions.Arguments -notlike '*Test-QAWebRtc.ps1*' -or
+    $task.Actions.Arguments -notlike '*__TICKET__/whip*') { throw 'Another task owns the pilot sender.' }
+Stop-ScheduledTask -InputObject $task -ErrorAction Stop
+Unregister-ScheduledTask -InputObject $task -Confirm:$false
+""".replace("__TICKET__", ticket)
+            code, _ = run(io, POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
+                          command, timeout=35, capture_errors=True)
+            if code:
+                raise RuntimeError("Pilot sender cleanup could not be confirmed.")
+            return
         if args.action == "gta-running":
             helper = upload_payload(io, "Get-QAGameImage.ps1")
             command = rf"""
@@ -122,7 +140,7 @@ if ($owner.User -ne 'pcgqa') {{ throw 'GTA is not running as the pilot user.' }}
             if args.action == "gta-prepare":
                 print(output)
                 return
-        if args.action in {"webrtc", "wgc", "gta", "gta-default", "d3d", "d3d-dxgi", "graphics", "gta-display", "gta-local", "gta-launch", "steam-signin"}:
+        if args.action in {"webrtc", "wgc", "gta", "gta-default", "d3d", "d3d-dxgi", "graphics", "gta-display", "gta-local", "gta-launch", "gta-stop", "steam-signin"}:
             ticket = args.ticket.read_text().strip() if args.ticket else "0" * 32
             if not re.fullmatch(r"[A-Za-z0-9_-]{32}", ticket):
                 raise ValueError("Invalid QA media capability")
@@ -132,12 +150,12 @@ if ($owner.User -ne 'pcgqa') {{ throw 'GTA is not running as the pilot user.' }}
                                            timeout=110, capture_errors=True)
             else:
                 upload_payload(io, "Test-QAWebRtc.ps1")
-                fixture = {"gta-launch": "Start-QAGame.ps1", "gta-local": "Measure-QAGtaCapture.ps1", "gta-display": "Place-QAGtaWindow.ps1", "gta": "Test-QAWebRtc.ps1", "gta-default": "Test-QAWebRtc.ps1", "graphics": "Test-QAGraphics.ps1", "steam-signin": "Test-QASteamSignIn.ps1",
+                fixture = {"gta-stop": "Stop-QAPilotGame.ps1", "gta-launch": "Start-QAGame.ps1", "gta-local": "Measure-QAGtaCapture.ps1", "gta-display": "Place-QAGtaWindow.ps1", "gta": "Test-QAWebRtc.ps1", "gta-default": "Test-QAWebRtc.ps1", "graphics": "Test-QAGraphics.ps1", "steam-signin": "Test-QASteamSignIn.ps1",
                            "d3d": "Show-QADirect3D.ps1",
                            "d3d-dxgi": "Show-QADirect3D.ps1"}.get(args.action, "Show-QAWebRtcPattern.ps1")
                 upload_payload(io, fixture)
                 helper = ""
-                if args.action in {"gta", "gta-default", "gta-local", "gta-launch"}:
+                if args.action in {"gta", "gta-default", "gta-local", "gta-launch", "gta-stop"}:
                     upload_payload(io, "Get-QAGameImage.ps1")
                     helper = ",'Get-QAGameImage.ps1'"
                 if args.action in {"gta", "gta-default", "gta-launch"}:
@@ -175,6 +193,9 @@ try {
     if ($isGameLaunch) {
         $receipt = 'C:\Users\pcgqa\AppData\Local\Temp\cloudgaming-gta-launch.json'
         Remove-Item -LiteralPath $receipt -ErrorAction SilentlyContinue
+    } elseif ($agent.EndsWith('Stop-QAPilotGame.ps1')) {
+        $receipt = 'C:\Users\pcgqa\AppData\Local\Temp\cloudgaming-gta-stop.txt'
+        Remove-Item -LiteralPath $receipt -ErrorAction SilentlyContinue
     }
     Start-ScheduledTask -TaskName $name -TaskPath $path
     Start-Sleep -Seconds 3
@@ -187,8 +208,11 @@ try {
     if ($receipt -and (Test-Path -LiteralPath $receipt)) { Get-Content -Raw -LiteralPath $receipt }
     if ($result -ne 0) { throw "Interactive test task exit $result" }
 } finally {
-    Stop-ScheduledTask -TaskName $name -TaskPath $path -ErrorAction SilentlyContinue
-    Unregister-ScheduledTask -TaskName $name -TaskPath $path -Confirm:$false
+    $owned = Get-ScheduledTask -TaskName $name -TaskPath $path -ErrorAction SilentlyContinue
+    if ($owned -and $owned.Actions.Arguments -eq $cmd) {
+        Stop-ScheduledTask -InputObject $owned -ErrorAction SilentlyContinue
+        Unregister-ScheduledTask -InputObject $owned -Confirm:$false -ErrorAction SilentlyContinue
+    }
 }
 '''
                 if args.action == "gta-launch":
@@ -197,7 +221,7 @@ try {
                         r' -ApprovedGameExecutable "G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe"'
                         r' -ReceiptPath "C:\Users\pcgqa\AppData\Local\Temp\cloudgaming-gta-launch.json"'
                     )
-                elif args.action in {"graphics", "gta-local", "steam-signin"}:
+                elif args.action in {"graphics", "gta-local", "steam-signin", "gta-stop"}:
                     launch_args = ""
                 elif args.action == "gta-display":
                     launch_args = " -ExternalOnly"
@@ -214,7 +238,7 @@ try {
                                    capture_errors=True)
             if code:
                 raise RuntimeError(output.replace(ticket, "[probe]")[:2800])
-            if args.action == "gta-launch":
+            if args.action in {"gta-launch", "gta-stop"}:
                 print(output)
             return
         if args.action in {"idle", "quiesce"}:

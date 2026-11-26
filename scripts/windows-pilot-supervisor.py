@@ -25,6 +25,14 @@ def requested_generation(conn, owner):
     """, (owner,)).fetchone()
 
 
+def pending_cleanup(conn, owner):
+    return conn.execute("""
+        SELECT p.session_id FROM v2_windows_pilot_signal p JOIN accounts a ON a.id=p.account_id
+        WHERE p.seat=1 AND a.username=%s AND a.admin AND p.released_at IS NULL
+          AND (p.revoked_at IS NOT NULL OR p.expires_at<=clock_timestamp())
+    """, (owner,)).fetchone()
+
+
 @contextmanager
 def exclusive():
     fd = os.open(ROOT / "runtime/windows-pilot-supervisor.lock",
@@ -39,15 +47,25 @@ def exclusive():
 def supervise(namespace, dsn, owner, stopping):
     current = None
     attempted = None
+    cleaned = None
     try:
         while not stopping.wait(.3):
             with psycopg.connect(dsn, row_factory=dict_row, connect_timeout=3) as conn:
                 row = requested_generation(conn, owner)
+                cleanup = None if row else pending_cleanup(conn, owner)
             if current is not None:
                 if current.poll() is None:
                     continue  # The bridge detects revocation and closes media itself.
                 current = None
             if row is None:
+                if cleanup is not None and cleanup["session_id"] != cleaned:
+                    cleaned = cleanup["session_id"]
+                    result = subprocess.run([
+                        "/usr/bin/python3", str(ROOT / "scripts/windows-seat-probe.py"), "gta-stop",
+                    ], cwd=ROOT, capture_output=True, timeout=55)
+                    if result.returncode:
+                        print("Windows did not confirm GTA shutdown. The pilot slot is retained.",
+                              file=sys.stderr, flush=True)
                 continue
             key = row["session_id"], row["generation"]
             if key == attempted:

@@ -19,7 +19,10 @@ async function signal(action, fields = {}) {
     body: JSON.stringify({action, session_id: session?.session_id, ...fields}),
     signal: AbortSignal.timeout(8000),
   });
-  if (!response.ok) throw new Error('Sesiunea pilot nu este disponibilă.');
+  if (!response.ok) {
+    const reply = await response.json().catch(() => null);
+    throw new Error(reply?.error || 'Sesiunea pilot nu este disponibilă.');
+  }
   if (response.status !== 204) return response.json();
 }
 
