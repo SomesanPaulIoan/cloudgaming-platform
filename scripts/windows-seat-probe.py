@@ -125,7 +125,7 @@ foreach ($file in (@('__FIXTURE__','Test-QAWebRtc.ps1'__HELPER__) | Select-Objec
     Copy-Item -LiteralPath (Join-Path $source $file) -Destination (Join-Path $dir $file) -Force
 }
 $agent = Join-Path $dir '__FIXTURE__'
-$cmd = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $agent + '"__ARGS__'
+$cmd = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + $agent + '"__ARGS__'
 $action = New-ScheduledTaskAction -Execute "$PSHOME\powershell.exe" -Argument $cmd
 $principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::FromMinutes(2)) -MultipleInstances IgnoreNew
