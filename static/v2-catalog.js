@@ -71,3 +71,29 @@ if (accountTime) {
     accountTime.hidden = false;
   }).catch(() => {});
 }
+
+const catalogForm = document.querySelector('#catalog-admin-form');
+if (catalogForm) {
+  catalogForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const data = new FormData(catalogForm);
+    const button = catalogForm.querySelector('button[type="submit"]');
+    const message = document.querySelector('#catalog-admin-status');
+    button.disabled = true;
+    try {
+      await post('/qa/catalog', {
+        app_id: Number(data.get('app_id')),
+        title: data.get('title'),
+        genre: data.get('genre'),
+        launcher: data.get('launcher'),
+        description: data.get('description'),
+        free_to_play: data.has('free_to_play'),
+      });
+      location.reload();
+    } catch (error) {
+      message.textContent = error.message;
+    } finally {
+      button.disabled = false;
+    }
+  });
+}

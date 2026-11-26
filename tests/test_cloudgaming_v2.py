@@ -153,6 +153,25 @@ class PostgresTests(TestCase):
         self.assertEqual(self.post(a,"steam/unlink").status_code,200)
         self.assertNotIn(STEAM_ID,a.get("/qa/catalog",base_url=ORIGIN).get_data(as_text=True))
 
+    def test_admin_catalog_edit_cannot_publish(self):
+        app_id = 1500000000 + uuid4().int % 500000000
+        data = dict(app_id=app_id, title="Titlu QA", description="Descriere QA",
+                    genre="Test", launcher="steam", free_to_play=False, state="AVAILABLE")
+        def remove_game():
+            with self.db() as conn:
+                conn.execute("DELETE FROM v2_games WHERE app_id=%s", (app_id,))
+        self.addCleanup(remove_game)
+        client = self.clients[0]
+        self.assertEqual(client.post("/qa/catalog", base_url=ORIGIN,
+                                     headers={"Origin": "https://evil.test"}, json=data).status_code, 403)
+        saved = client.post("/qa/catalog", base_url=ORIGIN, headers={"Origin": ORIGIN}, json=data)
+        self.assertEqual(saved.status_code, 200)
+        self.assertEqual(saved.json["state"], "LICENSE_PENDING")
+        edited = client.post("/qa/catalog", base_url=ORIGIN, headers={"Origin": ORIGIN},
+                             json={**data, "title": "Alt titlu QA"})
+        self.assertEqual(edited.json["state"], "LICENSE_PENDING")
+        self.assertIn("Alt titlu QA", client.get("/qa/catalog", base_url=ORIGIN).get_data(as_text=True))
+
     def test_catalog_rights_and_qa_gate(self):
         from psycopg.errors import CheckViolation
         with self.assertRaises(CheckViolation), self.db() as conn:

@@ -78,6 +78,23 @@ Steam conectat · <a href="https://steamcommunity.com/profiles/{{ steam.steam_id
 {% endfor %}
 </div>
 </section>
+{% if steam_enabled %}
+<section class="steam-panel" aria-labelledby="catalog-admin-title">
+  <details>
+    <summary id="catalog-admin-title">Gestionează catalogul</summary>
+    <form id="catalog-admin-form" class="catalog-form">
+      <label>AppID Steam <input name="app_id" type="number" min="1" max="2147483647" required></label>
+      <label>Titlu <input name="title" maxlength="120" required></label>
+      <label>Gen <input name="genre" maxlength="60" required></label>
+      <label>Launcher <select name="launcher"><option value="steam">Steam</option><option value="steam-rockstar">Steam + Rockstar Games</option></select></label>
+      <label class="wide">Descriere <textarea name="description" rows="4" maxlength="1200" required></textarea></label>
+      <label class="wide"><input name="free_to_play" type="checkbox"> Joc gratuit</label>
+      <div class="wide"><button type="submit">Salvează în catalog</button></div>
+      <p class="wide" id="catalog-admin-status" role="status"></p>
+    </form>
+  </details>
+</section>
+{% endif %}
 {% if seats %}
 <section aria-labelledby="windows-seats">
 <h2 id="windows-seats">Instanțe Windows în QA</h2>

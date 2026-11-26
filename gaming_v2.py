@@ -50,6 +50,38 @@ def catalog():
                            auto_sync=os.environ.get("PCG_STEAM_AUTO_SYNC") == "1")
 
 
+@bp.post("/qa/catalog")
+def save_catalog_game():
+    from app import body, db
+    guard()
+    data = body()
+    text_limits = {"title": 120, "description": 1200, "genre": 60}
+    if any(not isinstance(data.get(field), str) or not 0 < len(data[field].strip()) <= limit
+           for field, limit in text_limits.items()):
+        return jsonify(error="Completează titlul, descrierea și genul jocului."), 400
+    app_id = data.get("app_id")
+    launcher = data.get("launcher")
+    if (type(app_id) is not int or not 0 < app_id <= 2147483647 or
+            launcher not in ("steam", "steam-rockstar") or type(data.get("free_to_play")) is not bool):
+        return jsonify(error="Verifică AppID-ul Steam și configurația jocului."), 400
+
+    # Readiness and rights are controlled independently of editable metadata.
+    with db() as conn:
+        game = conn.execute("""
+            INSERT INTO v2_games(app_id,title,description,genre,launcher,free_to_play,state)
+            VALUES (%s,%s,%s,%s,%s,%s,'LICENSE_PENDING')
+            ON CONFLICT(app_id) DO UPDATE SET title=excluded.title,
+                description=excluded.description, genre=excluded.genre,
+                launcher=excluded.launcher, free_to_play=excluded.free_to_play
+            WHERE v2_games.state <> 'AVAILABLE'
+            RETURNING app_id,state
+        """, (app_id, *(data[field].strip() for field in text_limits),
+              launcher, data["free_to_play"])).fetchone()
+    if not game:
+        return jsonify(error="Jocul este publicat. Retrage-l înainte de a modifica profilul."), 409
+    return jsonify(game)
+
+
 @bp.post("/api/v2/favorite/<int:app_id>")
 def favorite(app_id):
     from app import body, db
