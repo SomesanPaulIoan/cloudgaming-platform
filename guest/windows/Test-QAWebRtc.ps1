@@ -10,6 +10,13 @@ param(
     [ValidateRange(-1,15)][int]$AdapterIndex = -1
 )
 $ErrorActionPreference = 'Stop'
+trap {
+    if ($GtaEnhanced) {
+        ($_.Exception.Message -replace '/[a-zA-Z0-9_-]{32}/','/[probe]/') |
+            Set-Content -LiteralPath (Join-Path $env:TEMP 'cloudgaming-gta-probe.failure')
+    }
+    exit 1
+}
 $root = [Environment]::GetEnvironmentVariable('GSTREAMER_1_0_ROOT_MSVC_X86_64','Machine')
 if (-not $root) { $root = 'C:\gstreamer\1.0\msvc_x86_64' }
 $launch = Join-Path $root 'bin\gst-launch-1.0.exe'
@@ -17,7 +24,8 @@ $probeLog = Join-Path $env:ProgramData 'CloudGamingV2\webrtc-probe.stderr'
 $source = @('videotestsrc','is-live=true','pattern=ball','!','video/x-raw,format=NV12,width=1920,height=1080,framerate=60/1','!','d3d11upload')
 if ($GtaEnhanced) {
     $inventory = Join-Path $env:TEMP 'cloudgaming-qa-graphics.json'
-    $nvidia = @(Get-Content -Raw -LiteralPath $inventory | ConvertFrom-Json | Where-Object {
+    $adapterInventory = Get-Content -Raw -LiteralPath $inventory | ConvertFrom-Json
+    $nvidia = @($adapterInventory | Where-Object {
         $_.Vendor -eq 4318 -and ($_.Outputs | Where-Object {$_.Attached -and $_.Width -eq 1920 -and $_.Height -eq 1080})
     })
     if ($nvidia.Count -ne 1) { throw 'The required 1080p NVIDIA output is not verified.' }

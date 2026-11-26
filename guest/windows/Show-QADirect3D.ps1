@@ -8,7 +8,8 @@ $ErrorActionPreference = 'Stop'
 $AdapterIndex = -1
 if ($Nvidia) {
     $inventory = Join-Path $env:TEMP 'cloudgaming-qa-graphics.json'
-    $adapters = @(Get-Content -Raw -LiteralPath $inventory | ConvertFrom-Json |
+    $adapterInventory = Get-Content -Raw -LiteralPath $inventory | ConvertFrom-Json
+    $adapters = @($adapterInventory |
         Where-Object {$_.Vendor -eq 4318 -and $_.Name -eq 'NVIDIA GeForce RTX 4090' -and
                       -not $_.Software -and $_.D3D11 -eq '0x00000000'})
     if ($adapters.Count -gt 1) {
