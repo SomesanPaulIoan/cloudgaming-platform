@@ -33,7 +33,7 @@ else:
 
 from app import app, db, digest, login_cookie
 
-ASSETS = {"/static/v2-catalog.css", "/static/v2-catalog.js", "/static/v2-steam-return.js"}
+ASSETS = {"/static/v2-catalog.css", "/static/v2-catalog.js", "/static/v2-steam-return.js", "/static/v2-windows-pilot.js"}
 POST = {"/api/v2/steam/" + action for action in ("start", "verify", "unlink", "sync")}
 POST.update({"/qa/catalog", "/qa/windows-signal"})
 
@@ -50,7 +50,7 @@ def origin(environ, start_response):
         return error(environ, start_response, 404)
     if method in {"GET", "HEAD"} and (path in ASSETS or path == "/auth/steam/callback"):
         return app(environ, start_response)
-    if not ((method in {"GET", "HEAD"} and path == "/qa/catalog") or
+    if not ((method in {"GET", "HEAD"} and path in {"/qa/catalog", "/qa/windows-pilot"}) or
             (method == "POST" and (path in POST or re.fullmatch(r"/api/v2/favorite/[0-9]{1,10}", path)))):
         return error(environ, start_response, 404)
     with app.request_context(environ):

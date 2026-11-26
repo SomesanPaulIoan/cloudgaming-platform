@@ -78,7 +78,7 @@ def run_payload(stream, file, *args, timeout=60, capture_errors=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock", "webrtc", "wgc", "gta", "gta-default", "d3d", "d3d-dxgi", "graphics", "gta-display", "gta-local", "gta-launch", "gta-prepare", "gta-display-restore", "steam-signin", "idle", "quiesce", "game-disk", "library"))
+    parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock", "webrtc", "wgc", "gta", "gta-default", "d3d", "d3d-dxgi", "graphics", "gta-display", "gta-local", "gta-launch", "gta-running", "gta-prepare", "gta-display-restore", "steam-signin", "idle", "quiesce", "game-disk", "library"))
     parser.add_argument("--ticket", type=Path)
     args = parser.parse_args()
     if (args.action in {"webrtc", "wgc", "gta", "gta-default", "d3d"}) != bool(args.ticket):
@@ -86,6 +86,29 @@ def main():
     stream = channel()
     try:
         io = next(stream)
+        if args.action == "gta-running":
+            helper = upload_payload(io, "Get-QAGameImage.ps1")
+            command = rf"""
+$ErrorActionPreference='Stop'
+. '{helper}'
+$expected='G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
+$identity=(Get-CimInstance Win32_ComputerSystem).UserName
+if ($identity -notmatch '\\pcgqa$') {{ throw 'The pilot console is not signed in.' }}
+$processes=@(Get-Process GTA5_Enhanced -ErrorAction SilentlyContinue)
+if (!$processes.Count) {{ 'GTA_STOPPED'; exit 0 }}
+if ($processes.Count -ne 1 -or [QAGameImage]::Path($processes[0].Id) -ne $expected) {{
+    throw 'Unexpected GTA process.'
+}}
+$owner = Invoke-CimMethod -InputObject (Get-CimInstance Win32_Process -Filter "ProcessId=$($processes[0].Id)") -MethodName GetOwner
+if ($owner.User -ne 'pcgqa') {{ throw 'GTA is not running as the pilot user.' }}
+'GTA_RUNNING'
+"""
+            code, output = run(io, POWERSHELL, "-NoProfile", "-NonInteractive",
+                               "-ExecutionPolicy", "RemoteSigned", "-Command", command, timeout=30, capture_errors=True)
+            if code or output not in {"GTA_RUNNING", "GTA_STOPPED"}:
+                raise RuntimeError("The GTA pilot process could not be verified: " + (output.splitlines() or ["missing status"])[0][:160])
+            print(output)
+            return
         if args.action == "gta-display-restore":
             code, output = run_payload(io, "Restore-QANvidiaDisplay.ps1", timeout=45, capture_errors=True)
             if code:

@@ -1,6 +1,7 @@
 """Game-first preview, activated only for QA administrators."""
 import os
 import re
+from ipaddress import IPv4Address
 from uuid import uuid4
 import psycopg
 import requests
@@ -15,6 +16,31 @@ def guard(*, callback=False):
         abort(404)
     if not callback and not g.account["admin"]:
         abort(404)
+
+
+def pilot_settings():
+    if os.environ.get("PCG_V2_WINDOWS_PILOT_ENABLED") != "1":
+        return None
+    if not g.account["admin"] or g.account["username"] != os.environ.get("PCG_V2_WINDOWS_PILOT_OWNER"):
+        return None
+    peer = os.environ.get("PCG_V2_WINDOWS_PILOT_PEER_IPV4", "")
+    stun = os.environ.get("PCG_V2_WINDOWS_PILOT_STUN", "")
+    try:
+        ip = IPv4Address(peer)
+    except ValueError:
+        return None
+    if not ip.is_global or ip.is_multicast or not re.fullmatch(r"stun:[A-Za-z0-9.-]+:[0-9]{1,5}", stun):
+        return None
+    return {"peer": peer, "stun": stun}
+
+
+@bp.get("/qa/windows-pilot")
+def windows_player():
+    guard()
+    settings = pilot_settings()
+    if settings is None:
+        abort(404)
+    return render_template("v2-windows-pilot.html", **settings)
 
 
 @bp.after_request
@@ -45,6 +71,7 @@ def catalog():
         seats = conn.execute("""SELECT rig,slot,mode,changed_at FROM v2_windows_seats
                 ORDER BY rig,slot""").fetchall() if os.environ.get("PCG_V2_WINDOWS_SEATS") == "1" else ()
     return render_template("v2-catalog.html", games=games, steam=steam, seats=seats,
+                           windows_pilot=pilot_settings() is not None,
                            library_enabled=bool(os.environ.get("PCG_STEAM_WEB_API_KEY")),
                            steam_enabled=os.environ["APP_ORIGIN"].startswith("https://"),
                            auto_sync=os.environ.get("PCG_STEAM_AUTO_SYNC") == "1")
@@ -66,7 +93,11 @@ def windows_signal():
     try:
         with db() as conn:
             if action == "start":
-                return jsonify(signaling.start(conn, g.account["id"]))
+                if pilot_settings() is None:
+                    abort(404)
+                job = signaling.start(conn, g.account["id"])
+                state = signaling.active(conn, g.account["id"], job["session_id"])
+                return jsonify(**job, answered=bool(state["answer"]))
             session_id = UUID(data["session_id"])
             account_id = g.account["id"]
             if action == "revoke":

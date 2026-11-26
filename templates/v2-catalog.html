@@ -30,7 +30,11 @@
     <h1 id="feature-title">{{ featured.title }}</h1>
     <p>{{ featured.description }}</p>
     <p class="availability">Pilot Windows · În validare</p>
+    {% if windows_pilot %}
+    <a class="primary" href="{{ url_for('gaming_v2.windows_player') }}">Joacă</a>
+    {% else %}
     <a class="primary" href="#game-3240220">Vezi jocul</a>
+    {% endif %}
   </div>
 </section>
 {% else %}

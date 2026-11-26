@@ -5,6 +5,7 @@ import os
 from pathlib import Path
 import secrets
 import select
+import signal
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
@@ -28,7 +29,12 @@ broker = module_from_spec(spec)
 spec.loader.exec_module(broker)
 
 
+def terminate(*_):
+    raise SystemExit(0)
+
+
 def main():
+    signal.signal(signal.SIGTERM, terminate)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("namespace", type=UUID)
     parser.add_argument("account", type=int)
@@ -71,6 +77,14 @@ def main():
     controller = PilotController(db, PilotGeneration(args.account, args.session, args.generation, peer), permit)
     if controller.current() is None:
         parser.error("The requested signaling generation is inactive.")
+    seat_probe = str(ROOT / "scripts/windows-seat-probe.py")
+    status = subprocess.check_output(["/usr/bin/python3", seat_probe, "gta-running"],
+                                     text=True, cwd=ROOT, timeout=45).strip()
+    if status == "GTA_STOPPED":
+        subprocess.run(["/usr/bin/python3", seat_probe, "gta-launch"],
+                       check=True, cwd=ROOT, timeout=350)
+    if controller.current() is None:
+        return
     ticket = secrets.token_urlsafe(24)
     with TemporaryDirectory(dir=ROOT / "runtime", prefix="windows-generation.") as directory:
         path = Path(directory) / "ticket"

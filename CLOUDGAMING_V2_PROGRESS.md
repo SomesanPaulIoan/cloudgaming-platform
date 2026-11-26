@@ -364,3 +364,11 @@ Brokerul WHIP are mod privat pentru o singură generație a sesiunii autentifica
 Testul local a transmis o ofertă HTTP reală prin broker și PostgreSQL, a acceptat răspunsul generației autorizate, a verificat apelarea helperului media simulat și a confirmat închiderea permisiunii la revocare. Suita de broker existentă și cele patru teste ale semnalizării pilot au trecut. Scriptul nou a trecut compilarea Python. Nu s-a publicat ruta pilotului și nu s-a efectuat un benchmark extern repetitiv.
 
 Starea rămasă: controllerul unei generații poate porni senderul GTA pe VM-ul pregătit, dar nu există încă supervisorul care pornește automat generațiile din Joacă și verifică efectiv cleanup-ul Windows. IPv4-ul clientului este încă aprobat prin configurare, fără derivare live din ingress. Intrarea GTA prin Steam, autorizarea inputului, Game-Only Mode, salvarea, reconectarea și proba externă cu un browser autentificat nu sunt validate prin noul flux. Catalogul și accesul comercial nu au fost modificate.
+
+### Supervisorul și playerul privat
+
+Am conectat cererea PostgreSQL a unui singur administrator la un supervisor local cu blocare exclusivă. Supervisorul pornește bridge-ul în namespace-ul pilotului. Bridge-ul verifică GTA în Windows, inclusiv identitatea de consolă, calea executabilului și proprietarul procesului. Dacă GTA lipsește, poate apela lansarea existentă prin AppID. Playerul proprietarului are rută protejată, schimb SDP, ICE către IPv4 configurat administrativ, comenzi de fullscreen și sunet, renegociere prin generație nouă și revocare la încheiere. Nu folosește API-ul comercial de debitare.
+
+Proba a folosit controllerul și senderul Windows reale. Supervisorul a pornit bridge-ul, procesul GTA existent a publicat oferta WHIP în PostgreSQL, apoi revocarea a închis accesul la generație. Proba nu a trimis un răspuns ICE și nu a verificat video sau input după integrarea nouă. Testele de control din PostgreSQL și verificarea JavaScript au trecut.
+
+Publicarea rămâne oprită. Intrarea completă prin catalog a browserului extern al proprietarului, IPv4-ul lui autorizat, inputul Windows, Game-Only Mode și cleanup-ul Windows cu confirmarea salvării sunt încă deschise. Durata curentă a permisiunii media este cea a helperului de diagnostic. Lista persistentă este `WINDOWS_PILOT_CHECKLIST.md`.

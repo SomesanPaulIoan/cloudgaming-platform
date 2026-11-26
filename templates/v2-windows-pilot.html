@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GTA V Enhanced · CloudGaming.ro</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='v2-catalog.css') }}">
+<script defer src="{{ url_for('static', filename='v2-windows-pilot.js') }}"></script>
+</head>
+<body>
+<main id="pilot-player" data-peer="{{ peer }}" data-stun="{{ stun }}">
+  <h1>GTA V Enhanced</h1>
+  <video id="pilot-video" muted playsinline autoplay aria-label="Imaginea jocului"></video>
+  <p id="pilot-status" role="status">Pregătim sesiunea Windows.</p>
+  <button type="button" id="pilot-fullscreen">Fullscreen</button>
+  <button type="button" id="pilot-audio">Sunet</button>
+  <button type="button" id="pilot-reconnect" disabled>Reconectează</button>
+  <button type="button" id="pilot-end">Încheie sesiunea</button>
+</main>
+</body>
+</html>
