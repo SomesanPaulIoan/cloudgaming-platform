@@ -82,7 +82,7 @@ def qa_uplink():
         privileged(["ip","netns","delete",egress.namespace],check=True,timeout=10)
 
 
-def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=False, guest_devices=False):
+def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=False, guest_devices=False, vfio_slot_01=False):
     if socket.gethostname().split(".")[0] != RIG or os.getuid() == 0:
         raise RuntimeError("Use the unprivileged development account on Rig 2")
     if qa_egress and not resume:
@@ -96,7 +96,10 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
     if workspace.stat().st_uid != os.getuid() or workspace.stat().st_mode & 0o077:
         raise RuntimeError("Windows QA workspace must be private")
     free = shutil.disk_usage(workspace)
-    if free.free < free.total // 5 + 100 * 1024**3:
+    disk = workspace / "windows.qcow2"
+    committed = disk.stat().st_blocks * 512 if resume else 0
+    remaining = max(0, 100 * 1024**3 - committed)
+    if free.free < free.total // 5 + remaining:
         raise RuntimeError("Insufficient capacity for a 96 GiB QA guest and host reserve")
     with open("/proc/meminfo") as info:
         available = next(int(line.split()[1]) for line in info if line.startswith("MemAvailable:"))
@@ -106,19 +109,36 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
     tpm_bin = tpm / "usr/bin/swtpm"
     libraries = tpm / "usr/lib/x86_64-linux-gnu"
     env = {**os.environ, "LD_LIBRARY_PATH": f"{libraries}:{libraries / 'swtpm'}"}
-    disk = workspace / "windows.qcow2"
     vars_file = workspace / "ovmf-vars.fd"
     state = workspace / "tpm"
     if resume:
         old_qmp = Path((workspace / "qmp-path").read_text().strip())
-        if old_qmp.is_socket() or (workspace / "vnc.sock").is_socket():
-            raise RuntimeError("Previous console is still present; reconcile its VM first")
+        for old_socket in (old_qmp, workspace / "vnc.sock", workspace / "guest-agent.sock"):
+            if old_socket.is_socket():
+                with socket.socket(socket.AF_UNIX) as client:
+                    client.settimeout(1)
+                    try:
+                        client.connect(str(old_socket))
+                    except ConnectionRefusedError:
+                        old_socket.unlink()
+                    else:
+                        raise RuntimeError("Previous VM still owns its console")
         if not (disk.is_file() and vars_file.is_file() and state.is_dir()):
             raise RuntimeError("Windows installation disk, firmware or TPM state missing")
     else:
         state.mkdir(mode=0o700)
         shutil.copyfile("/usr/share/OVMF/OVMF_VARS_4M.ms.fd", vars_file)
         subprocess.run(["qemu-img","create","-f","qcow2",str(disk),"96G"],check=True)
+    vfio = []
+    if vfio_slot_01:
+        if not (resume and qa_egress) or any(
+            (Path("/sys/bus/pci/devices") / f"0000:01:00.{fn}" / "driver").resolve(strict=True).name
+            != "vfio-pci" for fn in (0, 1)
+        ):
+            raise RuntimeError("Expected the prepared Rig 2 GPU and audio function on VFIO")
+        vfio = ["-device", "pcie-root-port,id=qa-gpu,chassis=1",
+                "-device", "vfio-pci,host=0000:01:00.0,bus=qa-gpu,addr=0.0,multifunction=on",
+                "-device", "vfio-pci,host=0000:01:00.1,bus=qa-gpu,addr=0.1"]
     network_scope = qa_uplink() if qa_egress else nullcontext()
     with tempfile.TemporaryDirectory(prefix="pcg-v2-qmp-") as temporary, network_scope as netns:
         sockets = Path(temporary)
@@ -136,8 +156,12 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
                 "-chardev",f"socket,id=qga,path={workspace / 'guest-agent.sock'},server=on,wait=off",
                 "-device","virtio-serial-pci","-device","virtserialport,chardev=qga,name=org.qemu.guest_agent.0",
             ] if guest_devices else []
-            qemu = subprocess.Popen([*enter,
-                "sudo","-n","-u",PASSWORDLESS_QEMU_USER,"-g","kvm","qemu-system-x86_64",
+            launcher = ["sudo", "-n", "-u", PASSWORDLESS_QEMU_USER, "-g", "kvm"]
+            if vfio_slot_01:
+                launcher = ["prlimit", "--memlock=19327352832:19327352832", "--",
+                            "setpriv", "--reuid", str(os.getuid()), "--regid", "kvm",
+                            "--clear-groups", "--no-new-privs"]
+            qemu = subprocess.Popen([*enter, *launcher, "qemu-system-x86_64",
                 "-name","pcg-v2-windows-installer","-machine","q35,accel=kvm,smm=on",
                 "-global","driver=cfi.pflash01,property=secure,value=on","-cpu","host",
                 "-m","16384","-smp","8,sockets=1,cores=8,threads=1","-no-user-config","-nodefaults",
@@ -151,7 +175,7 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
                 "-device",f"ide-cd,drive=install,bus=ide.1,bootindex={1 if resume else 0}",
                 "-drive",f"if=none,id=virtio,media=cdrom,readonly=on,file={virtio}",
                 "-device","ide-cd,drive=virtio,bus=ide.2",
-                "-device","VGA",*devices,"-vnc",f"unix:{workspace / 'vnc.sock'}",*network,
+                "-device","VGA",*vfio,*devices,"-vnc",f"unix:{workspace / 'vnc.sock'}",*network,
                 "-qmp",f"unix:{qmp},server=on,wait=off","-display","none","-S",
             ])
             wait_socket(qmp,qemu)
@@ -187,5 +211,6 @@ if __name__ == "__main__":
     cli.add_argument("--resume",action="store_true")
     cli.add_argument("--qa-egress",action="store_true")
     cli.add_argument("--guest-devices",action="store_true")
+    cli.add_argument("--vfio-slot-01",action="store_true")
     signal.signal(signal.SIGTERM,interrupted)
     raise SystemExit(run(**vars(cli.parse_args())))

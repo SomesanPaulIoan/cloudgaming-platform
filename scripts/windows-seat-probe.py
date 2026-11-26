@@ -7,7 +7,9 @@ import re
 import socket
 import time
 
-WORKSPACE = Path(__file__).resolve().parents[1] / "runtime/windows-installer"
+ROOT = Path(__file__).resolve().parents[1]
+WORKSPACE = ROOT / "runtime/windows-installer"
+GPU = "GPU-1ec8e934-9f53-ad06-d20c-20b151963b46"
 DEVICE = WORKSPACE / "guest-agent.sock"
 POWERSHELL = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
 CSCRIPT = r"C:\Windows\System32\cscript.exe"
@@ -40,25 +42,98 @@ def call(stream, operation, args=None):
     return result["return"]
 
 
-def run(stream, path, *args):
+def run(stream, path, *args, timeout=60, capture_errors=False):
     pid = call(stream,"guest-exec",{"path":path,"arg":args,"capture-output":True})["pid"]
-    for _ in range(60):
+    for _ in range(timeout):
         record = call(stream,"guest-exec-status",{"pid":pid})
         if record.get("exited"):
             result = base64.b64decode(record.get("out-data","")).decode("utf-8",errors="replace")
+            if capture_errors and record.get("exitcode"):
+                result += base64.b64decode(record.get("err-data", "")).decode("utf-8", errors="replace")
             return record.get("exitcode"), result.strip()
         time.sleep(1)
-    raise TimeoutError("Windows guest probe exceeded 60 seconds")
+    raise TimeoutError(f"Windows guest probe exceeded {timeout} seconds")
+
+
+def upload_payload(stream, file):
+    path = fr"C:\ProgramData\CloudGamingV2\{file}"
+    payload = (ROOT / "guest/windows" / file).read_bytes()
+    fd = call(stream, "guest-file-open", {"path": path, "mode": "wb"})
+    try:
+        result = call(stream, "guest-file-write",
+                      {"handle": fd, "buf-b64": base64.b64encode(payload).decode("ascii")})
+        if result["count"] != len(payload):
+            raise OSError("Incomplete Windows QA payload write")
+    finally:
+        call(stream, "guest-file-close", {"handle": fd})
+    return path
+
+
+def run_payload(stream, file, *args, timeout=60, capture_errors=False):
+    path = upload_payload(stream, file)
+    return run(stream, POWERSHELL, "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+               "RemoteSigned", "-File", path, *args, timeout=timeout, capture_errors=capture_errors)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("status","activate"))
+    parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock"))
     args = parser.parse_args()
     stream = channel()
     try:
         io = next(stream)
-        if args.action == "activate":
+        if args.action == "gpu":
+            code, result = run(io, r"C:\Windows\System32\nvidia-smi.exe",
+                               "--query-gpu=name,uuid,driver_version", "--format=csv,noheader")
+            if code or GPU not in result:
+                raise RuntimeError("Dedicated GPU is unavailable in Windows")
+            print(result)
+            return
+        if args.action == "sync-clock":
+            before = call(io, "guest-get-time")
+            code, _ = run(io, r"C:\Windows\System32\tzutil.exe", "/s", "UTC")
+            if code:
+                raise RuntimeError("The pilot could not set Windows to UTC")
+            now = time.time_ns()
+            call(io, "guest-set-time", {"time": now})
+            after = call(io, "guest-get-time")
+            if abs(after - time.time_ns()) > 2_000_000_000:
+                raise RuntimeError("Guest clock is still out of sync")
+            print(json.dumps({"before_skew_ms": round((before - now) / 1e6),
+                              "after_skew_ms": round((after - time.time_ns()) / 1e6)}))
+            return
+        if args.action == "cycle":
+            upload_payload(io, "Control-QAPearlSeat.ps1")
+            command = r"""
+$ErrorActionPreference = 'Stop'
+$dir = Join-Path $env:ProgramData 'CloudGamingV2'
+$fence = Join-Path $dir 'pearl-seat-fence.json'
+$revision = if (Test-Path $fence) { (Get-Content $fence -Raw | ConvertFrom-Json).revision + 1 } else { 1 }
+$operation = [Guid]::NewGuid()
+$controller = Join-Path $dir 'Control-QAPearlSeat.ps1'
+try {
+    & $controller -Action Resume -GpuUuid '__GPU__' -IdleMemoryMaxMiB 512 -Session $operation -Revision $revision
+    Start-Sleep -Seconds 15
+} finally {
+    & $controller -Action Quiesce -GpuUuid '__GPU__' -IdleMemoryMaxMiB 512 -Session $operation -Revision ($revision + 1)
+}
+""".replace("__GPU__", GPU)
+            code, output = run(io, POWERSHELL, "-NoProfile", "-NonInteractive",
+                               "-ExecutionPolicy", "RemoteSigned", "-Command", command, timeout=90, capture_errors=True)
+            if code:
+                raise RuntimeError(f"Windows task did not complete the Resume/Quiesce cycle. {output[:1000]}")
+            print(json.dumps([json.loads(line) for line in output.splitlines()]))
+            return
+        if args.action in {"nvenc", "pearl"}:
+            file = "Test-QANvenc.ps1" if args.action == "nvenc" else "Test-QAPearlMiner.ps1"
+            code, result = run_payload(io, file, "-GpuUuid", GPU, timeout=180,
+                                       capture_errors=args.action == "nvenc")
+            if code:
+                detail = f" {result[:1200]}" if args.action == "nvenc" else ""
+                raise RuntimeError(f"{args.action} probe exited with code {code}.{detail}")
+            print(json.dumps(json.loads(result)))
+            return
+        if args.action in {"activate", "network"}:
             exitcode, _ = run(io,POWERSHELL,"-NoProfile","-NonInteractive","-Command",
                 "$a=@(Get-NetAdapter | Where-Object Status -eq Up); "
                 "if ($a.Count -ne 1) { exit 2 }; "
@@ -66,6 +141,19 @@ def main():
                 "-ErrorAction Stop")
             if exitcode:
                 raise RuntimeError("QA network adapter did not accept the DNS configuration")
+            if args.action == "network":
+                code, output = run(io, POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
+                    "$pool='global.pearlfortune.org'; "
+                    "$resolved=@(Resolve-DnsName $pool -Type A -DnsOnly -QuickTimeout -ErrorAction Stop); "
+                    "$socket=[Net.Sockets.TcpClient]::new(); "
+                    "try { $t=$socket.ConnectAsync($pool,443); "
+                    "if (-not $t.Wait(5000) -or -not $socket.Connected) { exit 2 }; "
+                    "@{dns_answers=$resolved.Count;tcp_443=$true}|ConvertTo-Json -Compress "
+                    "} finally { $socket.Dispose() }")
+                if code:
+                    raise RuntimeError("Guest pool lookup or TCP connection failed")
+                print(json.dumps(json.loads(output)))
+                return
             _code, output = run(io,CSCRIPT,"//NoLogo",SLMGR,"/ato")
             errors = re.findall(r"\b0x[0-9a-fA-F]{8}\b",output)
             print(json.dumps({"activation_error_codes":errors}))

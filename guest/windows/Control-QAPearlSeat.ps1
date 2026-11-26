@@ -65,7 +65,7 @@ try {
     @{ revision = $Revision; action = $Action; session = $Session.ToString() } |
         ConvertTo-Json -Compress | Set-Content -LiteralPath $temp -Encoding UTF8
     if (Test-Path -LiteralPath $statePath) {
-        [IO.File]::Replace($temp, $statePath, $null)
+        [IO.File]::Replace($temp, $statePath, [NullString]::Value)
     } else {
         [IO.File]::Move($temp, $statePath)
     }
