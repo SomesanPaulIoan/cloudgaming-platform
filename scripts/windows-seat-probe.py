@@ -78,7 +78,7 @@ def run_payload(stream, file, *args, timeout=60, capture_errors=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock", "webrtc", "wgc", "gta", "gta-default", "d3d", "d3d-dxgi", "graphics", "gta-display", "gta-local", "gta-launch", "gta-prepare", "steam-signin", "idle", "quiesce", "game-disk", "library"))
+    parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock", "webrtc", "wgc", "gta", "gta-default", "d3d", "d3d-dxgi", "graphics", "gta-display", "gta-local", "gta-launch", "gta-prepare", "gta-display-restore", "steam-signin", "idle", "quiesce", "game-disk", "library"))
     parser.add_argument("--ticket", type=Path)
     args = parser.parse_args()
     if (args.action in {"webrtc", "wgc", "gta", "gta-default", "d3d"}) != bool(args.ticket):
@@ -86,6 +86,12 @@ def main():
     stream = channel()
     try:
         io = next(stream)
+        if args.action == "gta-display-restore":
+            code, output = run_payload(io, "Restore-QANvidiaDisplay.ps1", timeout=45, capture_errors=True)
+            if code:
+                raise RuntimeError(output)
+            print(output)
+            return
         if args.action in {"gta-prepare", "gta-launch"}:
             code, output = run_payload(io, "Prepare-QANvidiaDisplay.ps1", timeout=100, capture_errors=True)
             if code:
@@ -111,7 +117,7 @@ def main():
                 if args.action in {"gta", "gta-default", "gta-local", "gta-launch"}:
                     upload_payload(io, "Get-QAGameImage.ps1")
                     helper = ",'Get-QAGameImage.ps1'"
-                if args.action == "gta-launch":
+                if args.action in {"gta", "gta-default", "gta-launch"}:
                     upload_payload(io, "Test-QAGraphics.ps1")
                     helper += ",'Test-QAGraphics.ps1'"
                 command = r'''

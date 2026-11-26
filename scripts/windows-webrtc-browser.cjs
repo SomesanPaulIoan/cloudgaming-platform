@@ -38,7 +38,11 @@ const { chromium } = require("playwright");
             if (matched < 0.65) throw new Error("Decoded video does not match the isolated QA window");
             result.qaWindowPixelMatch = matched;
         }
-        result.fullscreen = await page.evaluate(() => window.fullscreenVerified);
+        result.fullscreen = await page.evaluate(() => document.fullscreenElement === document.getElementById('player'));
+        if (!result.fullscreen) throw new Error("Fullscreen was not established");
+        await page.locator("#audio").click();
+        result.audioUnmuted = await page.locator("video").evaluate(video => !video.muted);
+        if (!result.audioUnmuted) throw new Error("The video remained muted");
         console.log(JSON.stringify(result));
     } finally {
         await browser.close();

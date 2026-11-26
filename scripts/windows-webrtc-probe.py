@@ -9,18 +9,36 @@ from threading import Condition
 
 SDP_LIMIT = 64 * 1024
 PAGE = b"""<!doctype html><meta charset=utf-8><title>Windows QA media probe</title>
-<button id="fullscreen" type="button">Fullscreen</button>
-<video muted autoplay playsinline></video>
+<style>
+:root { color-scheme: dark; font: 16px system-ui; }
+body { margin: 0; }
+#player { position: fixed; inset: 0; display: grid; place-items: center; background: #07080b; }
+video { width: 100%; height: 100%; object-fit: contain; }
+#controls { position: absolute; right: 1rem; bottom: 1rem; display: flex; gap: .5rem; background: #131521; padding: .6rem; border-radius: .5rem; }
+button { font: inherit; }
+</style>
+<main id="player" aria-label="Player QA GTA">
+    <video muted autoplay playsinline></video>
+    <div id="controls">
+        <button id="audio" type="button" aria-pressed="false">Sunet</button>
+        <button id="fullscreen" type="button">Fullscreen</button>
+    </div>
+</main>
 <script>
 document.getElementById("fullscreen").onclick = async () => {
-    const player = document.querySelector("video");
+    const player = document.getElementById("player");
     try {
-        await player.requestFullscreen();
+        if (document.fullscreenElement === player) await document.exitFullscreen();
+        else await player.requestFullscreen();
         window.fullscreenVerified = document.fullscreenElement === player;
-        await document.exitFullscreen();
     } catch {
         window.fullscreenVerified = false;
     }
+};
+document.getElementById("audio").onclick = async event => {
+    const video = document.querySelector("video");
+    video.muted = !video.muted;
+    event.currentTarget.setAttribute("aria-pressed", String(!video.muted));
 };
 window.result = (async () => {
     const startedAt = performance.now();

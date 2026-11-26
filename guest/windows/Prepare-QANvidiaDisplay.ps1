@@ -1,4 +1,4 @@
-# QA seat 01 only. Keep the emulated VGA available for timed recovery.
+# QA seat 01 only. Launch the persistent monitor before the game.
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:ProgramData 'CloudGamingV2\vds-qa'
 $control = Join-Path $root 'DisplayControl.exe'
@@ -17,21 +17,20 @@ $restoreTask = 'RestoreEmulatedVgaQA'
 $vga = @(Get-PnpDevice -PresentOnly -Class Display | Where-Object InstanceId -like 'PCI\VEN_1234&DEV_1111*')
 if ($vga.Count -ne 1) { throw 'Expected exactly one emulated VGA device.' }
 $id = $vga[0].InstanceId
-$restore = "Enable-PnpDevice -InstanceId '$id' -Confirm:`$false"
-$restoreAction = New-ScheduledTaskAction -Execute "$PSHOME\powershell.exe" -Argument ('-NoProfile -NonInteractive -Command "'+$restore+'"')
-
 $connect = @'
 $ErrorActionPreference = 'Stop'
-$info = [Diagnostics.ProcessStartInfo]::new((Join-Path $PSScriptRoot 'DisplayControl.exe'), 'connect')
+$control = Join-Path $PSScriptRoot 'DisplayControl.exe'
+if ((Get-FileHash -LiteralPath $control).Hash -ne 'C170650A2EE45C9C2BD2CC998CA89A08CB25222C4BB72038B33E2AEB94771801') {
+    throw 'The QA display controller failed integrity verification.'
+}
+$info = [Diagnostics.ProcessStartInfo]::new($control, 'connect')
 $info.UseShellExecute = $false
 $info.RedirectStandardInput = $true
 $info.CreateNoWindow = $true
 $child = [Diagnostics.Process]::Start($info)
 try {
-    if (!$child.WaitForExit(1440000)) {
-        $child.StandardInput.WriteLine()
-        $child.WaitForExit(5000) | Out-Null
-    }
+    $child.WaitForExit()
+    throw "The virtual monitor controller exited ($($child.ExitCode))."
 } finally {
     if (!$child.HasExited) { $child.Kill() }
 }
@@ -39,28 +38,32 @@ try {
 $connected = $false
 $startedDisplay = $false
 try {
-    # Renew our monitor when preparing a new game. A monitor can still report
-    # connected shortly before the previous QA task reaches its time limit.
+    $file = Join-Path $root 'ConnectPersistentSeat.ps1'
     $previous = Get-ScheduledTask -TaskName $displayTask -TaskPath $taskPath -ErrorAction SilentlyContinue
-    if ($previous -and $previous.State -eq 'Running') {
-        Stop-ScheduledTask -InputObject $previous
-        for ($attempt = 0; $attempt -lt 15; $attempt++) {
-            $state = (Get-ScheduledTask -TaskName $displayTask -TaskPath $taskPath).State
-            $current = & $control status | Out-String
-            if ($state -ne 'Running' -and $current -match 'Monitor: disconnected\.') { break }
-            Start-Sleep -Seconds 1
+    $currentTask = $previous -and $previous.Triggers.CimClass.CimClassName -contains 'MSFT_TaskBootTrigger' -and
+        $previous.Actions.Arguments -like '*ConnectPersistentSeat.ps1*'
+    if (!$currentTask) {
+        if ($previous -and $previous.State -eq 'Running') {
+            Stop-ScheduledTask -InputObject $previous
+            for ($attempt = 0; $attempt -lt 15; $attempt++) {
+                $state = (Get-ScheduledTask -TaskName $displayTask -TaskPath $taskPath).State
+                $status = & $control status | Out-String
+                if ($state -ne 'Running' -and $status -match 'Monitor: disconnected\.') { break }
+                Start-Sleep -Seconds 1
+            }
+            if ($state -eq 'Running' -or $status -notmatch 'Monitor: disconnected\.') {
+                throw 'The old QA display task did not release its monitor.'
+            }
         }
-        if ($state -eq 'Running' -or $current -notmatch 'Monitor: disconnected\.') {
-            throw 'The previous QA display task did not release its monitor.'
-        }
-    }
-    $current = & $control status | Out-String
-    if ($current -notmatch 'Monitor: connected\.') {
-        $file = Join-Path $root 'ConnectSeat.ps1'
         Set-Content -LiteralPath $file -Value $connect
         $action = New-ScheduledTaskAction -Execute "$PSHOME\powershell.exe" -Argument ('-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $file + '"')
-        $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::FromMinutes(25)) -MultipleInstances IgnoreNew
-        Register-ScheduledTask -TaskName $displayTask -TaskPath $taskPath -Action $action -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
+        $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::Zero) -MultipleInstances IgnoreNew `
+            -RestartCount 10 -RestartInterval (New-TimeSpan -Minutes 1)
+        $trigger = New-ScheduledTaskTrigger -AtStartup
+        Register-ScheduledTask -TaskName $displayTask -TaskPath $taskPath -Action $action -Trigger $trigger `
+            -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
+    }
+    if ((Get-ScheduledTask -TaskName $displayTask -TaskPath $taskPath).State -ne 'Running') {
         Start-ScheduledTask -TaskName $displayTask -TaskPath $taskPath
         $startedDisplay = $true
     }
@@ -74,8 +77,9 @@ try {
         Start-Sleep -Seconds 1
     }
     if (!$connected) { throw 'NVIDIA virtual monitor did not reach 1080p60.' }
-    $trigger = New-ScheduledTaskTrigger -Once -At (Get-Date).AddMinutes(18)
-    Register-ScheduledTask -TaskName $restoreTask -TaskPath $taskPath -Action $restoreAction -Trigger $trigger -User SYSTEM -RunLevel Highest -Force | Out-Null
+    if (Get-ScheduledTask -TaskName $restoreTask -TaskPath $taskPath -ErrorAction SilentlyContinue) {
+        Unregister-ScheduledTask -TaskName $restoreTask -TaskPath $taskPath -Confirm:$false
+    }
     if ($vga[0].Status -eq 'OK') { Disable-PnpDevice -InstanceId $id -Confirm:$false }
     if ((Get-PnpDevice -InstanceId $id).Status -eq 'OK') { throw 'Emulated VGA remains enabled.' }
     'DISPLAY_PREPARED'

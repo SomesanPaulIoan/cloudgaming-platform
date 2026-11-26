@@ -25,6 +25,7 @@ $probeLog = Join-Path $env:ProgramData 'CloudGamingV2\webrtc-probe.stderr'
 $source = @('videotestsrc','is-live=true','pattern=ball','!','video/x-raw,format=NV12,width=1920,height=1080,framerate=60/1','!','d3d11upload')
 if ($GtaEnhanced) {
     . (Join-Path $PSScriptRoot 'Get-QAGameImage.ps1')
+    & (Join-Path $PSScriptRoot 'Test-QAGraphics.ps1')
     $inventory = Join-Path $env:TEMP 'cloudgaming-qa-graphics.json'
     $adapterInventory = Get-Content -Raw -LiteralPath $inventory | ConvertFrom-Json
     $nvidia = @($adapterInventory | Where-Object {
@@ -49,7 +50,6 @@ if ($GtaEnhanced) {
     $hardwareLuids = @($adapterInventory | Where-Object {
         $_.Vendor -eq 4318 -and -not $_.Software
     } | ForEach-Object Luid)
-    $softwareLuids = @($adapterInventory | Where-Object Software | ForEach-Object Luid)
     $hardwareSamples = 0
     for ($sample = 0; $sample -lt 5; $sample++) {
         $engines = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine |
@@ -60,8 +60,8 @@ if ($GtaEnhanced) {
         $luids = @($engines | ForEach-Object {
             if ($_.Name -match 'luid_(0x[0-9a-f]+_0x[0-9a-f]+)') { $Matches[1] }
         })
-        if ($luids | Where-Object { $_ -in $softwareLuids }) {
-            throw 'GTA is using software rendering. The stream was not started.'
+        if ($luids | Where-Object { $_ -notin $hardwareLuids }) {
+            throw 'GTA reported 3D activity on an unapproved adapter.'
         }
         if ($luids | Where-Object { $_ -in $hardwareLuids }) { $hardwareSamples++ }
         Start-Sleep -Milliseconds 600
