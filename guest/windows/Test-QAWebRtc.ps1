@@ -24,6 +24,7 @@ $launch = Join-Path $root 'bin\gst-launch-1.0.exe'
 $probeLog = Join-Path $env:ProgramData 'CloudGamingV2\webrtc-probe.stderr'
 $source = @('videotestsrc','is-live=true','pattern=ball','!','video/x-raw,format=NV12,width=1920,height=1080,framerate=60/1','!','d3d11upload')
 if ($GtaEnhanced) {
+    . (Join-Path $PSScriptRoot 'Get-QAGameImage.ps1')
     $inventory = Join-Path $env:TEMP 'cloudgaming-qa-graphics.json'
     $adapterInventory = Get-Content -Raw -LiteralPath $inventory | ConvertFrom-Json
     $nvidia = @($adapterInventory | Where-Object {
@@ -33,7 +34,7 @@ if ($GtaEnhanced) {
     if (-not $UseWindowAdapter) { $AdapterIndex = [int]$nvidia[0].Index }
     $game = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
     $window = @(Get-Process -Name GTA5_Enhanced -ErrorAction SilentlyContinue | Where-Object {
-        $_.Path -eq $game -and $_.SessionId -eq (Get-Process -Id $PID).SessionId -and $_.MainWindowHandle
+        [QAGameImage]::Path($_.Id) -eq $game -and $_.SessionId -eq (Get-Process -Id $PID).SessionId -and $_.MainWindowHandle
     })
     if ($window.Count -ne 1) { throw 'The GTA Enhanced window is unavailable.' }
     $PatternWindowPid = $window[0].Id
@@ -52,7 +53,7 @@ public static class QAGtaWindow {
 }
 if ($PatternWindowPid) {
     $window = Get-Process -Id $PatternWindowPid
-    $approved = if ($GtaEnhanced) { $window.Path -eq $game } elseif ($Direct3DPattern) {
+    $approved = if ($GtaEnhanced) { [QAGameImage]::Path($window.Id) -eq $game } elseif ($Direct3DPattern) {
         $window.Path -eq $launch -and $window.MainWindowTitle -match 'Direct3D|D3D11'
     } else { $window.MainWindowTitle -eq 'CloudGaming WGC test pattern' }
     if (-not $approved -or

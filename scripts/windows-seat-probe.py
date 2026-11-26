@@ -99,6 +99,10 @@ def main():
                            "d3d": "Show-QADirect3D.ps1",
                            "d3d-dxgi": "Show-QADirect3D.ps1"}.get(args.action, "Show-QAWebRtcPattern.ps1")
                 upload_payload(io, fixture)
+                helper = ""
+                if args.action in {"gta", "gta-default"}:
+                    upload_payload(io, "Get-QAGameImage.ps1")
+                    helper = ",'Get-QAGameImage.ps1'"
                 command = r'''
 $ErrorActionPreference='Stop'
 $identity = (Get-CimInstance Win32_ComputerSystem).UserName
@@ -117,7 +121,7 @@ if ((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePo
 $sid = [Security.Principal.NTAccount]::new($identity).Translate([Security.Principal.SecurityIdentifier]).Value
 & icacls.exe $dir '/inheritance:r' '/grant:r' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' "*${sid}:(OI)(CI)RX" | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'QA pattern ACL were not applied.' }
-foreach ($file in (@('__FIXTURE__','Test-QAWebRtc.ps1') | Select-Object -Unique)) {
+foreach ($file in (@('__FIXTURE__','Test-QAWebRtc.ps1'__HELPER__) | Select-Object -Unique)) {
     Copy-Item -LiteralPath (Join-Path $source $file) -Destination (Join-Path $dir $file) -Force
 }
 $agent = Join-Path $dir '__FIXTURE__'
@@ -139,7 +143,7 @@ try {
     Stop-ScheduledTask -TaskName $name -TaskPath $path -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $name -TaskPath $path -Confirm:$false
 }
-'''.replace("__FIXTURE__", fixture).replace("__ARGS__", " -ExternalOnly" if args.action == "gta-display" else "" if args.action in {"graphics", "steam-signin"} else
+'''.replace("__HELPER__", helper).replace("__FIXTURE__", fixture).replace("__ARGS__", " -ExternalOnly" if args.action == "gta-display" else "" if args.action in {"graphics", "steam-signin"} else
     (" -Endpoint " + endpoint + {"d3d": " -Nvidia",
         "gta": " -GtaEnhanced", "gta-default": " -GtaEnhanced -UseWindowAdapter", "d3d-dxgi": " -LocalDxgi -Nvidia"}.get(args.action, "")))
                 code, output = run(io, POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
