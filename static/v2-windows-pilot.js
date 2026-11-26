@@ -17,18 +17,18 @@ const statsOutput = document.querySelector('#pilot-stats');
 
 function applyBuffer() {
   const receiver = peer?.getReceivers().find(item => item.track?.kind === 'video');
-  if (!receiver) return;
+  if (!receiver || !buffer) return;
   buffer.disabled = !('jitterBufferTarget' in receiver);
   if (!buffer.disabled) receiver.jitterBufferTarget = buffer.value ? Number(buffer.value) : null;
 }
-buffer.addEventListener('change', applyBuffer);
+buffer?.addEventListener('change', applyBuffer);
 
 let priorVideo;
 let priorPeer;
 let readingStats = false;
 setInterval(async () => {
-  if (readingStats || !diagnostics.open || !peer || peer.connectionState !== 'connected') {
-    if (!diagnostics.open) priorVideo = undefined;
+  if (readingStats || !diagnostics?.open || !peer || peer.connectionState !== 'connected') {
+    if (!diagnostics?.open) priorVideo = undefined;
     return;
   }
   readingStats = true;

@@ -12,7 +12,7 @@ $receiver = Start-Process "$PSHOME\powershell.exe" -ArgumentList @(
     '-File', ('"' + $inputScript + '"'), '-Endpoint', $inputEndpoint
 ) -PassThru
 try {
-    & (Join-Path $PSScriptRoot 'Test-QAWebRtc.ps1') -Endpoint $Endpoint -GtaEnhanced -DurationSeconds 600 -PilotStun:$PilotStun
+    & (Join-Path $PSScriptRoot 'Test-QAWebRtc.ps1') -Endpoint $Endpoint -GtaEnhanced -DurationSeconds 600 -PilotStun:$PilotStun -PilotLowDelay
     exit $LASTEXITCODE
 } finally {
     # Allow the input client to observe revocation and release held keys.
