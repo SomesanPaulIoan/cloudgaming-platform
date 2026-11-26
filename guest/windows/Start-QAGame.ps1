@@ -1,0 +1,34 @@
+# Run only as the unprivileged user on the isolated interactive guest.
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][ValidateSet(271590,3240220)][int]$AppId,
+    [ValidateRange(15,300)][int]$TimeoutSeconds = 120
+)
+$ErrorActionPreference = 'Stop'
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$principal = [Security.Principal.WindowsPrincipal]::new($identity)
+if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -or
+        (Get-Process -Id $PID).SessionId -eq 0) {
+    throw 'An unprivileged interactive gaming user is required.'
+}
+if (-not (Get-ItemProperty -LiteralPath 'Registry::HKEY_CLASSES_ROOT\steam\shell\open\command' -ErrorAction SilentlyContinue)) {
+    throw 'The official Steam URI handler is unavailable.'
+}
+$gameNames = @{ 271590 = 'GTA5'; 3240220 = 'GTA5_Enhanced' }
+$session = (Get-Process -Id $PID).SessionId
+$timer = [Diagnostics.Stopwatch]::StartNew()
+Start-Process -FilePath "steam://rungameid/$AppId"
+while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
+    $game = Get-Process -Name $gameNames[$AppId] -ErrorAction SilentlyContinue |
+        Where-Object { $_.SessionId -eq $session -and $_.MainWindowHandle -ne 0 } |
+        Select-Object -First 1
+    if ($game) {
+        # A window is only a diagnostic signal, never rendering or stream readiness.
+        @{ stage = 'GAME_WINDOW_OBSERVED'; pid = $game.Id; elapsed_ms = $timer.ElapsedMilliseconds } |
+            ConvertTo-Json -Compress
+        exit 0
+    }
+    Start-Sleep -Seconds 1
+}
+@{stage='GAME_WINDOW_TIMEOUT'; elapsed_ms=$timer.ElapsedMilliseconds} | ConvertTo-Json -Compress
+exit 1

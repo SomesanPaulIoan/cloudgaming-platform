@@ -1,0 +1,42 @@
+#Requires -RunAsAdministrator
+[CmdletBinding()]
+param(
+    [Parameter(Mandatory)][string]$PackageDirectory,
+    [Parameter(Mandatory)][string]$ManifestPath,
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ManifestSha256
+)
+$ErrorActionPreference = 'Stop'
+$root = (Resolve-Path -LiteralPath $PackageDirectory).Path
+if ((Get-FileHash -LiteralPath $ManifestPath -Algorithm SHA256).Hash -ne $ManifestSha256) {
+    throw 'Package manifest checksum mismatch.'
+}
+$manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
+$seen = @{}
+$verified = foreach ($package in $manifest.packages) {
+    if ($package.file -notmatch '^[\w.-]+\.(msi|exe)$' -or $seen.ContainsKey($package.file)) {
+        throw 'Invalid or duplicate package name.'
+    }
+    $seen[$package.file] = $true
+    $file = Get-Item -LiteralPath (Join-Path $root $package.file)
+    if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint -or
+            (Get-FileHash -LiteralPath $file.FullName -Algorithm SHA256).Hash -ne $package.sha256) {
+        throw 'Package checksum mismatch.'
+    }
+    $signature = Get-AuthenticodeSignature -LiteralPath $file.FullName
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Thumbprint -ne $package.signer) {
+        throw 'Package signature is not approved.'
+    }
+    [pscustomobject]@{ Path = $file.FullName; Args = [string[]]$package.arguments }
+}
+if (-not $verified) { throw 'No approved packages.' }
+foreach ($item in $verified) {
+    if ($item.Path.EndsWith('.msi', [StringComparison]::OrdinalIgnoreCase)) {
+        $process = Start-Process -FilePath "$env:SystemRoot\System32\msiexec.exe" -ArgumentList (@('/i', ('"{0}"' -f $item.Path), '/qn', '/norestart') + $item.Args) -Wait -PassThru
+    } elseif ($item.Args) {
+        $process = Start-Process -FilePath $item.Path -ArgumentList $item.Args -Wait -PassThru
+    } else {
+        $process = Start-Process -FilePath $item.Path -Wait -PassThru
+    }
+    if ($process.ExitCode -notin @(0, 3010)) { throw "Installer exit code $($process.ExitCode)." }
+    if ($process.ExitCode -eq 3010) { exit 3010 }
+}
