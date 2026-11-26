@@ -133,13 +133,14 @@ def sdp_summary(data):
 
 
 class Probe(ThreadingHTTPServer):
-    def __init__(self, port, ticket, peer_port_file=None):
+    def __init__(self, port, ticket, peer_port_file=None, pilot=None):
         super().__init__(("127.0.0.1", port), Handler)
         self.prefix = "/" + ticket + "/"
         self.condition = Condition()
         self.offer = self.answer = None
         self.revoked = False
         self.peer_port_file = peer_port_file
+        self.pilot = pilot
 
 
 class Handler(BaseHTTPRequestHandler):
@@ -158,6 +159,8 @@ class Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.server.pilot is not None:
+            return self.reply(404)
         if self.path == self.server.prefix:
             return self.reply(200, PAGE, "text/html")
         if self.path != self.server.prefix + "offer":
@@ -182,6 +185,19 @@ class Handler(BaseHTTPRequestHandler):
         data = self.rfile.read(int(size))
         if not data.startswith(b"v=0") or b"\nm=video " not in data:
             return self.reply(400)
+        if self.server.pilot is not None:
+            if asset != "whip":
+                return self.reply(404)
+            from windows_pilot_signaling import SignalingConflict
+            try:
+                answer = self.server.pilot.exchange(data.decode("utf-8")).encode("utf-8")
+            except SignalingConflict:
+                return self.reply(409)
+            except (UnicodeError, ValueError):
+                return self.reply(422)
+            except TimeoutError:
+                return self.reply(504)
+            return self.reply(201, answer, "application/sdp", Location=self.server.prefix + "resource")
         with self.server.condition:
             if self.server.revoked:
                 return self.reply(410)
@@ -225,6 +241,8 @@ class Handler(BaseHTTPRequestHandler):
     def do_DELETE(self):
         if self.path != self.server.prefix + "resource":
             return self.reply(404)
+        if self.server.pilot is not None:
+            self.server.pilot.close()
         with self.server.condition:
             self.server.revoked = True
             self.server.offer = self.server.answer = None

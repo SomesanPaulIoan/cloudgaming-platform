@@ -76,12 +76,13 @@ def answer(conn, account_id, session_id, generation, sdp, *, authorize_media):
     conn.execute("UPDATE v2_windows_pilot_signal SET answer=%s WHERE seat=1", (sdp,))
 
 
-def revoke(conn, account_id, session_id):
+def revoke(conn, account_id, session_id, generation=None):
     return conn.execute("""
         UPDATE v2_windows_pilot_signal SET revoked_at=clock_timestamp(), offer=NULL, answer=NULL
         WHERE seat=1 AND account_id=%s AND session_id=%s AND revoked_at IS NULL
+          AND (%s::integer IS NULL OR generation=%s)
         RETURNING session_id
-    """, (account_id, session_id)).fetchone() is not None
+    """, (account_id, session_id, generation, generation)).fetchone() is not None
 
 
 def media_ports(sdp, allowed_ip):

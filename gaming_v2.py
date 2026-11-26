@@ -78,6 +78,13 @@ def windows_signal():
                 if row is None:
                     abort(404)
                 return jsonify(generation=row["generation"], offer=row["offer"])
+            if action == "answer" and type(data.get("generation")) is int:
+                peer = os.environ.get("PCG_V2_WINDOWS_PILOT_PEER_IPV4")
+                if not peer:
+                    abort(503, "Destinația media a pilotului lipsește.")
+                signaling.answer(conn, account_id, session_id, data["generation"], data["sdp"],
+                                 authorize_media=lambda sdp: len(signaling.media_ports(sdp, peer)) == 1)
+                return "", 204
             if action == "restart" and type(data.get("generation")) is int:
                 return jsonify(generation=signaling.restart(conn, account_id, session_id, data["generation"]))
     except (ValueError, KeyError, TypeError, AttributeError):

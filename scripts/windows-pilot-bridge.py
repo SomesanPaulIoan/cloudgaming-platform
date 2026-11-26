@@ -1,0 +1,100 @@
+"""Run one Windows pilot signaling generation inside its existing QA network."""
+import argparse
+from contextlib import contextmanager
+import os
+from pathlib import Path
+import secrets
+import select
+import subprocess
+import sys
+from tempfile import TemporaryDirectory
+from threading import Thread
+from uuid import UUID
+
+import psycopg
+from psycopg.rows import dict_row
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+
+from windows_pilot_controller import PilotController, PilotGeneration
+from windows_pilot_signaling import revoke
+
+# The existing diagnostic module is shared with the standalone QA probe.
+from importlib.util import module_from_spec, spec_from_file_location
+
+spec = spec_from_file_location("windows_webrtc_probe", ROOT / "scripts/windows-webrtc-probe.py")
+broker = module_from_spec(spec)
+spec.loader.exec_module(broker)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("namespace", type=UUID)
+    parser.add_argument("account", type=int)
+    parser.add_argument("session", type=UUID)
+    parser.add_argument("generation", type=int)
+    args = parser.parse_args()
+    namespace = f"pcg-staging-{args.namespace}"
+    expected = subprocess.check_output(["ip", "netns", "identify", str(os.getpid())],
+                                       text=True, timeout=5).splitlines()
+    if expected != [namespace]:
+        parser.error("The bridge must run inside the specified Windows QA network.")
+    dsn = os.environ["PCG_WINDOWS_PILOT_DATABASE_URL"]
+    peer = os.environ["PCG_V2_WINDOWS_PILOT_PEER_IPV4"]
+
+    def db():
+        return psycopg.connect(dsn, row_factory=dict_row, connect_timeout=3)
+
+    @contextmanager
+    def permit(ip, port):
+        unit = f"pcg-windows-media-{args.session.hex}-{args.generation}"
+        helper = str(ROOT / "scripts/windows-webrtc-peer-egress.py")
+        command = ["sudo", "-n", "systemd-run", "--quiet", "--pipe", "--wait",
+                   "--property=RuntimeMaxSec=95", "--unit=" + unit, "/usr/bin/python3",
+                   helper, namespace, str(port), "--peer", ip]
+        # Readiness comes from the privileged helper after its atomic nft transaction.
+        proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
+        try:
+            readable, _, _ = select.select([proc.stdout], [], [], 8)
+            if not readable or proc.stdout.readline().strip() != b"Scoped UDP peer allowance active":
+                raise RuntimeError("Temporary media permission was not installed.")
+            yield
+        finally:
+            subprocess.run(["sudo", "-n", "systemctl", "stop", unit],
+                           capture_output=True, timeout=10, check=False)
+            if proc.poll() is None:
+                proc.terminate()
+            proc.wait(timeout=5)
+            proc.stdout.close()
+
+    controller = PilotController(db, PilotGeneration(args.account, args.session, args.generation, peer), permit)
+    if controller.current() is None:
+        parser.error("The requested signaling generation is inactive.")
+    ticket = secrets.token_urlsafe(24)
+    with TemporaryDirectory(dir=ROOT / "runtime", prefix="windows-generation.") as directory:
+        path = Path(directory) / "ticket"
+        path.write_text(ticket + "\n", encoding="ascii")
+        with broker.Probe(18751, ticket, pilot=controller) as service:
+            receiver = Thread(target=service.serve_forever, daemon=True)
+            receiver.start()
+            sender = None
+            try:
+                sender = subprocess.Popen(["/usr/bin/python3", str(ROOT / "scripts/windows-seat-probe.py"),
+                                           "gta", "--ticket", str(path)], cwd=ROOT)
+                controller.monitor(sender_alive=lambda: sender.poll() is None)
+            finally:
+                controller.close()
+                service.shutdown()
+                receiver.join()
+                if sender is not None and sender.poll() is None:
+                    # The guest sender has a bounded Task Scheduler execution window.
+                    # Keep the slot fenced until guest cleanup has been confirmed.
+                    sender.terminate()
+                    sender.wait(timeout=5)
+    with db() as conn:
+        revoke(conn, args.account, args.session, args.generation)
+
+
+if __name__ == "__main__":
+    main()

@@ -84,3 +84,73 @@ class PilotSignalingTests(TestCase):
                 with db() as conn:
                     conn.execute("DELETE FROM login_tokens WHERE account_id=%s", (admin,))
                     conn.execute("DELETE FROM accounts WHERE id=%s", (admin,))
+
+    @skipUnless(TEST_DSN, "isolated PostgreSQL required")
+    def test_whip_offer_reaches_browser_store_and_releases_media(self):
+        from concurrent.futures import ThreadPoolExecutor
+        from contextlib import contextmanager
+        from importlib.util import module_from_spec, spec_from_file_location
+        from threading import Thread
+        from time import monotonic, sleep
+        from urllib.request import Request, urlopen
+        import psycopg
+        from psycopg.rows import dict_row
+        from windows_pilot_controller import PilotController, PilotGeneration
+
+        def db():
+            return psycopg.connect(TEST_DSN, row_factory=dict_row)
+
+        spec = spec_from_file_location("pilot_broker", "scripts/windows-webrtc-probe.py")
+        broker = module_from_spec(spec)
+        spec.loader.exec_module(broker)
+        with db() as conn:
+            conn.execute(Path("migrations/windows-pilot-signaling.sql").read_text())
+            owner = conn.execute("INSERT INTO accounts(username,password) VALUES (%s,'!') RETURNING id",
+                                 (uuid4().hex,)).fetchone()["id"]
+            job = signal.start(conn, owner)
+        session = job["session_id"]
+        events = []
+
+        @contextmanager
+        def permit(ip, port):
+            events.append((ip, port))
+            try:
+                yield
+            finally:
+                events.append("revoked")
+
+        controller = PilotController(db, PilotGeneration(owner, session, 1, "8.8.8.8"), permit)
+        try:
+            with broker.Probe(0, "sender-only", pilot=controller) as server, ThreadPoolExecutor() as pool:
+                worker = Thread(target=server.serve_forever, daemon=True)
+                worker.start()
+                try:
+                    def sender():
+                        url = f"http://127.0.0.1:{server.server_port}{server.prefix}whip"
+                        request = Request(url, data=OFFER.encode(), headers={"Content-Type": "application/sdp"})
+                        with urlopen(request, timeout=4) as response:
+                            return response.status, response.read().decode()
+                    incoming = pool.submit(sender)
+                    limit = monotonic() + 2
+                    while monotonic() < limit:
+                        with db() as conn:
+                            if signal.active(conn, owner, session)["offer"]:
+                                break
+                        sleep(.03)
+                    with db() as conn:
+                        signal.answer(conn, owner, session, 1, OFFER + CANDIDATE,
+                                      authorize_media=lambda sdp: signal.media_ports(sdp, "8.8.8.8") == {50101})
+                    self.assertEqual(incoming.result(timeout=4), (201, OFFER + CANDIDATE))
+                    self.assertEqual(events, [("8.8.8.8", 50101)])
+                    with db() as conn:
+                        self.assertTrue(signal.revoke(conn, owner, session))
+                    controller.monitor()
+                    self.assertEqual(events[-1], "revoked")
+                finally:
+                    controller.close()
+                    server.shutdown()
+                    worker.join()
+        finally:
+            with db() as conn:
+                conn.execute("DELETE FROM v2_windows_pilot_signal WHERE session_id=%s", (session,))
+                conn.execute("DELETE FROM accounts WHERE id=%s", (owner,))
