@@ -12,6 +12,13 @@
   <h1>GTA V Enhanced</h1>
   <video id="pilot-video" muted playsinline autoplay aria-label="Imaginea jocului"></video>
   <p id="pilot-status" role="status">Pregătim sesiunea Windows.</p>
+  <label>Buffer video
+    <select id="pilot-buffer"><option value="">Auto</option><option value="75">75 ms (probă)</option></select>
+  </label>
+  <details id="pilot-diagnostics">
+    <summary>Statistici conexiune</summary>
+    <output id="pilot-stats"></output>
+  </details>
   <button type="button" id="pilot-fullscreen">Fullscreen</button>
   <button type="button" id="pilot-audio">Sunet</button>
   {% if input_enabled %}<button type="button" id="pilot-input">Activează controlul</button>{% endif %}

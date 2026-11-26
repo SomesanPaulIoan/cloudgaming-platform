@@ -11,6 +11,64 @@ let peer;
 let generation;
 let busy = false;
 let ended = false;
+const buffer = document.querySelector('#pilot-buffer');
+const diagnostics = document.querySelector('#pilot-diagnostics');
+const statsOutput = document.querySelector('#pilot-stats');
+
+function applyBuffer() {
+  const receiver = peer?.getReceivers().find(item => item.track?.kind === 'video');
+  if (!receiver) return;
+  buffer.disabled = !('jitterBufferTarget' in receiver);
+  if (!buffer.disabled) receiver.jitterBufferTarget = buffer.value ? Number(buffer.value) : null;
+}
+buffer.addEventListener('change', applyBuffer);
+
+let priorVideo;
+let priorPeer;
+let readingStats = false;
+setInterval(async () => {
+  if (readingStats || !diagnostics.open || !peer || peer.connectionState !== 'connected') {
+    if (!diagnostics.open) priorVideo = undefined;
+    return;
+  }
+  readingStats = true;
+  const connection = peer;
+  try {
+    const records = await connection.getStats();
+    if (peer !== connection) return;
+    const stream = [...records.values()].find(item => item.type === 'inbound-rtp' && item.kind === 'video');
+    if (!stream) return;
+    const pair = records.get(records.get(stream.transportId)?.selectedCandidatePairId);
+    const previous = priorPeer === connection && priorVideo?.id === stream.id ? priorVideo : undefined;
+    priorVideo = stream;
+    priorPeer = connection;
+    const ms = value => Number.isFinite(value) ? Math.round(value) + ' ms' : '—';
+    let actual = NaN;
+    let target = NaN;
+    let fps = stream.framesPerSecond;
+    if (previous) {
+      const emitted = stream.jitterBufferEmittedCount - previous.jitterBufferEmittedCount;
+      if (emitted > 0) {
+        actual = 1000 * (stream.jitterBufferDelay - previous.jitterBufferDelay) / emitted;
+        target = 1000 * (stream.jitterBufferTargetDelay - previous.jitterBufferTargetDelay) / emitted;
+      }
+      if (stream.timestamp > previous.timestamp && stream.framesDecoded >= previous.framesDecoded) {
+        fps = 1000 * (stream.framesDecoded - previous.framesDecoded) / (stream.timestamp - previous.timestamp);
+      }
+    }
+    statsOutput.textContent = [
+      'Decodare ' + (Number.isFinite(fps) ? fps.toFixed(1) + ' FPS' : '—'),
+      'RTT ' + ms(pair?.currentRoundTripTime * 1000),
+      'Jitter ' + ms(stream.jitter * 1000),
+      'Buffer efectiv ' + ms(actual),
+      'Țintă raportată ' + ms(target),
+    ].join(' · ');
+  } catch {
+    statsOutput.textContent = 'Statisticile conexiunii nu sunt disponibile.';
+  } finally {
+    readingStats = false;
+  }
+}, 1500);
 
 async function signal(action, fields = {}) {
   const response = await fetch('/qa/windows-signal', {
@@ -89,6 +147,7 @@ async function connect() {
     peer = connection;
     const media = new MediaStream();
     peer.ontrack = event => {
+      applyBuffer();
       media.addTrack(event.track);
       video.srcObject = media;
     };
