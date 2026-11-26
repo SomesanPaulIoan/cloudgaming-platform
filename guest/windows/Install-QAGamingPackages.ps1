@@ -3,7 +3,8 @@
 param(
     [Parameter(Mandatory)][string]$PackageDirectory,
     [Parameter(Mandatory)][string]$ManifestPath,
-    [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ManifestSha256
+    [Parameter(Mandatory)][ValidatePattern('^[0-9a-fA-F]{64}$')][string]$ManifestSha256,
+    [string[]]$Include
 )
 $ErrorActionPreference = 'Stop'
 $root = (Resolve-Path -LiteralPath $PackageDirectory).Path
@@ -12,7 +13,13 @@ if ((Get-FileHash -LiteralPath $ManifestPath -Algorithm SHA256).Hash -ne $Manife
 }
 $manifest = Get-Content -LiteralPath $ManifestPath -Raw | ConvertFrom-Json
 $seen = @{}
+if ($Include) {
+    foreach ($name in $Include) {
+        if ($manifest.packages.file -notcontains $name) { throw 'Unknown package in requested subset.' }
+    }
+}
 $verified = foreach ($package in $manifest.packages) {
+    if ($Include -and $Include -notcontains $package.file) { continue }
     if ($package.file -notmatch '^[\w.-]+\.(msi|exe)$' -or $seen.ContainsKey($package.file)) {
         throw 'Invalid or duplicate package name.'
     }
