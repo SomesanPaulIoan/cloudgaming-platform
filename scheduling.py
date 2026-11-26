@@ -16,6 +16,7 @@ ELIGIBLE = """
     SELECT r.rig,r.gpu,i.model,r.equivalence_group FROM browser_rigs r
     JOIN gpu_inventory i USING (rig,gpu)
     WHERE r.heartbeat>clock_timestamp()-interval '20 seconds'
+      AND (to_jsonb(r)->>'maintenance_owner') IS NULL
       AND (r.available OR EXISTS (SELECT 1 FROM sessions s WHERE s.rig=r.rig AND s.gpu=r.gpu
           AND s.state IN ('READY','DISCONNECTED')))
       AND (i.boot_vga IS DISTINCT FROM true OR r.boot_passthrough_validated)
@@ -109,11 +110,13 @@ def pearl_restart_allowed(conn, rig, gpu):
     lock(conn)
     if not parallel_scope_matches(conn):
         return False
-    return not conn.execute("""SELECT 1 FROM gpu_bookings
+    return not conn.execute("""SELECT 1 FROM browser_rigs r
+        WHERE rig=%s AND gpu=%s AND (to_jsonb(r)->>'maintenance_owner') IS NOT NULL
+        UNION ALL SELECT 1 FROM gpu_bookings
         WHERE rig=%s AND gpu=%s AND released_at IS NULL
           AND ends_at>clock_timestamp()
           AND starts_at<=clock_timestamp()+interval '15 minutes' LIMIT 1""",
-        (rig, gpu)).fetchone()
+        (rig, gpu, rig, gpu)).fetchone()
 
 
 def duration(value, minimum=1800, *, all_time=False):

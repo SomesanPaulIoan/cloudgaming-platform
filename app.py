@@ -684,6 +684,7 @@ def profile():
 def gpu_inventory(conn):
     return conn.execute(f"""SELECT i.rig,i.gpu,i.pci_bdf,i.model,i.last_audited_at, r.rig IS NOT NULL AND (i.boot_vga IS DISTINCT FROM true OR r.boot_passthrough_validated)
                 AND {scheduling.commercial_rig_sql('i')}
+                AND (to_jsonb(r)->>'maintenance_owner') IS NULL
                 AND (r.rig<>'rig1' OR (r.available AND r.heartbeat>clock_timestamp()-interval '20 seconds')) AS bookable,
             i.boot_vga,i.iommu_group,
             COALESCE(r.heartbeat > clock_timestamp()-interval '20 seconds', false) AS worker_online,
@@ -692,6 +693,7 @@ def gpu_inventory(conn):
             CASE WHEN recent.host_metrics THEN i.utilization_pct END AS utilization_pct,
             CASE WHEN active.id IS NOT NULL THEN 'in_use'
                  WHEN NOT ({scheduling.commercial_rig_sql('i')}) THEN 'quarantined'
+                 WHEN (to_jsonb(r)->>'maintenance_owner') IS NOT NULL THEN 'maintenance'
                  WHEN i.boot_vga AND r.boot_passthrough_validated IS DISTINCT FROM true THEN 'blocked'
                  WHEN EXISTS (SELECT FROM gpu_bookings b WHERE {same_rig_scope("b", "i")}
                      AND b.ends_at>now() AND b.starts_at<=now()+interval '10 minutes') THEN 'reserved'
@@ -882,7 +884,8 @@ def book():
             scheduling.event(conn, booking, "CONFIRMED")
         else:
             if not conn.execute("""SELECT r.rig FROM browser_rigs r JOIN gpu_inventory i USING (rig,gpu)
-                WHERE r.rig=%s AND r.gpu=%s AND (i.boot_vga IS DISTINCT FROM true OR r.boot_passthrough_validated)
+                WHERE r.rig=%s AND r.gpu=%s AND (to_jsonb(r)->>'maintenance_owner') IS NULL
+                  AND (i.boot_vga IS DISTINCT FROM true OR r.boot_passthrough_validated)
                   AND (r.rig<>'rig1' OR (r.available AND r.heartbeat>clock_timestamp()-interval '20 seconds')) FOR UPDATE OF r""", (rig, gpu)).fetchone():
                 abort(409, "Placa nu este validată pentru rezervări.")
             lock_rig_capacity(conn, rig)
