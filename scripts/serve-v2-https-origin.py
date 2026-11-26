@@ -1,0 +1,86 @@
+"""Private v2 origin for allowlisted HTTPS paths on cloudgaming.ro."""
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+
+from flask import request
+import requests
+from werkzeug.wrappers import Response
+from werkzeug.serving import run_simple
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+os.environ.update(DATABASE_URL=f"dbname=postgres host={ROOT / 'runtime'} port=55442",
+                  APP_ORIGIN="https://cloudgaming.ro", PCG_V2_QA="1")
+
+key_file = Path.home() / ".config/cloudgaming-v2/steam-api-key"
+os.environ.pop("PCG_STEAM_WEB_API_KEY", None)
+try:
+    fd = os.open(key_file, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+except FileNotFoundError:
+    pass
+else:
+    with os.fdopen(fd, "rb") as source:
+        metadata = os.fstat(source.fileno())
+        if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.getuid() or metadata.st_mode & 0o077:
+            raise RuntimeError("Steam API credential must be a private regular file")
+        value = source.read(128).strip()
+    if not re.fullmatch(rb"[A-Fa-f0-9]{32}", value):
+        raise RuntimeError("Steam API credential format invalid")
+    os.environ["PCG_STEAM_WEB_API_KEY"] = value.decode("ascii")
+
+from app import app, db, digest, login_cookie
+
+ASSETS = {"/static/v2-catalog.css", "/static/v2-catalog.js", "/static/v2-steam-return.js"}
+POST = {"/api/v2/steam/" + action for action in ("start", "verify", "unlink", "sync")}
+
+
+def error(environ, start_response, status):
+    return Response({401: "Autentificare necesară pe CloudGaming.ro.", 404: "Indisponibil.",
+                     503: "Serviciul QA nu este disponibil momentan."}[status],
+                    status=status, headers={"Cache-Control": "no-store"})(environ, start_response)
+
+
+def origin(environ, start_response):
+    path, method = environ["PATH_INFO"], environ["REQUEST_METHOD"]
+    if environ.get("HTTP_HOST") != "cloudgaming.ro":
+        return error(environ, start_response, 404)
+    if method in {"GET", "HEAD"} and (path in ASSETS or path == "/auth/steam/callback"):
+        return app(environ, start_response)
+    if not ((method in {"GET", "HEAD"} and path == "/qa/catalog") or
+            (method == "POST" and (path in POST or re.fullmatch(r"/api/v2/favorite/[0-9]{1,10}", path)))):
+        return error(environ, start_response, 404)
+    with app.request_context(environ):
+        token = request.cookies.get(login_cookie(), "")
+        if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+            return error(environ, start_response, 401)
+        try:
+            checked = requests.get("http://127.0.0.1:8883/api/profile",
+                                   headers={"Host":"cloudgaming.ro"},
+                                   cookies={login_cookie():token}, timeout=(1, 3), allow_redirects=False)
+            if checked.status_code in {401, 403}:
+                return error(environ, start_response, 401)
+            if checked.status_code != 200:
+                return error(environ, start_response, 503)
+            identity = checked.json()
+        except (ValueError, requests.RequestException):
+            return error(environ, start_response, 503)
+        if identity.get("admin") is not True or type(identity.get("id")) is not int:
+            return error(environ, start_response, 404)
+        # Store only a stable reference and the digest in the isolated database.
+        # Access is verified against the live account on every request.
+        with db() as conn:
+            item = conn.execute("""INSERT INTO accounts(username,password,admin)
+                VALUES (%s,'!',true) ON CONFLICT(username) DO UPDATE SET admin=true RETURNING id""",
+                (f"live-qa-admin-{identity['id']}",)).fetchone()
+            conn.execute("""INSERT INTO login_tokens VALUES (%s,%s,now()+interval '15 minutes')
+                ON CONFLICT(token_hash) DO UPDATE SET expires_at=excluded.expires_at
+                WHERE login_tokens.account_id=excluded.account_id""", (digest(token),item["id"]))
+            conn.execute("DELETE FROM login_tokens WHERE expires_at<=now()")
+    return app(environ, start_response)
+
+
+if __name__ == "__main__":
+    run_simple("127.0.0.1", 18444, origin, threaded=True)
