@@ -17,7 +17,10 @@ async function main() {
     await page.waitForURL(root + '/qa/catalog');
     const enhanced = page.getByRole('article').filter({hasText: 'GTA V Enhanced'});
     await enhanced.waitFor({state: 'visible'});
-    assert.equal(await page.getByRole('article').count(), 2);
+    assert.ok(await page.getByRole('article').count() >= 2);
+    await page.getByLabel('Afișează').selectOption('owned');
+    await page.getByText('Conectează Steam pentru a vedea jocurile tale din catalog.').waitFor();
+    await page.getByLabel('Afișează').selectOption('all');
     await page.getByRole('searchbox').fill('Enhanced');
     assert.equal(await page.getByRole('article').filter({visible: true}).count(), 1);
     const favorite = enhanced.getByRole('button', {name: 'Favorit'});

@@ -146,10 +146,10 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
                 "-device",f"ide-cd,drive=install,bus=ide.1,bootindex={1 if resume else 0}",
                 "-drive",f"if=none,id=virtio,media=cdrom,readonly=on,file={virtio}",
                 "-device","ide-cd,drive=virtio,bus=ide.2",
-                "-device","qemu-xhci,id=pcg-usb","-device","usb-tablet,bus=pcg-usb.0",
+                "-device","VGA","-device","qemu-xhci,id=pcg-usb","-device","usb-tablet,bus=pcg-usb.0",
                 "-chardev",f"socket,id=qga,path={workspace / 'guest-agent.sock'},server=on,wait=off",
                 "-device","virtio-serial-pci","-device","virtserialport,chardev=qga,name=org.qemu.guest_agent.0",
-                "-device","VGA","-vnc",f"unix:{workspace / 'vnc.sock'}",*network,
+                "-vnc",f"unix:{workspace / 'vnc.sock'}",*network,
                 "-qmp",f"unix:{qmp},server=on,wait=off","-display","none","-S",
             ])
             wait_socket(qmp,qemu)

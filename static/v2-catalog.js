@@ -8,7 +8,18 @@ function refresh() {
     game.hidden = !game.dataset.title.toLocaleLowerCase('ro').includes(search.value.trim().toLocaleLowerCase('ro'))
       || (filter.value !== 'all' && game.dataset[filter.value] !== 'true');
   }
-  document.querySelector('#empty-results').hidden = games.some(game => !game.hidden);
+  const empty = document.querySelector('#empty-results');
+  empty.hidden = games.some(game => !game.hidden);
+  const libraryMessages = {
+    unlinked: 'Conectează Steam pentru a vedea jocurile tale din catalog.',
+    pending: 'Biblioteca Steam nu a fost sincronizată încă.',
+    unavailable: 'Steam nu a oferit acces la biblioteca ta. Verifică vizibilitatea detaliilor jocurilor.',
+    visible: 'Niciun rezultat din biblioteca ta Steam nu corespunde catalogului și căutării.',
+  };
+  if (empty.hidden) return;
+  empty.textContent = filter.value === 'owned'
+    ? libraryMessages[filter.dataset.libraryStatus] ?? libraryMessages.pending
+    : 'Niciun joc nu corespunde filtrului.';
 }
 
 async function post(path, data = {}) {

@@ -30,11 +30,13 @@ Steam conectat · <a href="https://steamcommunity.com/profiles/{{ steam.steam_id
 <label for="game-search">Caută un joc</label>
 <input type="search" id="game-search">
 <label for="game-filter">Afișează</label>
-<select id="game-filter"><option value="all">Toate jocurile</option><option value="owned">Biblioteca mea Steam</option><option value="favorite">Favorite</option></select>
+<select id="game-filter" data-library-status="{{ steam.library_status if steam and steam.library_status else ('pending' if steam else 'unlinked') }}">
+<option value="all">Toate jocurile</option><option value="owned">Biblioteca mea Steam</option><option value="free">Jocuri gratuite</option><option value="favorite">Favorite</option>
+</select>
 <p id="empty-results" hidden>Niciun joc nu corespunde filtrului.</p>
 <div class="games">
 {% for game in games %}
-<article data-title="{{ game.title }}" data-owned="{{ 'true' if game.owned else 'false' }}" data-favorite="{{ 'true' if game.favorite else 'false' }}">
+<article data-title="{{ game.title }}" data-free="{{ 'true' if game.free_to_play else 'false' }}" data-owned="{{ 'true' if game.owned else 'false' }}" data-favorite="{{ 'true' if game.favorite else 'false' }}">
 <h3>{{ game.title }}</h3><p>{{ game.description }}</p>
 {% if game.owned %}<p>În biblioteca ta Steam</p>{% endif %}
 <p>{{ game.genre }} · {{ 'Steam și Rockstar Games' if game.launcher == 'steam-rockstar' else 'Steam' }}</p>
