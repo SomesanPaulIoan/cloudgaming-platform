@@ -30,8 +30,12 @@ if ($GtaEnhanced) {
     $nvidia = @($adapterInventory | Where-Object {
         $_.Vendor -eq 4318 -and ($_.Outputs | Where-Object {$_.Attached -and $_.Width -eq 1920 -and $_.Height -eq 1080})
     })
-    if ($nvidia.Count -ne 1) { throw 'The required 1080p NVIDIA output is not verified.' }
-    if (-not $UseWindowAdapter) { $AdapterIndex = [int]$nvidia[0].Index }
+    if (-not $UseWindowAdapter) {
+        if ($nvidia.Count -ne 1) { throw 'The required 1080p NVIDIA output is not verified.' }
+        $AdapterIndex = [int]$nvidia[0].Index
+    } elseif (-not ($adapterInventory.Outputs | Where-Object {
+        $_.Attached -and $_.Width -eq 1920 -and $_.Height -eq 1080
+    })) { throw 'No active 1080p output is verified.' }
     $game = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
     $window = @(Get-Process -Name GTA5_Enhanced -ErrorAction SilentlyContinue | Where-Object {
         [QAGameImage]::Path($_.Id) -eq $game -and $_.SessionId -eq (Get-Process -Id $PID).SessionId -and $_.MainWindowHandle
@@ -42,6 +46,27 @@ if ($GtaEnhanced) {
     if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Rockstar|Take-Two') {
         throw 'Unexpected GTA Enhanced executable signature.'
     }
+    $hardwareLuids = @($adapterInventory | Where-Object {
+        $_.Vendor -eq 4318 -and -not $_.Software
+    } | ForEach-Object Luid)
+    $softwareLuids = @($adapterInventory | Where-Object Software | ForEach-Object Luid)
+    $hardwareSamples = 0
+    for ($sample = 0; $sample -lt 5; $sample++) {
+        $engines = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine |
+            Where-Object {
+                $_.Name -like "pid_${PatternWindowPid}_*" -and $_.Name -match 'engtype_3D$' -and
+                $_.UtilizationPercentage -gt 0
+            })
+        $luids = @($engines | ForEach-Object {
+            if ($_.Name -match 'luid_(0x[0-9a-f]+_0x[0-9a-f]+)') { $Matches[1] }
+        })
+        if ($luids | Where-Object { $_ -in $softwareLuids }) {
+            throw 'GTA is using software rendering. The stream was not started.'
+        }
+        if ($luids | Where-Object { $_ -in $hardwareLuids }) { $hardwareSamples++ }
+        Start-Sleep -Milliseconds 600
+    }
+    if ($hardwareSamples -lt 3) { throw 'GTA hardware rendering is not yet confirmed.' }
     Add-Type @'
 using System;
 using System.Runtime.InteropServices;

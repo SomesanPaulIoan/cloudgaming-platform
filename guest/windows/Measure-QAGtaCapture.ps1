@@ -24,10 +24,11 @@ $screens = @([Windows.Forms.Screen]::AllScreens)
 $monitor = [QACaptureMonitor]::MonitorFromWindow($handle, 0)
 if ($monitor -eq [IntPtr]::Zero) { throw 'GTA monitor not found.' }
 $results = foreach ($scenario in @(
-    @{api='wgc';target="window-handle=$($handle.ToInt64())"},
-    @{api='dxgi';target="monitor-handle=$($monitor.ToInt64())"}
+    @{name='wgc-window';api='wgc';target="window-handle=$($handle.ToInt64())"},
+    @{name='wgc-monitor';api='wgc';target="monitor-handle=$($monitor.ToInt64())"},
+    @{name='dxgi';api='dxgi';target="monitor-handle=$($monitor.ToInt64())"}
 )) {
-    $log = Join-Path $env:TEMP ('cloudgaming-gta-local-' + $scenario.api + '.log')
+    $log = Join-Path $env:TEMP ('cloudgaming-gta-local-' + $scenario.name + '.log')
     $err = "$log.stderr"
     $argsList = @('-v','d3d11screencapturesrc',"capture-api=$($scenario.api)",$scenario.target,
         '!', 'video/x-raw(memory:D3D11Memory),framerate=60/1','!',
@@ -56,7 +57,7 @@ $results = foreach ($scenario in @(
     })
     $changes = 0
     for ($i=1; $i -lt $hashes.Count; $i++) { if ($hashes[$i] -ne $hashes[$i-1]) { $changes++ } }
-    @{api=$scenario.api;source=$scenario.target.Split('=')[0];exit=$exit;rates=$rates;
+    @{api=$scenario.name;source=$scenario.target.Split('=')[0];exit=$exit;rates=$rates;
       sampled_frames=$hashes.Count;consecutive_changes=$changes;
       errors=if($ended -and $exit -ne 0){@(Get-Content -LiteralPath $err -Tail 4)}else{@()}}
 }
