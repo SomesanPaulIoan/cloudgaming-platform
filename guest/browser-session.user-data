@@ -1,0 +1,125 @@
+#cloud-config
+users: []
+ssh_pwauth: false
+disable_root: true
+growpart:
+  mode: auto
+  devices: ["/"]
+resize_rootfs: true
+runcmd:
+  - |
+    set -eu
+    phase=seed
+    start_phase() {
+      phase=$1
+      if ! test -e /run/browser-seed/boot-phase-qa; then return 0; fi
+      read -r uptime _ </proc/uptime
+      printf 'PCG_BOOT_PHASE phase=%s uptime=%s\n' "$phase" "$uptime" >/dev/ttyS0
+    }
+    start_phase seed
+    report_failure() {
+      rc=$?
+      printf 'GAMING_STREAM_BOOTSTRAP_FAILED phase=%s exit=%s\n' "$phase" "$rc" >/dev/ttyS0
+      systemctl poweroff
+    }
+    trap report_failure 0
+    mkdir -p /run/browser-seed
+    mount -o ro LABEL=CIDATA /run/browser-seed
+    test -r /run/browser-seed/session
+    if test -e /run/browser-seed/isolated-multivm && ! command -v pactl >/dev/null; then
+      start_phase install-pulse-tools
+      pulse_tools=$(mktemp -d /run/pcg-pulse-tools.XXXXXXXX)
+      dpkg-deb --extract /run/browser-seed/pulse-tools.deb "$pulse_tools"
+      install -m 0755 "$pulse_tools/usr/bin/pactl" "$pulse_tools/usr/bin/pacat" /usr/local/bin/
+      if ! command -v paplay >/dev/null; then
+        ln -s pacat /usr/local/bin/paplay
+      fi
+      pactl --version >/dev/null
+    fi
+    start_phase install-selkies-local
+    if ! timeout 25s bash /run/browser-seed/install-selkies.sh --inside-disposable-guest /run/browser-seed/selkies.deb --offline; then
+      start_phase wait-for-package-network
+      i=0
+      until ip -4 route show default | grep -q .; do
+        i=$((i+1)); test "$i" -lt 15; sleep 1
+      done
+      start_phase package-index
+      timeout 40s apt-get -o Acquire::Retries=0 -o Acquire::http::Timeout=12 \
+        -o Acquire::https::Timeout=12 -o APT::Update::Error-Mode=any update -qq
+      start_phase install-selkies
+      timeout 60s bash /run/browser-seed/install-selkies.sh --inside-disposable-guest /run/browser-seed/selkies.deb
+    fi
+    if test -f /run/browser-seed/qa-selkies-rust.deb; then
+      start_phase install-qa-selkies-rust
+      test -f /run/browser-seed/isolated-multivm
+      grep -Exq "50000|51000|52000" /run/browser-seed/qa-direct-port
+      printf '%s  %s\n' ff0e71eaee21379f23677cefeff09f544047146cf9408cdc851cf3a634a9dccc \
+        /run/browser-seed/qa-selkies-rust.deb | sha256sum -c -
+      install -d -m 0755 /opt/pcg-selkies-rust
+      timeout 25s dpkg-deb -x /run/browser-seed/qa-selkies-rust.deb /opt/pcg-selkies-rust
+      if test -f /run/browser-seed/qa-libnvidia-encode.so.1; then
+        install -D -m 0555 /run/browser-seed/qa-libnvidia-encode.so.1 /opt/pcg-qa-nvenc/libnvidia-encode.so.1
+      fi
+    fi
+    if test -f /run/browser-seed/qa-receiver-playout; then
+      start_phase qa-receiver-playout
+      test -f /run/browser-seed/isolated-multivm
+      test -f /run/browser-seed/qa-direct-port
+      python3 - <<'PLAYOUT'
+    from pathlib import Path
+    sender = Path("/opt/selkies/lib/python3.12/site-packages/selkies/webrtc/rtcrtpsender.py")
+    original = "                    packet.extensions.playout_delay = (0, 0)\n"
+    source = sender.read_text()
+    if source.count(original) != 1:
+        raise RuntimeError("Unsupported Selkies RTP sender for QA playout")
+    sender.write_text(source.replace(original, "                    packet.extensions.playout_delay = None\n"))
+    PLAYOUT
+    fi
+    if test -f /run/browser-seed/qa-frame-trace.py; then
+      start_phase qa-frame-trace
+      test -f /run/browser-seed/isolated-multivm
+      test -f /run/browser-seed/qa-direct-port
+      python3 /run/browser-seed/qa-frame-trace.py
+    fi
+    if steam_client=$(blkid -L PCG_STEAM_CLIENT); then
+      test -b "$steam_client"
+      install -d -m 0755 /opt/pcg-steam-client
+      mount -t ext4 -o ro,noload,nodev,nosuid "$steam_client" /opt/pcg-steam-client
+    fi
+    start_phase configure-desktop
+    if blkid -L PCG_GTA3240220 >/dev/null; then
+      start_phase mount-game-library
+      bash /run/browser-seed/configure-session.sh --inside-disposable-guest DP-0 --gta-pilot
+    elif blkid -L PCG_GTA271590 >/dev/null; then
+      start_phase mount-game-library
+      bash /run/browser-seed/configure-session.sh --inside-disposable-guest DP-0 --gta-legacy-pilot
+    else
+      bash /run/browser-seed/configure-session.sh --inside-disposable-guest DP-0
+    fi
+    if import_disk=$(blkid -L PCG_STEAM_IMPORT); then
+      start_phase mount-steam-import
+      test -b "$import_disk"
+      install -d -m 0755 /mnt/steam-import
+      mount -o nodev,nosuid "$import_disk" /mnt/steam-import
+      chown gaming:gaming /mnt/steam-import
+      install -d -m 0700 -o gaming -g gaming /home/gaming/.steam /home/gaming/.steam/debian-installation
+      runuser -u gaming -- env HOME=/home/gaming bash /run/browser-seed/install-steam-bootstrap.sh
+      install -d -m 0700 -o gaming -g gaming /home/gaming/.config/autostart
+      install -m 0644 -o gaming -g gaming /dev/stdin /home/gaming/.config/autostart/pcg-import-steam.desktop <<'DESKTOP'
+    [Desktop Entry]
+    Type=Application
+    Name=Steam
+    Exec=/usr/games/steam
+    Terminal=false
+    DESKTOP
+    fi
+    systemd-run --unit=pcg-browser-desktop --property=KillMode=control-group /bin/bash /run/browser-seed/browser-desktop.sh
+    systemd-run --unit=pcg-browser-vsock /usr/bin/python3 /run/browser-seed/selkies-vsock.py
+    start_phase wait-for-stream
+    i=0
+    until ss -H -ltn 'sport = :8080' | grep -q '127.0.0.1:8080'; do
+      i=$((i+1)); test "$i" -lt 75; sleep 2
+    done
+    start_phase guest-ready
+    echo GAMING_STREAM_BOOTSTRAPPED >/dev/ttyS0
+    trap - 0

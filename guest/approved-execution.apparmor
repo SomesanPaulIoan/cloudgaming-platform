@@ -1,0 +1,19 @@
+# Native executable and loader probe for the isolated guest.
+# Keep this named profile unattached until the desktop, Steam and Proton
+# entry points and their required executable mappings are enumerated.
+abi <abi/4.0>,
+
+profile pcg-approved-execution flags=(mediate_deleted) {
+    /usr/bin/true rix,
+    /usr/lib/x86_64-linux-gnu/ld-linux-x86-64.so.2 rix,
+
+    /etc/ld.so.cache r,
+    /etc/ld.so.preload r,
+    /{lib,lib32,lib64,usr/lib,usr/lib32,usr/lib64}/** mr,
+
+    owner /home/gaming/ rw,
+    owner /home/gaming/** rwk,
+    owner /tmp/ rw,
+    owner /tmp/** rwk,
+    /dev/null rw,
+}

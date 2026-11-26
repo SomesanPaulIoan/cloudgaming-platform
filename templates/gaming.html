@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sesiune de joc · CloudGaming.ro</title>
+<meta name="robots" content="noindex">
+<link rel="icon" href="/static/art/cloudgaming.png" type="image/png">
+<link rel="stylesheet" href="/static/main.css?v=performance-1">
+<link rel="stylesheet" href="/static/workspace.css?v=fullscreen-qa-1">
+<script defer src="/static/session-state.js"></script>
+<script defer src="/static/gaming.js?v=route-qa-2"></script>
+</head>
+<body class="workspace session-page">
+<main class="gaming{% if qa_fullscreen %} gaming-fullscreen-qa{% endif %}" data-session="{{ session_id }}" data-qa-compare="{{ qa_compare }}" data-gpu-model="{{ model }}">
+  <header class="gaming-tools">
+    <div class="session-label"><a class="back" href="/cont#jocuri">← Biblioteca de jocuri</a><strong>Sesiune de joc · {{ model | replace("NVIDIA GeForce ", "") | replace("RTX 4080 SUPER", "RTX 4080") }}</strong></div>
+    <span class="badge" id="status" role="status">Verificăm sesiunea…</span>
+    <div class="gaming-time">
+      <span id="time"></span>
+      {% if scheduling_enabled %}<small id="time-plan"></small>{% endif %}
+      <button class="button button-quiet" id="extend" aria-haspopup="dialog" disabled hidden>Extinde</button>
+    </div>
+    <button class="button button-primary" id="connect" disabled>Deschide calculatorul</button>
+    <button class="button button-quiet" id="fullscreen" disabled>Fullscreen</button>
+    <button class="button button-quiet" id="game-mode" title="Fullscreen cu mouse capturat · Control + Shift + X" disabled>Mod joc</button>
+    <button class="button button-quiet" id="quality-toggle" aria-expanded="false" aria-controls="quality-panel" hidden>Performanță</button>
+    <button class="button button-quiet" id="stop" disabled>Încheie sesiunea</button>
+  </header>
+  {% if qa_fullscreen %}
+  <dialog id="fullscreen-stop-dialog" class="time-dialog surface" aria-labelledby="fullscreen-stop-title">
+    <h2 id="fullscreen-stop-title">Închei sesiunea?</h2>
+    <p>Salvează în joc și așteaptă sincronizarea Steam sau Rockstar înainte să confirmi.</p>
+    <form method="dialog">
+      <button class="button button-quiet" value="cancel" autofocus>Continuă jocul</button>
+      <button class="button button-primary" value="stop">Încheie sesiunea</button>
+    </form>
+  </dialog>
+  {% endif %}
+  <dialog class="time-dialog surface" id="time-dialog" aria-labelledby="time-dialog-title">
+    <div class="time-dialog-header">
+      <h2 id="time-dialog-title">Extinde timpul de joc</h2>
+      <form method="dialog"><button class="button button-quiet" aria-label="Închide dialogul">✕</button></form>
+    </div>
+    {% if scheduling_enabled %}
+    <form id="extend-plan">
+      <label>Durată suplimentară<select name="duration_seconds">
+        {% for minutes in range(30,241,30) %}<option value="{{ minutes * 60 }}">{{ minutes }} min</option>{% endfor %}
+      </select></label>
+      <button class="button button-primary" type="submit">Confirmă prelungirea</button>
+      <p class="muted">Alimentarea soldului și confirmarea intervalului sunt operațiuni separate.</p>
+    </form>
+    {% endif %}
+    <p class="muted">Pachetul se adaugă în sold, fără plată.</p>
+    <div class="time-options">
+      {% for hours in packages %}
+      <button class="button button-primary" type="button" data-hours="{{ hours }}">Adaugă {{ hours }} ore</button>
+      {% endfor %}
+    </div>
+    <p id="time-feedback" role="status"></p>
+  </dialog>
+  {% if scheduling_enabled %}
+  <dialog class="time-dialog surface" id="expiry-dialog" aria-labelledby="expiry-title">
+    <h2 id="expiry-title">Sesiunea ta se încheie în 5 minute</h2>
+    <p id="expiry-reason"></p>
+    <form method="dialog" class="time-options">
+      <button value="extend" class="button button-primary">Prelungește sesiunea</button>
+      <button value="continue" class="button button-quiet">Continuă jocul</button>
+    </form>
+  </dialog>
+  {% endif %}
+  <p class="time-warning" id="time-warning" role="status" hidden></p>
+  {% if pilot_private_url %}
+  <p class="game-alert">Această sesiune se deschide prin <a href="{{ pilot_private_url }}">dashboardul privat Tailscale</a>. Autentifică-te mai întâi acolo.</p>
+  {% endif %}
+  <p id="game-alert" class="game-alert" role="alert" hidden></p>
+  <section class="session-stage" id="session-stage">
+    <div class="surface stage-card">
+      <p class="eyebrow">Calculatorul tău</p>
+      <h1 id="stage-title">Verificăm sesiunea…</h1>
+      <p class="muted" id="stage-description">Preluăm ultima stare de la agent.</p>
+      <p class="stage-clock" id="stage-clock"></p>
+      <ol class="stage-steps" id="stage-steps" aria-label="Etapele pornirii" hidden>
+        <li>Rezervarea calculatorului</li>
+        <li>Pregătirea plăcii video</li>
+        <li>Pregătirea stocării și pornirea Ubuntu</li>
+        <li>Verificarea streamingului</li>
+        <li>Desktop disponibil</li>
+      </ol>
+      <details id="stage-history" hidden>
+        <summary>Timpii de pornire</summary>
+        <ul id="stage-events"></ul>
+      </details>
+    </div>
+  </section>
+  <div class="stream-viewport" id="stream-viewport" hidden>
+    <section class="quality-panel" id="quality-panel" aria-label="Monitor de performanță" hidden>
+      <header class="quality-heading">
+        <h2>Performanță</h2>
+        <button class="button button-quiet" id="quality-export" type="button" disabled>Export diagnostic</button>
+        <button class="button button-quiet" id="quality-close" type="button">Închide</button>
+      </header>
+      {% if qa_stream_tuning %}
+      <fieldset id="qa-stream-tuning" hidden>
+        <legend>Profil de test WebRTC</legend>
+        <label>Buffer video
+          <select id="qa-jitter-target">
+            <option value="">Automat (referință)</option>
+            <option value="10">10 ms</option><option value="20">20 ms</option>
+            <option value="30">30 ms</option><option value="50">50 ms</option>
+          </select>
+        </label>
+        <label>Țintă bitrate
+          <select id="qa-bitrate-target">
+            <option value="22000"{% if qa_default_bitrate == 22000 %} selected{% endif %}>22 Mbps</option>
+            <option value="20000">20 Mbps</option>
+            <option value="18000">18 Mbps</option>
+            <option value="15000"{% if qa_default_bitrate == 15000 %} selected{% endif %}>15 Mbps</option>
+            <option value="12000">12 Mbps</option>
+            <option value="10000">10 Mbps</option>
+          </select>
+        </label>
+        <p id="qa-tuning-status" role="status"></p>
+      </fieldset>
+      {% endif %}
+      {% if qa_compare %}<p id="qa-route-status" role="status">Așteptăm perechea ICE selectată.</p>{% endif %}
+      <dl id="quality-metrics"></dl>
+      <canvas id="quality-chart" width="320" height="54" aria-label="Istoric FPS, RTT și cadre pierdute" role="img"></canvas>
+      <p class="quality-legend"><span>FPS</span><span>RTT</span><span>Cadre pierdute</span></p>
+    </section>
+    {% if qa_fullscreen %}
+    <details class="fullscreen-settings" id="fullscreen-settings">
+      <summary>Setări</summary>
+      {% if qa_compare %}
+      <label>Profil WebRTC
+        <select id="qa-compare-profile">
+          <option value="A"{% if qa_compare == 'A' %} selected{% endif %}>A · Referință</option>
+          <option value="D"{% if qa_compare == 'D' %} selected{% endif %}>D · Buffer adaptiv</option>
+          {% for target in (75, 100, 150) %}
+          <option value="E{{ target }}"{% if qa_compare == 'E' ~ target %} selected{% endif %}>E · Buffer {{ target }} ms</option>
+          {% endfor %}
+        </select>
+      </label>
+      {% endif %}
+      <button class="button button-quiet" type="button" data-player-action="game-mode">Capturează mouse-ul</button>
+      <button class="button button-quiet" type="button" data-player-action="quality-toggle">Performanță</button>
+      <button class="button button-quiet" type="button" data-player-action="connect">Reconectează</button>
+      <button class="button button-quiet" type="button" data-player-action="fullscreen">Ieși din fullscreen</button>
+      <button class="button button-quiet" type="button" data-player-action="stop">Încheie sesiunea</button>
+    </details>
+    {% endif %}
+    <iframe name="gaming-player" title="Desktop Ubuntu" id="player"
+      allow="fullscreen; autoplay; gamepad; clipboard-read; clipboard-write"
+      sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms"
+      referrerpolicy="no-referrer"></iframe>
+  </div>
+</main>
+</body>
+</html>

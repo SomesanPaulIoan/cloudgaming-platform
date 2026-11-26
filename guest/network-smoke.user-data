@@ -1,0 +1,29 @@
+#cloud-config
+users: []
+ssh_pwauth: false
+disable_root: true
+runcmd:
+  - |
+    set -eu
+    trap 'echo GAMING_NETWORK_FAILED; systemctl poweroff' 0
+    ip -4 route show default
+    curl --silent --show-error --output /dev/null --max-time 15 https://login.tailscale.com/
+    if curl --silent --show-error --max-time 4 http://10.0.2.2:8873/health; then
+      echo "Unexpected host loopback reachability"
+      exit 1
+    fi
+    if curl --silent --show-error --max-time 4 http://100.106.202.56:8790/; then
+      echo "Unexpected host tailnet reachability"
+      exit 1
+    fi
+    mkdir -p /run/network-seed
+    mount -o ro LABEL=CIDATA /run/network-seed
+    read -r client < /run/network-seed/client-ip
+    read -r digest < /run/network-seed/tailscale.sha256
+    bash /run/network-seed/prepare-tailnet.sh --inside-disposable-guest /run/network-seed/tailscale.deb "$digest" "$client"
+    systemctl is-active tailscaled
+    tailscale status --json | python3 -c 'import json,sys; assert json.load(sys.stdin)["BackendState"]=="NeedsLogin"'
+    test ! -e /var/lib/tailscale/tailscaled.state
+    echo GAMING_NETWORK_PROBE_OK >/dev/ttyS0
+    trap - 0
+    systemctl poweroff

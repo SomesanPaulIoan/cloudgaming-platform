@@ -1,0 +1,23 @@
+#cloud-config
+users: []
+ssh_pwauth: false
+disable_root: true
+runcmd:
+  - |
+    set -eu
+    exec >/dev/ttyS0 2>&1
+    echo GAMING_PCI_PROBE_BEGIN
+    test "$(ls /sys/bus/pci/devices/*/vendor | xargs -r grep -l '^0x10de$' | wc -l)" -eq 2
+    for i in $(seq 1 30); do
+      if nvidia-smi --query-gpu=name,uuid,driver_version --format=csv,noheader; then
+        nvidia-smi --query-gpu=name --format=csv,noheader | grep -Fx 'NVIDIA GeForce RTX 4090'
+        vulkaninfo --summary 2>/dev/null | grep -E 'deviceName.*NVIDIA'
+        ffmpeg -hide_banner -v error -f lavfi -i 'color=size=1920x1080:rate=60' -frames:v 60 -c:v h264_nvenc -f null -
+        echo GAMING_PCI_PROBE_OK
+        systemctl poweroff
+        exit 0
+      fi
+      sleep 2
+    done
+    echo GAMING_PCI_PROBE_FAILED
+    exit 1

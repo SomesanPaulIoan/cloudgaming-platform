@@ -1,0 +1,14 @@
+{
+  "image": {"format": "qcow2", "virtual_bytes": 25769803776, "sha256": "57ebde26c5812840ce6f2c5e44effad974e9ac695ffab6c116f46a5eb8ca7f15"},
+  "selkies": {"revision": "1af613fae66ef1d15bf0952c1ee1cbb44d0f0a6b", "sha256": "ff0e71eaee21379f23677cefeff09f544047146cf9408cdc851cf3a634a9dccc"},
+  "worker": {
+    "worker.py": "b3b74381c77bdc85ef872e6c5761bd97a8e3de7a6a09486a4297442f961f4304",
+    "ubuntu_multi_vm_worker.py": "831c34eeb74c476898d17693406e0dfd199aff56cbf4d93629cbe05cfe9e4b4c",
+    "staging_qemu.py": "1e585acff3bd73a26a9c62ef70c3fd43a573919a62775cb8cd0b7aa767ba403b",
+    "staging_ubuntu.py": "e459058b129fdaf3b1594fa7345ac192e60abf2fa8c78b8742e51a2a9b82cdb6",
+    "staging_topology.py": "e02f0f4b2dab8338ac04eb8d46e614c34b45bd9ff446bab9de4a952b92f26a49"
+  },
+  "host": {"kernel": "6.8.0-147-generic", "nvidia": "580.178.04", "qemu": "8.2.2", "cpu": "AMD EPYC 7402P", "numa_nodes": 1},
+  "profile": {"guest": "Ubuntu 24.04", "vcpus": 8, "ram_mib": 16384, "machine": "q35", "acceleration": "KVM", "cpu_model": "host", "gpu": "VFIO exclusive", "codec": "NVENC H.264", "preset": "P3", "width": 1920, "height": 1080, "fps": 60, "bitrate_kbps": 15000, "buffer": "Auto", "transport": "WebRTC direct UDP"},
+  "qa_ingress": {"rig": "rig2", "bdf": "0000:01:00.0", "port": 51000, "uplink": "eno1", "worker": "pcg-rig-worker", "guest_signaling_port": 8080}
+}

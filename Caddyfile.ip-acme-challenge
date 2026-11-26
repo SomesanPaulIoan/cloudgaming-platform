@@ -1,0 +1,15 @@
+{
+	admin off
+	auto_https off
+}
+
+:5080 {
+	bind 192.168.1.136
+	handle /.well-known/acme-challenge/* {
+		root * {$PCG_ACME_WEBROOT}
+		file_server
+	}
+	handle {
+		respond 404
+	}
+}

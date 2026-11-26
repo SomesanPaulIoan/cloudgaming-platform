@@ -1,0 +1,6 @@
+[Unit]
+Description=Renew and verify CloudGaming public IP TLS certificate
+
+[Service]
+Type=oneshot
+ExecStart=%h/private-cloud-gaming/scripts/renew-public-ip-tls.sh

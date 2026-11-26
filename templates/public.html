@@ -1,0 +1,73 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title> {{ {'password-reset':'Resetare parolă', 'confirm':'Confirmare email', 'google':'Conectare Google', 'contact':'Contact', 'termeni':'Termeni', 'confidentialitate':'Confidențialitate', 'cookies':'Cookies'}[page] }} · CloudGaming.ro</title>
+<link rel="stylesheet" href="/static/main.css?v=legal-2026-11-24-3">
+<link rel="stylesheet" href="/static/landing.css?v=2">
+{% set descriptions = {
+  'contact':'Contactează CloudGaming.ro pentru întrebări despre cont, ore sau sesiuni.',
+  'termeni':'Consultă regulile de acces, utilizarea orelor și condițiile sesiunilor CloudGaming.ro.',
+  'confidentialitate':'Află ce date folosește CloudGaming.ro pentru cont, sesiuni și suport.',
+  'cookies':'Află cum folosește CloudGaming.ro cookie-urile de conectare și preferințele playerului.'
+} %}
+{% if page in descriptions %}<meta name="description" content="{{ descriptions[page] }}">
+{% else %}<meta name="robots" content="noindex, follow">{% endif %}
+<script defer src="/static/public.js?v=password-reset-1"></script>
+{% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
+<link rel="stylesheet" href="/static/footer.css?v=2">
+</head>
+<body class="premium">
+<header class="site-header"><div class="header-inner"><a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>CloudGaming.ro</a><a href="/">← Prezentare</a></div></header>
+<main class="shell">
+<article class="surface legal-card">
+{% if page == "contact" %}
+  <p class="eyebrow">Contact</p><h1>Cum te putem ajuta?</h1>
+  <p>Trimite-ne o întrebare despre cont, ore sau sesiunea ta. Îți răspundem la adresa de email indicată.</p>
+  <form id="contact-form" method="post">
+    <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+    <label>Mesaj<textarea name="message" rows="6" minlength="10" maxlength="3000" required></textarea></label>
+    <p class="muted">Evită să incluzi parole sau date de autentificare. Vezi <a href="/confidentialitate">politica de confidențialitate</a>.</p>
+    {% if turnstile_site_key %}<div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-action="contact" data-size="flexible" data-language="ro"></div>{% endif %}
+        <button class="button button-primary">Trimite mesajul</button>
+  </form>
+{% elif page == "confirm" %}
+  <p class="eyebrow">Contul tău</p><h1>Confirmă adresa de email</h1>
+  <p>Confirmă numai dacă tu ai cerut deschiderea contului.</p>
+  <form id="confirm-form" method="post">
+    <label>Parola aleasă la înscriere<input name="password" type="password" autocomplete="current-password" minlength="12" maxlength="128" required></label>
+    <button class="button button-primary" type="submit" id="confirm-email">Confirmă adresa</button>
+  </form>
+  <p><a href="/conectare">Mergi la conectare</a></p>
+{% elif page == "password-reset" %}
+  <h1>Resetează parola</h1>
+  <form id="request-password-reset" method="post">
+    <label>Email<input name="email" type="email" autocomplete="email" maxlength="254" required></label>
+    <button class="button button-primary">Trimite linkul de resetare</button>
+  </form>
+  <form id="confirm-password-reset" method="post" hidden>
+    <label>Parolă nouă<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+    <label>Confirmă parola<input name="password_confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
+    <button class="button button-primary">Salvează parola</button>
+  </form>
+  <p><a href="/conectare">Înapoi la conectare</a></p>
+{% elif page == "google" %}
+  <h1>Contul CloudGaming.ro</h1>
+  <p role="status">{{ google_message }}</p>
+  <p><a href="/conectare">Înapoi la conectare</a></p>
+{% elif page == "termeni" %}
+  {% include "legal/terms.html" %}
+{% elif page == "confidentialitate" %}
+  {% include "legal/privacy.html" %}
+{% elif page == "cookies" %}
+  {% include "legal/cookies.html" %}
+{% endif %}
+<p id="public-message" role="status"></p>
+</article>
+</main>
+{% from 'site-footer.html' import site_footer %}
+{{ site_footer() }}
+</body>
+</html>

@@ -1,0 +1,16 @@
+{
+	admin off
+	auto_https off
+	default_sni 86.125.131.3
+	servers {
+		protocols h1 h2
+	}
+}
+
+https://86.125.131.3:51443 {
+	bind 192.168.1.136
+	tls {$PCG_PUBLIC_TLS_CERT} {$PCG_PUBLIC_TLS_KEY}
+	reverse_proxy 127.0.0.1:8876 {
+		stream_close_delay 24h
+	}
+}

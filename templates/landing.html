@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CloudGaming.ro — Gaming performant direct în browser</title>
+<meta name="description" content="Joacă direct din browser pe hardware NVIDIA RTX. Descoperă jocurile compatibile, configurațiile și pachetele de timp CloudGaming.ro.">
+{% if not indexable %}<meta name="robots" content="noindex, follow">{% endif %}
+<link rel="canonical" href="{{ public_origin }}/">
+<link rel="icon" href="/static/art/cloudgaming.png" type="image/png">
+<link rel="stylesheet" href="/static/main.css?v=legal-2026-11-24">
+<link rel="stylesheet" href="/static/landing.css?v=footer-1">
+<link rel="stylesheet" href="/static/pricing.css?v=1">
+<meta property="og:type" content="website">
+<meta property="og:locale" content="ro_RO">
+<meta property="og:site_name" content="CloudGaming.ro">
+<meta property="og:title" content="CloudGaming.ro — Gaming performant direct în browser">
+<meta property="og:description" content="Descoperă jocurile compatibile și joacă direct în browser pe hardware NVIDIA RTX.">
+<meta property="og:url" content="{{ public_origin }}/">
+<meta property="og:image" content="{{ public_origin }}/static/art/cloudgaming-og.jpg">
+<meta property="og:image:alt" content="CloudGaming.ro pe fundalul unei scene de curse originale">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:title" content="CloudGaming.ro — Gaming performant direct în browser">
+<meta name="twitter:description" content="Jocurile tale, pe hardware NVIDIA RTX, direct în browser.">
+<meta name="twitter:image" content="{{ public_origin }}/static/art/cloudgaming-og.jpg">
+<script defer src="/static/main.js?v=footer-1"></script>
+<script defer src="/static/landing.js?v=faq-1"></script>
+<link rel="stylesheet" href="/static/footer.css?v=2">
+</head>
+<body class="premium landing-page" data-dashboard="0">
+<a class="skip-link" href="#content">Sari la conținut</a>
+{% from 'site-navigation.html' import site_header %}
+{{ site_header() }}
+<main id="content" tabindex="-1">
+  <div class="wrap"><p id="notice" class="notice" role="status" hidden></p></div>
+  <section class="hero wrap" aria-labelledby="hero-title">
+    <div class="hero-copy">
+      <h1 id="hero-title">Jocurile tale.<br>Puterea RTX.<br><em>Direct în browser.</em></h1>
+      <p>Accesează un PC de gaming de pe laptopul sau calculatorul pe care îl ai deja.</p>
+      <div class="actions">
+        <a class="button action-primary" href="/cont#jocuri">Joacă acum <span aria-hidden="true">↗</span></a>
+        <a class="button action-outline" href="#jocuri-disponibile">Vezi jocurile</a>
+      </div>
+    </div>
+    <figure class="hero-visual">
+      <div class="stream-frame">
+        <div class="stream-chrome"><span aria-hidden="true">● ● ●</span><span>CloudGaming.ro <b> / </b> Player</span></div>
+        <picture>
+          <source media="(max-width: 600px)" srcset="/static/art/cloudgaming-hero-small.webp">
+          <img src="/static/art/cloudgaming-hero.webp" alt="Mașină sport pe un drum de munte la apus, într-o scenă de joc ilustrativă" width="1440" height="810" fetchpriority="high">
+        </picture>
+        <div class="stream-chrome stream-bottom"><span>▣ &nbsp; Desktop la distanță</span><span>NVIDIA RTX &nbsp; ↗</span></div>
+      </div>
+      <figcaption>Ilustrație a playerului · Scenă originală</figcaption>
+    </figure>
+  </section>
+
+  <section id="platforma" class="section platform-section" aria-labelledby="platform-title">
+    <div class="wrap">
+      <div class="platform-intro" data-platform-reveal>
+        <div class="platform-copy">
+          <p class="kicker">Descoperă platforma</p>
+          <h2 id="platform-title">Mai mult loc pentru jocuri. <span>Mai puțină grijă pentru hardware.</span></h2>
+          <p class="platform-description">Folosești un calculator alocat sesiunii tale, fără să întreții un PC de gaming sau să ocupi SSD-ul de acasă cu jocurile din catalog.</p>
+        </div>
+      </div>
+      <ul class="platform-benefits" aria-label="Avantajele platformei" data-platform-reveal>
+        {% for icon, title, copy in [
+          ('chip','Resurse dedicate','Placa video este alocată sesiunii tale.'),
+          ('window','Bibliotecă pregătită','Titlurile din catalog sunt stocate pe server.'),
+          ('arrow','Sesiuni la cerere','Folosești infrastructura cât timp ai nevoie.')
+        ] %}
+        <li>
+          <span class="platform-icon platform-icon-{{ icon }}" aria-hidden="true"></span>
+          <div><h3>{{ title }}</h3><p>{{ copy }}</p></div>
+        </li>
+        {% endfor %}
+      </ul>
+      <section id="cum-functioneaza" class="platform-how walkthrough" aria-labelledby="platform-how-title">
+        <div class="section-copy">
+          <h2 id="platform-how-title">De la browser la gaming în 3 pași.</h2>
+          <p>După aprobare, poți începe direct din biblioteca de jocuri a contului tău.</p>
+        </div>
+        <div class="walkthrough-layout">
+          <div class="walkthrough-tabs" role="tablist" aria-label="Pașii pentru a începe" aria-orientation="vertical" hidden>
+            {% for id, icon, title in [
+              ('library','window','Alege ce vrei să joci'),
+              ('reservation','chip','Alege cum începi'),
+              ('player','play','Intră în joc din browser')
+            ] %}
+            <button class="walkthrough-tab" type="button" role="tab" id="walkthrough-{{ id }}-tab"
+                    aria-controls="walkthrough-{{ id }}" aria-selected="{{ 'true' if loop.first else 'false' }}" tabindex="{{ 0 if loop.first else -1 }}">
+              <span class="platform-icon platform-icon-{{ icon }}" aria-hidden="true"></span>
+              <span><span class="walkthrough-number" aria-hidden="true">0{{ loop.index }}</span><strong>{{ title }}</strong></span>
+            </button>
+            {% endfor %}
+          </div>
+          <div class="walkthrough-scenes">
+            <section class="walkthrough-scene" id="walkthrough-library" aria-labelledby="walkthrough-library-title">
+              <h3 id="walkthrough-library-title">Biblioteca de jocuri</h3>
+              <p>Vezi titlurile pregătite pe server.</p>
+              {% if games %}
+              <ul class="walkthrough-games" aria-label="Titluri din bibliotecă">
+                {% for game in games %}
+                <li><div class="game-art {{ game.style }}" aria-hidden="true"></div><strong>{{ game.title }}</strong></li>
+                {% endfor %}
+              </ul>
+              {% else %}
+              <p>Biblioteca nu afișează momentan niciun joc.</p>
+              {% endif %}
+            </section>
+            <section class="walkthrough-scene" id="walkthrough-reservation" aria-labelledby="walkthrough-reservation-title">
+              <h3 id="walkthrough-reservation-title">Alege cum începi</h3>
+              <p>Intră imediat dacă există plăci disponibile sau rezervă-ți un interval pentru mai târziu.</p>
+              <div class="walkthrough-choices">
+                <div class="walkthrough-choice walkthrough-choice-primary">
+                  <h4>Joacă acum</h4>
+                  <p id="walk-in-status" role="status">Disponibilitatea se verifică în bibliotecă.</p>
+                  <a class="button action-primary" href="/cont#jocuri">Joacă acum</a>
+                </div>
+                {% if bookings_enabled %}
+                <div class="walkthrough-choice">
+                  <h4>Rezervă pentru mai târziu</h4>
+                  <p>Alegi placa și intervalul din cont, dacă ai acces la rezervări.</p>
+                  <a class="button action-outline" href="/cont#rezervari">Vezi rezervările</a>
+                </div>
+                {% endif %}
+              </div>
+              <p class="walkthrough-caption">Pentru a porni ai nevoie de acces aprobat și sold. Disponibilitatea se confirmă pentru jocul ales.</p>
+            </section>
+            <section class="walkthrough-scene" id="walkthrough-player" aria-labelledby="walkthrough-player-title">
+              <h3 id="walkthrough-player-title">Deschide sesiunea</h3>
+              <p>Dacă jocul cere Steam, te conectezi cu propriul cont în sesiune.</p>
+              <figure class="walkthrough-player">
+                <div class="stream-frame">
+                  <div class="stream-chrome"><span class="platform-window-dots" aria-hidden="true"><i></i><i></i><i></i></span><span>CloudGaming.ro</span></div>
+                  <div class="walkthrough-screen"><span class="platform-icon platform-icon-play" aria-hidden="true"></span><strong>Sesiune de joc</strong></div>
+                </div>
+                <figcaption>Ilustrație a playerului</figcaption>
+              </figure>
+            </section>
+          </div>
+        </div>
+      </section>
+    </div>
+  </section>
+
+  <section id="performanta" class="wrap section">
+    <div class="section-copy">
+      <p class="kicker">Performanță</p><h2>Configurații NVIDIA RTX</h2>
+      <p>Memoria video diferă în funcție de model. Biblioteca îți arată configurațiile compatibile cu jocul ales.</p>
+    </div>
+    {% if capacity %}
+    <dl class="fleet-summary" aria-label="Starea infrastructurii">
+      <div><dt>În inventar</dt><dd>{{ capacity.inventory }}</dd></div>
+      <div><dt>Cu agent online confirmat</dt><dd>{{ capacity.online }}</dd></div>
+      <div><dt>Configurații pentru catalog</dt><dd>{{ capacity.allocated }}</dd></div>
+      <div><dt>Plăci eligibile acum</dt><dd>{{ capacity.available }}</dd></div>
+    </dl>
+    <p class="fleet-note">Situația la încărcarea paginii. Starea online se bazează pe semnalul recent al agentului. La verificare, {{ capacity.available_rigs }} sisteme aveau opțiuni de pornire imediată. Mai multe plăci din același sistem pot fi opțiuni pentru aceeași sesiune. Disponibilitatea se verifică din nou la pornire.</p>
+    {% else %}<p class="fleet-note">Starea infrastructurii nu este disponibilă momentan.</p>{% endif %}
+    <div class="grid hardware">
+      {% for gpu in catalog %}
+      <article class="panel hardware-card {{ gpu.id }}"><span class="hardware-brand">NVIDIA GEFORCE</span><h3>{{ gpu.name }}</h3><div class="hardware-metrics">{% if gpu.count is not none %}<p class="memory">{{ gpu.count }} <span>{{ 'placă' if gpu.count == 1 else 'plăci' }} în inventar</span></p>{% endif %}<p class="memory">{{ gpu.vram }} <span>GB VRAM</span></p></div></article>
+      {% endfor %}
+    </div>
+  </section>
+
+  <section id="jocuri-disponibile" class="section band">
+    <div class="wrap">
+      <div class="section-copy"><p class="kicker">Bibliotecă</p><h2>Jocuri disponibile</h2><p>Alege un titlu compatibil. Folosește propria licență și conturile indicate pe cardul jocului.</p></div>
+      <div class="game-filters" role="group" aria-label="Filtre pentru jocuri" hidden>
+        <button class="button action-outline" type="button" data-genre="all" aria-pressed="true">Toate</button>
+        {% for genre in games | map(attribute='genre') | unique %}
+        <button class="button action-outline" type="button" data-genre="{{ genre | lower | replace(' ', '-') }}" aria-pressed="false">{{ genre }}</button>
+        {% endfor %}
+      </div>
+      <div class="grid game-grid">
+        {% for game in games %}
+        <article class="panel library-tile" data-genres="{{ game.genre | lower | replace(' ', '-') }}">
+          <div class="game-art {{ game.style }}" aria-hidden="true"></div>
+          <div class="game-copy"><p class="kicker">{{ game.genre }} · {{ game.mode }}</p><h3>{{ game.title }}</h3><p>{{ game.description }}</p><p class="game-account">{{ game.account }}</p></div>
+        </article>
+        {% else %}
+        <p class="panel">Catalogul nu poate fi afișat momentan. Încearcă din nou mai târziu.</p>
+        {% endfor %}
+      </div>
+      <a class="button action-outline library-link" href="/conectare" data-account-link>Intră în cont</a>
+    </div>
+  </section>
+
+  <section id="preturi" class="section band pricing package-pricing" aria-labelledby="pricing-title"><div class="wrap">
+    <div class="section-copy pricing-intro">
+      <p class="kicker">Prețuri</p>
+      <h2 id="pricing-title">Putere de gaming. <span>Fără PC de mii de euro.</span></h2>
+      <p>Alege cât timp vrei să joci. Pornește când găsești o placă liberă sau rezervă pentru mai târziu.</p>
+    </div>
+    {% include 'pricing-cards.html' %}
+    <p class="pricing-terms" id="pricing-account-note" hidden>{% if commercial_payments %}Plata se finalizează în Revolut.{% else %}Consultă timpul disponibil în cont.{% endif %}</p>
+    <aside class="panel pricing-trial">
+      <h3>1 oră de test gratuit</h3>
+      {% if commercial_sms %}<a class="button action-outline" href="/conectare?next=ore">Activează gratuit</a>{% else %}<button type="button" class="button action-outline" disabled>Activează gratuit</button>{% endif %}
+    </aside>
+  </div></section>
+
+  {% include 'landing-faq.html' %}
+
+  <div class="wrap">
+    <section class="footer-cta" aria-labelledby="footer-cta-title">
+      <div>
+        <h2 id="footer-cta-title">Următoarea ta sesiune începe aici.</h2>
+        <p>Jocurile tale preferate. Puterea NVIDIA RTX. Direct din browser.</p>
+      </div>
+      <a class="button action-primary" href="/conectare?next=jocuri" data-game-entry>Începe să te joci</a>
+    </section>
+  </div>
+</main>
+{% from 'site-footer.html' import site_footer %}
+{{ site_footer() }}
+</body>
+</html>

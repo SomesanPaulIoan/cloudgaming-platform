@@ -1,0 +1,23 @@
+
+# CloudGaming.ro — dedicated domain ingress and WebRTC signaling.
+cloudgaming.ro {
+	tls {
+		issuer acme {
+			dir https://acme-v02.api.letsencrypt.org/directory
+			disable_tlsalpn_challenge
+		}
+	}
+	reverse_proxy 172.18.0.1:8882 {
+		stream_close_delay 24h
+	}
+}
+
+www.cloudgaming.ro {
+	tls {
+		issuer acme {
+			dir https://acme-v02.api.letsencrypt.org/directory
+			disable_tlsalpn_challenge
+		}
+	}
+	redir https://cloudgaming.ro{uri} permanent
+}

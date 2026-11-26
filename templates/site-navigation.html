@@ -1,0 +1,18 @@
+{% set sections = [('platforma','Platforma'),('cum-functioneaza','Cum funcționează'),('performanta','Performanță'),('jocuri-disponibile','Jocuri'),('preturi','Prețuri'),('faq','FAQ')] %}
+{% macro section_links(entry) -%}
+  {% for id, title in sections %}<a href="{{ '/' if entry else '' }}#{{ id }}">{{ title }}</a>{% endfor %}
+{%- endmacro %}
+
+{% macro site_header(entry='') %}
+<header class="premium-header">
+  <div class="wrap header-row">
+    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>CloudGaming<span>.ro</span></a>
+    <button class="menu-button" type="button" aria-expanded="false" aria-controls="premium-nav" hidden>Meniu <span aria-hidden="true">☰</span></button>
+    <nav id="premium-nav" aria-label="Navigație principală">
+      {% if entry %}<a href="/">Pagina principală</a>{% endif %}
+      {{ section_links(entry) }}
+      {% if entry != "login" %}<a class="button action-primary" data-account-link data-signed-out-label="Conectare" href="/conectare">Conectare</a>{% endif %}
+    </nav>
+  </div>
+</header>
+{% endmacro %}
