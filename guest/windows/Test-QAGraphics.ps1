@@ -35,6 +35,7 @@ public static class CloudGamingGraphics {
         public uint Index { get; set; }
         public string Name { get; set; }
         public int Vendor { get; set; }
+        public string Luid { get; set; }
         public bool Software { get; set; }
         public string D3D11 { get; set; }
         public string D3D12 { get; set; }
@@ -62,7 +63,8 @@ public static class CloudGamingGraphics {
                 try {
                     Marshal.ThrowExceptionForHR(Method<GetDescription>(adapter, 10)(adapter, desc));
                     var result = new Adapter { Index = i, Name = Marshal.PtrToStringUni(desc),
-                        Vendor = Marshal.ReadInt32(desc, 256), Software = (Marshal.ReadInt32(desc, 304) & 2) != 0 };
+                        Vendor = Marshal.ReadInt32(desc, 256), Software = (Marshal.ReadInt32(desc, 304) & 2) != 0,
+                        Luid = Hex(Marshal.ReadInt32(desc, 300)) + "_" + Hex(Marshal.ReadInt32(desc, 296)) };
                     IntPtr dev, ctx;
                     uint level;
                     result.D3D11 = Hex(D3D11CreateDevice(adapter, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, 7, out dev, out level, out ctx));
