@@ -20,7 +20,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from windows_pilot_controller import PilotController, PilotGeneration
-from windows_pilot_signaling import revoke
+from windows_pilot_signaling import confirm_release, revoke
 
 # The existing diagnostic module is shared with the standalone QA probe.
 from importlib.util import module_from_spec, spec_from_file_location
@@ -58,8 +58,8 @@ def main():
         unit = f"pcg-windows-media-{args.session.hex}-{args.generation}"
         helper = str(ROOT / "scripts/windows-webrtc-peer-egress.py")
         command = ["sudo", "-n", "systemd-run", "--quiet", "--pipe", "--wait",
-                   "--property=RuntimeMaxSec=95", "--unit=" + unit, "/usr/bin/python3",
-                   helper, namespace, str(port), "--peer", ip]
+                   "--property=RuntimeMaxSec=605", "--unit=" + unit, "/usr/bin/python3",
+                   helper, namespace, str(port), "--peer", ip, "--seconds", "600"]
         # Readiness comes from the privileged helper after its atomic nft transaction.
         proc = subprocess.Popen(command, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         try:
@@ -113,7 +113,17 @@ def main():
                     subprocess.run(["/usr/bin/python3", seat_probe, "gta-media-stop", "--ticket", str(path)],
                                    check=True, cwd=ROOT, timeout=50)
     with db() as conn:
-        revoke(conn, args.account, args.session, args.generation)
+        closed = revoke(conn, args.account, args.session, args.generation)
+        if not closed:
+            closed = conn.execute("""
+                SELECT 1 FROM v2_windows_pilot_signal
+                WHERE session_id=%s AND account_id=%s AND generation=%s AND revoked_at IS NOT NULL
+                FOR UPDATE
+            """, (args.session, args.account, args.generation)).fetchone()
+        if closed and os.environ.get("PCG_V2_WINDOWS_PILOT_KEEP_WARM") == "1":
+            # The sole Windows profile remains assigned to this same QA owner.
+            # Release the browser lease only after the bridge's media cleanup.
+            confirm_release(conn, args.session)
 
 
 if __name__ == "__main__":

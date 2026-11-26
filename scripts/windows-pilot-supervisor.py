@@ -60,6 +60,8 @@ def supervise(namespace, dsn, owner, stopping):
             if row is None:
                 if cleanup is not None and cleanup["session_id"] != cleaned:
                     cleaned = cleanup["session_id"]
+                    if os.environ.get("PCG_V2_WINDOWS_PILOT_KEEP_WARM") == "1":
+                        continue
                     result = subprocess.run([
                         "/usr/bin/python3", str(ROOT / "scripts/windows-seat-probe.py"), "gta-stop",
                     ], cwd=ROOT, capture_output=True, timeout=55)

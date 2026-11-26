@@ -194,7 +194,8 @@ $cmd = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSi
 $action = New-ScheduledTaskAction -Execute "$PSHOME\powershell.exe" -Argument $cmd
 $principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Limited
 $isGameLaunch = $agent.EndsWith('Start-QAGame.ps1')
-$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::FromMinutes($(if ($isGameLaunch) { 4 } else { 2 }))) -MultipleInstances IgnoreNew
+$isPilot = $agent.EndsWith('Start-QAPilotMedia.ps1')
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::FromMinutes($(if ($isGameLaunch) { 4 } elseif ($isPilot) { 11 } else { 2 }))) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName $name -TaskPath $path -Action $action -Principal $principal -Settings $settings | Out-Null
 try {
     if ($isGameLaunch) {
@@ -206,7 +207,7 @@ try {
     }
     Start-ScheduledTask -TaskName $name -TaskPath $path
     Start-Sleep -Seconds 3
-    $waitSeconds = if ($isGameLaunch) { 205 } else { 105 }
+    $waitSeconds = if ($isGameLaunch) { 205 } elseif ($isPilot) { 635 } else { 105 }
     for ($i=0; $i -lt $waitSeconds; $i++) {
         if ((Get-ScheduledTask -TaskName $name -TaskPath $path).State -ne 'Running') { break }
         Start-Sleep -Seconds 1
@@ -241,7 +242,7 @@ try {
                 command = (command.replace("__HELPER__", helper).replace("__FIXTURE__", fixture)
                            .replace("__ARGS__", launch_args.replace("'", "''")))
                 code, output = run(io, POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
-                                   command, timeout=230 if args.action == "gta-launch" else 130,
+                                   command, timeout=660 if args.pilot_input else 230 if args.action == "gta-launch" else 130,
                                    capture_errors=True)
             if code:
                 raise RuntimeError(output.replace(ticket, "[probe]")[:2800])

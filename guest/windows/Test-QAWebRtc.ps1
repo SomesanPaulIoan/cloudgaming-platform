@@ -8,7 +8,8 @@ param(
     [switch]$Direct3DPattern,
     [switch]$GtaEnhanced,
     [switch]$UseWindowAdapter,
-    [ValidateRange(-1,15)][int]$AdapterIndex = -1
+    [ValidateRange(-1,15)][int]$AdapterIndex = -1,
+    [ValidateRange(90,600)][int]$DurationSeconds = 90
 )
 $ErrorActionPreference = 'Stop'
 trap {
@@ -116,7 +117,7 @@ $proc = Start-Process -FilePath $launch -ArgumentList $pipeline -NoNewWindow -Pa
 $null = $proc.Handle
 try {
     $until = [Diagnostics.Stopwatch]::StartNew()
-    while ($until.Elapsed.TotalSeconds -lt 90 -and -not $proc.WaitForExit(500)) {
+    while ($until.Elapsed.TotalSeconds -lt $DurationSeconds -and -not $proc.WaitForExit(500)) {
         if ($PatternWindowPid) {
             $window.Refresh()
             if ($window.HasExited -or $window.MainWindowHandle -ne $handle) {

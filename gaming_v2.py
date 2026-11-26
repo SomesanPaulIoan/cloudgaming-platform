@@ -1,5 +1,6 @@
 """Game-first preview, activated only for QA administrators."""
 import os
+from time import time
 import re
 from ipaddress import IPv4Address
 from uuid import uuid4
@@ -22,6 +23,9 @@ def pilot_settings():
     if os.environ.get("PCG_V2_WINDOWS_PILOT_ENABLED") != "1":
         return None
     if not g.account["admin"] or g.account["username"] != os.environ.get("PCG_V2_WINDOWS_PILOT_OWNER"):
+        return None
+    deadline = os.environ.get("PCG_V2_WINDOWS_PILOT_UNTIL", "")
+    if deadline and (not deadline.isdecimal() or int(deadline) <= time()):
         return None
     peer = os.environ.get("PCG_V2_WINDOWS_PILOT_PEER_IPV4", "")
     stun = os.environ.get("PCG_V2_WINDOWS_PILOT_STUN", "")

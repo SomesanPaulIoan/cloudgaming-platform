@@ -1,6 +1,5 @@
-# Pilot routing, after operator validation: /qa/windows-pilot /qa/windows-signal /qa/windows-input /static/v2-windows-pilot.js
 # Add inside the cloudgaming.ro site block, with the production proxy preserved.
 @v2_steam_callback path /auth/steam/callback
 log_skip @v2_steam_callback
-@v2_qa path /qa/catalog /api/v2/steam/start /api/v2/steam/verify /api/v2/steam/unlink /api/v2/steam/sync /api/v2/favorite/* /auth/steam/callback /static/v2-catalog.css /static/v2-catalog.js /static/v2-steam-return.js
+@v2_qa path /qa/catalog /api/v2/steam/start /api/v2/steam/verify /api/v2/steam/unlink /api/v2/steam/sync /api/v2/favorite/* /auth/steam/callback /static/v2-catalog.css /static/v2-catalog.js /static/v2-steam-return.js /qa/windows-pilot /qa/windows-signal /qa/windows-input /static/v2-windows-pilot.js
 reverse_proxy @v2_qa 172.18.0.1:8884

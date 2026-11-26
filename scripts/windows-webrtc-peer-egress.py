@@ -21,12 +21,12 @@ def nft(*args):
 
 
 @contextmanager
-def permit(namespace, port, peer=PEER):
+def permit(namespace, port, peer=PEER, seconds=90):
     session = UUID(namespace.removeprefix("pcg-staging-"))
     if namespace != "pcg-staging-" + str(session) or not 1024 <= port <= 65535:
         raise ValueError("Invalid Windows QA peer endpoint")
     address = IPv4Address(peer)
-    if not address.is_global or address.is_multicast or port < 32768:
+    if not address.is_global or address.is_multicast or port < 32768 or not 90 <= seconds <= 600:
         raise ValueError("The peer must be a public IPv4 unicast address")
     host_link = "pg" + session.hex[:12]
     if (Path("/sys/class/net") / host_link / "ifalias").read_text().strip() != "pcg-staging:" + str(session):
@@ -59,7 +59,7 @@ def permit(namespace, port, peer=PEER):
         )
     transaction = insertion + (
         f'add set inet {table} {endpoint_set} {{ type ipv4_addr . inet_service; flags timeout; }}\n'
-        f'add element inet {table} {endpoint_set} {{ {address} . {port} timeout 90s }}\n'
+        f'add element inet {table} {endpoint_set} {{ {address} . {port} timeout {seconds}s }}\n'
         f'insert rule inet {table} forward iifname "{host_link}" oifname "eno1" '
         f'ip saddr {SOURCE} ip daddr . udp dport @{endpoint_set} '
         f'ct direction original ct state {{ new, established }} ct mark set {MEDIA_MARK} '
@@ -85,10 +85,11 @@ def main():
     parser.add_argument("namespace")
     parser.add_argument("port", type=int)
     parser.add_argument("--peer", default=PEER, help="Public IPv4 verified by the operator")
+    parser.add_argument("--seconds", type=int, default=90)
     args = parser.parse_args()
-    with permit(args.namespace, args.port, args.peer):
+    with permit(args.namespace, args.port, args.peer, args.seconds):
         print("Scoped UDP peer allowance active", flush=True)
-        time.sleep(90)
+        time.sleep(args.seconds)
 
 
 def interrupted(_sig, _frame):
