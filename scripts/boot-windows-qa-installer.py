@@ -18,6 +18,7 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from staging_egress import SteamEgress
+from windows_seat_storage import SeatStorage
 
 RIG = "paul-ioan-somesan-rig-ai-2"
 MICROSOFT_LTSC_EN_US = "67cec5865eaa037a72ddc633a717a10a2bed50778862267223ddb9c60ef5da68"
@@ -82,7 +83,8 @@ def qa_uplink():
         privileged(["ip","netns","delete",egress.namespace],check=True,timeout=10)
 
 
-def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=False, guest_devices=False, vfio_slot_01=False):
+def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=False,
+        guest_devices=False, vfio_slot_01=False, seat_release=None):
     if socket.gethostname().split(".")[0] != RIG or os.getuid() == 0:
         raise RuntimeError("Use the unprivileged development account on Rig 2")
     if qa_egress and not resume:
@@ -97,9 +99,14 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
         raise RuntimeError("Windows QA workspace must be private")
     free = shutil.disk_usage(workspace)
     disk = workspace / "windows.qcow2"
-    committed = disk.stat().st_blocks * 512 if resume else 0
+    shared_games = None
+    if seat_release:
+        if not (resume and vfio_slot_01 and guest_devices):
+            raise ValueError("Seat releases require the installed VFIO pilot and guest devices")
+        root, session, windows_version, games_version = seat_release
+    committed = disk.stat().st_blocks * 512 if resume and not seat_release else 0
     remaining = max(0, 100 * 1024**3 - committed)
-    if free.free < free.total // 5 + remaining:
+    if not seat_release and free.free < free.total // 5 + remaining:
         raise RuntimeError("Insufficient capacity for a 96 GiB QA guest and host reserve")
     with open("/proc/meminfo") as info:
         available = next(int(line.split()[1]) for line in info if line.startswith("MemAvailable:"))
@@ -123,6 +130,10 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
                         old_socket.unlink()
                     else:
                         raise RuntimeError("Previous VM still owns its console")
+        if seat_release:
+            seat = SeatStorage(root).prepare("01", session, windows_version, games_version)
+            disk = seat / "system-overlay.qcow2"
+            shared_games = seat / "games-overlay.qcow2"
         if not (disk.is_file() and vars_file.is_file() and state.is_dir()):
             raise RuntimeError("Windows installation disk, firmware or TPM state missing")
     else:
@@ -141,7 +152,10 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
                 "-device", "vfio-pci,host=0000:01:00.1,bus=qa-gpu,addr=0.1"]
     game_devices = []
     game_disk = workspace / "game-library/seat01-preparation.qcow2"
-    if resume and vfio_slot_01 and game_disk.exists():
+    if shared_games is not None:
+        game_devices = ["-drive", f"if=none,id=qa-games,format=qcow2,cache=none,file={shared_games}",
+                        "-device", "usb-storage,id=qa-game-disk,drive=qa-games,bus=pcg-usb.0,serial=PCGQAGAMES01"]
+    elif resume and vfio_slot_01 and game_disk.exists():
         if not guest_devices or not game_disk.is_file() or game_disk.is_symlink():
             raise RuntimeError("Invalid Windows QA game overlay")
         image = json.loads(subprocess.check_output(
@@ -227,5 +241,6 @@ if __name__ == "__main__":
     cli.add_argument("--qa-egress",action="store_true")
     cli.add_argument("--guest-devices",action="store_true")
     cli.add_argument("--vfio-slot-01",action="store_true")
+    cli.add_argument("--seat-release", nargs=4, metavar=("ROOT", "SESSION", "WINDOWS", "GAMES"))
     signal.signal(signal.SIGTERM,interrupted)
     raise SystemExit(run(**vars(cli.parse_args())))
