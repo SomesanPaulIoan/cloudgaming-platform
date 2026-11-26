@@ -5,7 +5,8 @@ param(
     [ValidateRange(15,900)][int]$TimeoutSeconds = 300,
     [string]$ApprovedGameExecutable,
     [string]$PrivateWebRTCGStreamerBin,
-    [string]$ReceiptPath
+    [string]$ReceiptPath,
+    [switch]$RequireNvidiaOutput
 )
 $ErrorActionPreference = 'Stop'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -27,9 +28,15 @@ $gameNames = @{ 271590 = 'GTA5'; 3240220 = 'GTA5_Enhanced' }
 $approved = $null
 if ($ApprovedGameExecutable) {
     . (Join-Path $PSScriptRoot 'Get-QAGameImage.ps1')
-    $approved = (Get-Item -LiteralPath $ApprovedGameExecutable).FullName
+    $gameFile = Get-Item -LiteralPath $ApprovedGameExecutable
+    if ($gameFile.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'Unexpected game executable.' }
+    $approved = $gameFile.FullName
     if ([IO.Path]::GetFileNameWithoutExtension($approved) -ne $gameNames[$AppId]) {
         throw 'The approved executable does not match this AppID.'
+    }
+    $gameSignature = Get-AuthenticodeSignature -LiteralPath $approved
+    if ($gameSignature.Status -ne 'Valid' -or $gameSignature.SignerCertificate.Subject -notmatch 'Rockstar|Take-Two') {
+        throw 'Unexpected game executable signature.'
     }
 }
 if ($PrivateWebRTCGStreamerBin -and -not $approved) {
@@ -43,6 +50,23 @@ function Write-LaunchReceipt($Stage, $GameProcessId = $null) {
     $payload = $receipt | ConvertTo-Json -Compress
     if ($ReceiptPath) { Set-Content -LiteralPath $ReceiptPath -Value $payload }
     $payload
+}
+if ($RequireNvidiaOutput) {
+    & (Join-Path $PSScriptRoot 'Test-QAGraphics.ps1')
+    $inventory = Get-Content -Raw -LiteralPath (Join-Path $env:TEMP 'cloudgaming-qa-graphics.json') | ConvertFrom-Json
+    $outputs = @(foreach ($adapter in $inventory) {
+        foreach ($output in $adapter.Outputs) {
+            if ($output.Attached) {
+                @{adapter=$adapter; output=$output}
+            }
+        }
+    })
+    if ($outputs.Count -ne 1 -or $outputs[0].adapter.Vendor -ne 4318 -or
+            $outputs[0].adapter.Software -or $outputs[0].adapter.D3D12 -ne '0x00000000' -or
+            $outputs[0].output.Width -ne 1920 -or $outputs[0].output.Height -ne 1080) {
+        Write-LaunchReceipt 'NVIDIA_OUTPUT_NOT_READY'
+        exit 1
+    }
 }
 Start-Process -FilePath $steam.FullName -WorkingDirectory $steam.DirectoryName -ArgumentList @('-applaunch', $AppId.ToString())
 $reportedInstaller = $false
@@ -70,12 +94,12 @@ while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
         if ($setup) {
             $setupSignature = Get-AuthenticodeSignature -LiteralPath $installer
             if ($setupSignature.Status -eq 'Valid' -and $setupSignature.SignerCertificate.Subject -match 'Rockstar|Take-Two') {
-                Write-LaunchReceipt 'OFFICIAL_INSTALLER_WAITING'
+                Write-LaunchReceipt 'BATTLEYE_WINDOW_OBSERVED'
                 $reportedInstaller = $true
             }
         }
     }
     Start-Sleep -Seconds 1
 }
-if (-not $reportedInstaller) { Write-LaunchReceipt 'GAME_WINDOW_TIMEOUT' }
+Write-LaunchReceipt 'GAME_WINDOW_TIMEOUT'
 exit 1

@@ -29,6 +29,7 @@ def channel():
             }).encode() + b"\n")
             for response in stream:
                 if response.startswith(b"\xff") and json.loads(response[1:]).get("return") == snapshot:
+                    client.settimeout(12)
                     yield stream
                     return
     raise RuntimeError("Unable to synchronize with Windows QEMU agent")
@@ -77,7 +78,7 @@ def run_payload(stream, file, *args, timeout=60, capture_errors=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock", "webrtc", "wgc", "gta", "gta-default", "d3d", "d3d-dxgi", "graphics", "gta-display", "gta-local", "steam-signin", "idle", "quiesce", "game-disk", "library"))
+    parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock", "webrtc", "wgc", "gta", "gta-default", "d3d", "d3d-dxgi", "graphics", "gta-display", "gta-local", "gta-launch", "steam-signin", "idle", "quiesce", "game-disk", "library"))
     parser.add_argument("--ticket", type=Path)
     args = parser.parse_args()
     if (args.action in {"webrtc", "wgc", "gta", "gta-default", "d3d"}) != bool(args.ticket):
@@ -85,7 +86,7 @@ def main():
     stream = channel()
     try:
         io = next(stream)
-        if args.action in {"webrtc", "wgc", "gta", "gta-default", "d3d", "d3d-dxgi", "graphics", "gta-display", "gta-local", "steam-signin"}:
+        if args.action in {"webrtc", "wgc", "gta", "gta-default", "d3d", "d3d-dxgi", "graphics", "gta-display", "gta-local", "gta-launch", "steam-signin"}:
             ticket = args.ticket.read_text().strip() if args.ticket else "0" * 32
             if not re.fullmatch(r"[A-Za-z0-9_-]{32}", ticket):
                 raise ValueError("Invalid QA media capability")
@@ -95,14 +96,17 @@ def main():
                                            timeout=110, capture_errors=True)
             else:
                 upload_payload(io, "Test-QAWebRtc.ps1")
-                fixture = {"gta-local": "Measure-QAGtaCapture.ps1", "gta-display": "Place-QAGtaWindow.ps1", "gta": "Test-QAWebRtc.ps1", "gta-default": "Test-QAWebRtc.ps1", "graphics": "Test-QAGraphics.ps1", "steam-signin": "Test-QASteamSignIn.ps1",
+                fixture = {"gta-launch": "Start-QAGame.ps1", "gta-local": "Measure-QAGtaCapture.ps1", "gta-display": "Place-QAGtaWindow.ps1", "gta": "Test-QAWebRtc.ps1", "gta-default": "Test-QAWebRtc.ps1", "graphics": "Test-QAGraphics.ps1", "steam-signin": "Test-QASteamSignIn.ps1",
                            "d3d": "Show-QADirect3D.ps1",
                            "d3d-dxgi": "Show-QADirect3D.ps1"}.get(args.action, "Show-QAWebRtcPattern.ps1")
                 upload_payload(io, fixture)
                 helper = ""
-                if args.action in {"gta", "gta-default", "gta-local"}:
+                if args.action in {"gta", "gta-default", "gta-local", "gta-launch"}:
                     upload_payload(io, "Get-QAGameImage.ps1")
                     helper = ",'Get-QAGameImage.ps1'"
+                if args.action == "gta-launch":
+                    upload_payload(io, "Test-QAGraphics.ps1")
+                    helper += ",'Test-QAGraphics.ps1'"
                 command = r'''
 $ErrorActionPreference='Stop'
 $identity = (Get-CimInstance Win32_ComputerSystem).UserName
@@ -128,28 +132,54 @@ $agent = Join-Path $dir '__FIXTURE__'
 $cmd = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + $agent + '"__ARGS__'
 $action = New-ScheduledTaskAction -Execute "$PSHOME\powershell.exe" -Argument $cmd
 $principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Limited
-$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::FromMinutes(2)) -MultipleInstances IgnoreNew
+$isGameLaunch = $agent.EndsWith('Start-QAGame.ps1')
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::FromMinutes($(if ($isGameLaunch) { 4 } else { 2 }))) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName $name -TaskPath $path -Action $action -Principal $principal -Settings $settings | Out-Null
 try {
+    if ($isGameLaunch) {
+        $receipt = 'C:\Users\pcgqa\AppData\Local\Temp\cloudgaming-gta-launch.json'
+        Remove-Item -LiteralPath $receipt -ErrorAction SilentlyContinue
+    }
     Start-ScheduledTask -TaskName $name -TaskPath $path
     Start-Sleep -Seconds 3
-    for ($i=0; $i -lt 105; $i++) {
+    $waitSeconds = if ($isGameLaunch) { 205 } else { 105 }
+    for ($i=0; $i -lt $waitSeconds; $i++) {
         if ((Get-ScheduledTask -TaskName $name -TaskPath $path).State -ne 'Running') { break }
         Start-Sleep -Seconds 1
     }
     $result = (Get-ScheduledTaskInfo -TaskName $name -TaskPath $path).LastTaskResult
+    if ($receipt -and (Test-Path -LiteralPath $receipt)) { Get-Content -Raw -LiteralPath $receipt }
     if ($result -ne 0) { throw "Interactive test task exit $result" }
 } finally {
     Stop-ScheduledTask -TaskName $name -TaskPath $path -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $name -TaskPath $path -Confirm:$false
 }
-'''.replace("__HELPER__", helper).replace("__FIXTURE__", fixture).replace("__ARGS__", " -ExternalOnly" if args.action == "gta-display" else "" if args.action in {"graphics", "gta-local", "steam-signin"} else
-    (" -Endpoint " + endpoint + {"d3d": " -Nvidia",
-        "gta": " -GtaEnhanced", "gta-default": " -GtaEnhanced -UseWindowAdapter", "d3d-dxgi": " -LocalDxgi -Nvidia"}.get(args.action, "")))
+'''
+                if args.action == "gta-launch":
+                    launch_args = (
+                        r' -RequireNvidiaOutput -AppId 3240220 -TimeoutSeconds 180'
+                        r' -ApprovedGameExecutable "G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe"'
+                        r' -ReceiptPath "C:\Users\pcgqa\AppData\Local\Temp\cloudgaming-gta-launch.json"'
+                    )
+                elif args.action in {"graphics", "gta-local", "steam-signin"}:
+                    launch_args = ""
+                elif args.action == "gta-display":
+                    launch_args = " -ExternalOnly"
+                else:
+                    launch_args = " -Endpoint " + endpoint + {
+                        "d3d": " -Nvidia", "gta": " -GtaEnhanced",
+                        "gta-default": " -GtaEnhanced -UseWindowAdapter",
+                        "d3d-dxgi": " -LocalDxgi -Nvidia",
+                    }.get(args.action, "")
+                command = (command.replace("__HELPER__", helper).replace("__FIXTURE__", fixture)
+                           .replace("__ARGS__", launch_args.replace("'", "''")))
                 code, output = run(io, POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
-                                   command, timeout=130, capture_errors=True)
+                                   command, timeout=230 if args.action == "gta-launch" else 130,
+                                   capture_errors=True)
             if code:
                 raise RuntimeError(output.replace(ticket, "[probe]")[:2800])
+            if args.action == "gta-launch":
+                print(output)
             return
         if args.action in {"idle", "quiesce"}:
             payload = r"""
