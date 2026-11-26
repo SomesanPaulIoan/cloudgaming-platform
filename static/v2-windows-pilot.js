@@ -34,6 +34,8 @@ function trackPresentation(_now, frame) {
   record(frameSamples, {
     at: Math.round(frame.presentationTime),
     rtp: frame.rtpTimestamp,
+    receiveAtMs: frame.receiveTime,
+    expectedDisplayAtMs: frame.expectedDisplayTime,
     displayGapMs: gap(frame.expectedDisplayTime, priorFrame?.expectedDisplayTime),
     receiveGapMs: gap(frame.receiveTime, priorFrame?.receiveTime),
     receiveToDisplayMs: Number.isFinite(frame.receiveTime) ? frame.expectedDisplayTime - frame.receiveTime : null,

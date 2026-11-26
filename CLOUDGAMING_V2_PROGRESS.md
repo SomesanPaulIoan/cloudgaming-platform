@@ -420,3 +420,18 @@ Din proba utilizatorului, ultimele contoare Windows au înregistrat aproximativ 
 Pe o probă cu Chrome extern pe infrastructura VPS existentă și profilul privat activ am colectat 312 cadre. Recepție completă către prezentare estimată P50/P95/P99 a fost 81,3/136,6/150,3 ms. Intervalele consecutive la recepție au avut P50/P95/P99 de 25,3/52,2/61,4 ms. Chrome a raportat aproximativ 37,3 FPS, RTT 67 ms, jitter 9 ms și buffer mediu local interval de 70,1 ms. Browserul nu a furnizat captureTime în această probă, deci partea anterioară recepției nu este măsurată complet. Întârzierile de ordinul secundelor semnalate de utilizator nu au fost reproduse în această probă de transport alternativ. Nu s-au tras concluzii despre cauză pe conexiunea proprietarului.
 
 Proba a folosit o bază PostgreSQL de test separată, eliminată ulterior. Unitatea supervisor tranzitorie a fost recreată după probă, deoarece unitatea oprită nu mai era înregistrată. Playerul QA instrumentat este publicat în spatele autentificării. Laptopul de referință răspunde prin Tailscale, dar portul de administrare SSH nu este încă disponibil. Nu s-a modificat rețeaua laptopului.
+
+### Corelarea RTP cu recepția Chrome pe MacBook
+
+Accesul SSH temporar prin Tailscale a funcționat. Proba a folosit un profil Chrome headless separat pe MacBook, un cont de test într-o bază izolată și traseul media UDP direct. Am confirmat decodarea video 1920 × 1080 și prezența unei piste Opus. Redarea audibilă și latența input-to-display nu au fost verificate. Am adăugat în export timpii browserului pentru recepția completă și prezentarea estimată a fiecărui cadru, alături de timestampul RTP.
+
+| Măsurătoare | P50 | P95 | P99 |
+|---|---:|---:|---:|
+| Interval între cadre la captura software de ieșire Rig 2 | 25,7 ms | 56,7 ms | 84,8 ms |
+| Interval între cadre complete în Chrome | 24,6 ms | 102,1 ms | 115,9 ms |
+| Interval între prezentările estimate de Chrome | 16,7 ms | 66,6 ms | 99,9 ms |
+| Recepție completă până la prezentarea estimată | 42,9 ms | 84,9 ms | 97,8 ms |
+
+Am potrivit 373 de cadre RTP și am analizat 302 de intervale consecutive potrivite. Din cele 34 de intervale de recepție peste 50 ms, 24 depășiseră pragul deja la captura de ieșire. Din cele 21 peste 100 ms, 20 au trecut pragul ulterior. RTT-ul Chrome a fost 20 ms, iar FPS-ul decodat a fost aproximativ 41. Timestampul de ieșire este software, iar punctul de recepție măsurat este în Chrome. Aceste două măsurători delimitează segmentul unde a crescut întârzierea, însă nu localizează separat NIC-ul, routerele și recepția pe Mac. Contul SSH disponibil nu are acces la captura BPF pe Mac.
+
+Proba cu buffer de 100 ms nu a produs o comparație validată. Un GOP de 30 de cadre cu retransmiterea parametrilor H.264 a fost folosit în proba reușită, însă fără o comparație care să demonstreze beneficiul. Configurația encoderului din repository a rămas cea inițială. Supervisorul pilotului privat a fost restaurat după probe. Întârzierile de ordinul secundelor semnalate în gameplay nu au fost reproduse. Nu există o remediere a sacadărilor validată în această rundă.
