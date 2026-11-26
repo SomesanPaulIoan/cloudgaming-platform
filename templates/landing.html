@@ -35,11 +35,11 @@
   <div class="wrap"><p id="notice" class="notice" role="status" hidden></p></div>
   <section class="hero wrap" aria-labelledby="hero-title">
     <div class="hero-copy">
-      <h1 id="hero-title">Jocurile tale.<br>Puterea RTX.<br><em>Direct în browser.</em></h1>
-      <p>Accesează un PC de gaming de pe laptopul sau calculatorul pe care îl ai deja.</p>
+      <h1 id="hero-title">Alege jocul.<br><em>Joacă direct în browser.</em></h1>
+      <p>Explorează catalogul CloudGaming.ro și verifică jocurile pentru care poți folosi propriul cont.</p>
       <div class="actions">
-        <a class="button action-primary" href="/cont#jocuri">Joacă acum <span aria-hidden="true">↗</span></a>
-        <a class="button action-outline" href="#jocuri-disponibile">Vezi jocurile</a>
+        <a class="button action-primary" href="#jocuri-disponibile">Vezi jocurile <span aria-hidden="true">↗</span></a>
+        <a class="button action-outline" href="/cont#jocuri">Intră în cont</a>
       </div>
     </div>
     <figure class="hero-visual">
@@ -55,13 +55,36 @@
     </figure>
   </section>
 
+  <section id="jocuri-disponibile" class="section band">
+    <div class="wrap">
+      <div class="section-copy"><p class="kicker">Bibliotecă</p><h2>Jocuri disponibile</h2><p>Alege un titlu compatibil. Folosește propria licență și conturile indicate pe cardul jocului.</p></div>
+      <div class="game-filters" role="group" aria-label="Filtre pentru jocuri" hidden>
+        <button class="button action-outline" type="button" data-genre="all" aria-pressed="true">Toate</button>
+        {% for genre in games | map(attribute='genre') | unique %}
+        <button class="button action-outline" type="button" data-genre="{{ genre | lower | replace(' ', '-') }}" aria-pressed="false">{{ genre }}</button>
+        {% endfor %}
+      </div>
+      <div class="grid game-grid">
+        {% for game in games %}
+        <article class="panel library-tile" data-genres="{{ game.genre | lower | replace(' ', '-') }}">
+          <div class="game-art {{ game.style }}" aria-hidden="true"></div>
+          <div class="game-copy"><p class="kicker">{{ game.genre }} · {{ game.mode }}</p><h3>{{ game.title }}</h3><p>{{ game.description }}</p><p class="game-account">{{ game.account }}</p></div>
+        </article>
+        {% else %}
+        <p class="panel">Catalogul nu poate fi afișat momentan. Încearcă din nou mai târziu.</p>
+        {% endfor %}
+      </div>
+      <a class="button action-outline library-link" href="/conectare" data-account-link>Intră în cont</a>
+    </div>
+  </section>
+
   <section id="platforma" class="section platform-section" aria-labelledby="platform-title">
     <div class="wrap">
       <div class="platform-intro" data-platform-reveal>
         <div class="platform-copy">
           <p class="kicker">Descoperă platforma</p>
           <h2 id="platform-title">Mai mult loc pentru jocuri. <span>Mai puțină grijă pentru hardware.</span></h2>
-          <p class="platform-description">Folosești un calculator alocat sesiunii tale, fără să întreții un PC de gaming sau să ocupi SSD-ul de acasă cu jocurile din catalog.</p>
+          <p class="platform-description">Sesiunea folosește hardware RTX alocat. Jocurile disponibile în catalog sunt pregătite pe server.</p>
         </div>
       </div>
       <ul class="platform-benefits" aria-label="Avantajele platformei" data-platform-reveal>
@@ -166,28 +189,7 @@
     </div>
   </section>
 
-  <section id="jocuri-disponibile" class="section band">
-    <div class="wrap">
-      <div class="section-copy"><p class="kicker">Bibliotecă</p><h2>Jocuri disponibile</h2><p>Alege un titlu compatibil. Folosește propria licență și conturile indicate pe cardul jocului.</p></div>
-      <div class="game-filters" role="group" aria-label="Filtre pentru jocuri" hidden>
-        <button class="button action-outline" type="button" data-genre="all" aria-pressed="true">Toate</button>
-        {% for genre in games | map(attribute='genre') | unique %}
-        <button class="button action-outline" type="button" data-genre="{{ genre | lower | replace(' ', '-') }}" aria-pressed="false">{{ genre }}</button>
-        {% endfor %}
-      </div>
-      <div class="grid game-grid">
-        {% for game in games %}
-        <article class="panel library-tile" data-genres="{{ game.genre | lower | replace(' ', '-') }}">
-          <div class="game-art {{ game.style }}" aria-hidden="true"></div>
-          <div class="game-copy"><p class="kicker">{{ game.genre }} · {{ game.mode }}</p><h3>{{ game.title }}</h3><p>{{ game.description }}</p><p class="game-account">{{ game.account }}</p></div>
-        </article>
-        {% else %}
-        <p class="panel">Catalogul nu poate fi afișat momentan. Încearcă din nou mai târziu.</p>
-        {% endfor %}
-      </div>
-      <a class="button action-outline library-link" href="/conectare" data-account-link>Intră în cont</a>
-    </div>
-  </section>
+
 
   <section id="preturi" class="section band pricing package-pricing" aria-labelledby="pricing-title"><div class="wrap">
     <div class="section-copy pricing-intro">
