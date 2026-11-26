@@ -270,6 +270,8 @@ if (player.dataset.input === '1') {
   let buttons = 0;
   let dx = 0;
   let dy = 0;
+  let motionSince = null;
+  const maxMotionAgeMs = 75;
   let active = false;
   let inflight = false;
   let pendingRelease = false;
@@ -285,13 +287,16 @@ if (player.dataset.input === '1') {
   async function flush() {
     if (inflight || !session || (!pendingRelease && (!active || peer?.connectionState !== 'connected'))) return;
     const release = pendingRelease;
+    const sentAt = performance.now();
+    const motionAgeMs = motionSince === null ? null : sentAt - motionSince;
+    const freshMotion = motionAgeMs !== null && motionAgeMs <= maxMotionAgeMs;
     const packet = {session_id: session.session_id, generation, seq: ++seq,
-      keys: [...keys], buttons, dx, dy};
+      keys: [...keys], buttons, dx: freshMotion ? dx : 0, dy: freshMotion ? dy : 0};
     dx = 0;
     dy = 0;
+    motionSince = null;
     pendingRelease = false;
     inflight = true;
-    const sentAt = performance.now();
     let code = null;
     try {
       const response = await fetch('/qa/windows-input', {
@@ -303,7 +308,8 @@ if (player.dataset.input === '1') {
       // Windows releases held controls independently when the heartbeat expires.
     } finally {
       if (diagnostics?.open) record(inputSamples, {
-        at: Math.round(sentAt), durationMs: performance.now() - sentAt, http: code,
+        at: Math.round(sentAt), durationMs: performance.now() - sentAt, http: code, motionAgeMs,
+        discardedMotion: motionAgeMs !== null && !freshMotion,
       }, 300);
       inflight = false;
       if (pendingRelease) void flush();
@@ -313,6 +319,7 @@ if (player.dataset.input === '1') {
   function release() {
     keys.clear();
     buttons = dx = dy = 0;
+    motionSince = null;
     pendingRelease = active || pendingRelease;
     active = false;
     void flush();
@@ -352,6 +359,11 @@ if (player.dataset.input === '1') {
   }
   document.addEventListener('mousemove', event => {
     if (!active) return;
+    const now = performance.now();
+    if (motionSince === null || now - motionSince > maxMotionAgeMs) {
+      motionSince = now;
+      dx = dy = 0;
+    }
     dx = Math.max(-2400, Math.min(2400, dx + Math.trunc(event.movementX)));
     dy = Math.max(-2400, Math.min(2400, dy + Math.trunc(event.movementY)));
   });

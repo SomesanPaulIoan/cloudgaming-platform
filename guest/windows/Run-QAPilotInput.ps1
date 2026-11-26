@@ -91,6 +91,7 @@ function Release-Input {
 }
 try {
     while (!$game.HasExited) {
+        $poll = [Diagnostics.Stopwatch]::StartNew()
         try { $state = $client.DownloadString($Endpoint) | ConvertFrom-Json }
         catch {
             Release-Input
@@ -98,6 +99,9 @@ try {
             Start-Sleep -Milliseconds 100
             continue
         }
+        # A stalled GET can return a state that was fresh only when the host read it.
+        $ageBound = if ($null -ne $state.age_ms) { [int]$state.age_ms + $poll.ElapsedMilliseconds } else { $null }
+        if ($null -ne $ageBound -and $ageBound -ge 350) { $state.seq = -1 }
         if ($state.seq -ge 0) { $received++ }
         if ($state.seq -ge 0 -and !$activationRequested) {
             $activationRequested = $true
@@ -134,7 +138,9 @@ try {
                 if (($mouse -bxor $state.buttons) -band 1) { $null = [QAPilotInput]::Pointer(0,0,$(if ($state.buttons -band 1) {2} else {4})) }
                 if (($mouse -bxor $state.buttons) -band 2) { $null = [QAPilotInput]::Pointer(0,0,$(if ($state.buttons -band 2) {8} else {16})) }
                 $mouse = $state.buttons
-                if ($state.dx -or $state.dy) { if ([QAPilotInput]::Pointer($state.dx,$state.dy,1)) { $accepted++ } }
+                if (($state.dx -or $state.dy) -and $null -ne $ageBound -and $ageBound -le 75) {
+                    if ([QAPilotInput]::Pointer($state.dx,$state.dy,1)) { $accepted++ }
+                }
             }
         }
         Start-Sleep -Milliseconds 24
