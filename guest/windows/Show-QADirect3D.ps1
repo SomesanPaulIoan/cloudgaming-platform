@@ -11,6 +11,9 @@ if ($Nvidia) {
     $adapters = @(Get-Content -Raw -LiteralPath $inventory | ConvertFrom-Json |
         Where-Object {$_.Vendor -eq 4318 -and $_.Name -eq 'NVIDIA GeForce RTX 4090' -and
                       -not $_.Software -and $_.D3D11 -eq '0x00000000'})
+    if ($adapters.Count -gt 1) {
+        $adapters = @($adapters | Where-Object {$_.Outputs | Where-Object {$_.Attached}})
+    }
     if ($adapters.Count -ne 1 -or $adapters[0].Index -lt 0 -or $adapters[0].Index -gt 15) {
         throw 'Expected one enumerated hardware RTX 4090 render adapter.'
     }
@@ -51,6 +54,28 @@ try {
     if ($renderer.MainWindowHandle -eq [IntPtr]::Zero -or $renderer.MainWindowTitle -notmatch 'Direct3D|D3D11') {
         "Direct3D window was not selected. Process title: $($renderer.MainWindowTitle)" | Add-Content $renderLog
         throw 'Expected the Direct3D test window.'
+    }
+    Add-Type -AssemblyName System.Windows.Forms
+    $display = [Windows.Forms.Screen]::AllScreens | Where-Object {
+        $_.Bounds.Width -eq 1920 -and $_.Bounds.Height -eq 1080
+    } | Select-Object -First 1
+    if ($display) {
+        Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class QAWindowPlacement {
+    [DllImport("user32.dll", SetLastError = true)]
+    public static extern bool SetWindowPos(IntPtr window, IntPtr insertAfter, int x, int y,
+        int width, int height, uint flags);
+}
+'@
+        $area = $display.WorkingArea
+        if (-not [QAWindowPlacement]::SetWindowPos($renderer.MainWindowHandle, [IntPtr]::Zero,
+            $area.X, $area.Y, $area.Width, $area.Height, 0x0014)) {
+            throw 'Could not place the test window on the 1080p output.'
+        }
+        Start-Sleep -Seconds 2
+        $renderer.Refresh()
     }
     $test = Join-Path $PSScriptRoot 'Test-QAWebRtc.ps1'
     $sender = Start-Process "$PSHOME\powershell.exe" -WindowStyle Hidden -PassThru -RedirectStandardError $probeLog -ArgumentList @(
