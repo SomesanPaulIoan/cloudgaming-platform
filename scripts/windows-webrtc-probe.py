@@ -160,7 +160,16 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.server.pilot is not None:
-            return self.reply(404)
+            if self.path != self.server.prefix + "control":
+                return self.reply(404)
+            from windows_pilot_input import read
+            pilot = self.server.pilot
+            if pilot.closed.is_set():
+                return self.reply(410)
+            job = pilot.job
+            with pilot.db() as conn:
+                state = read(conn, job.account_id, job.session_id, job.generation)
+            return self.reply(200, json.dumps(state).encode(), "application/json")
         if self.path == self.server.prefix:
             return self.reply(200, PAGE, "text/html")
         if self.path != self.server.prefix + "offer":

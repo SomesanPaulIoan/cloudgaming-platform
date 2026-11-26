@@ -40,7 +40,7 @@ def windows_player():
     settings = pilot_settings()
     if settings is None:
         abort(404)
-    return render_template("v2-windows-pilot.html", **settings)
+    return render_template("v2-windows-pilot.html", input_enabled=os.environ.get("PCG_V2_WINDOWS_PILOT_INPUT") == "1", **settings)
 
 
 @bp.after_request
@@ -75,6 +75,30 @@ def catalog():
                            library_enabled=bool(os.environ.get("PCG_STEAM_WEB_API_KEY")),
                            steam_enabled=os.environ["APP_ORIGIN"].startswith("https://"),
                            auto_sync=os.environ.get("PCG_STEAM_AUTO_SYNC") == "1")
+
+
+@bp.post("/qa/windows-input")
+def windows_input():
+    from uuid import UUID
+    from app import body, db
+    from windows_pilot_input import submit
+    from windows_pilot_signaling import SignalingConflict
+
+    guard()
+    if pilot_settings() is None or os.environ.get("PCG_V2_WINDOWS_PILOT_INPUT") != "1":
+        abort(404)
+    data = body()
+    try:
+        generation = data["generation"]
+        if type(generation) is not int or not 1 <= generation <= 2147483647:
+            raise ValueError
+        with db() as conn:
+            submit(conn, g.account["id"], UUID(data["session_id"]), generation, data)
+    except (KeyError, TypeError, ValueError, AttributeError):
+        abort(400, "Input invalid.")
+    except SignalingConflict:
+        abort(409, "Sesiunea de input nu este activă.")
+    return "", 204
 
 
 @bp.post("/qa/windows-signal")

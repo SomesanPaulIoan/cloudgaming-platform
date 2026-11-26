@@ -10,6 +10,7 @@ import subprocess
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
+from time import sleep
 from uuid import UUID
 
 import psycopg
@@ -94,11 +95,16 @@ def main():
             receiver.start()
             sender = None
             try:
-                sender = subprocess.Popen(["/usr/bin/python3", str(ROOT / "scripts/windows-seat-probe.py"),
-                                           "gta", "--ticket", str(path)], cwd=ROOT)
+                command = ["/usr/bin/python3", seat_probe, "gta", "--ticket", str(path)]
+                if os.environ.get("PCG_V2_WINDOWS_PILOT_INPUT") == "1":
+                    command.append("--pilot-input")
+                sender = subprocess.Popen(command, cwd=ROOT)
                 controller.monitor(sender_alive=lambda: sender.poll() is None)
             finally:
                 controller.close()
+                if os.environ.get("PCG_V2_WINDOWS_PILOT_INPUT") == "1":
+                    # Let the interactive receiver observe HTTP 410 before stopping it.
+                    sleep(.8)
                 service.shutdown()
                 receiver.join()
                 if sender is not None and sender.poll() is None:

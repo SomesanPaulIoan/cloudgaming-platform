@@ -80,9 +80,12 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock", "webrtc", "wgc", "gta", "gta-default", "d3d", "d3d-dxgi", "graphics", "gta-display", "gta-local", "gta-launch", "gta-running", "gta-stop", "gta-media-stop", "gta-prepare", "gta-display-restore", "steam-signin", "idle", "quiesce", "game-disk", "library"))
     parser.add_argument("--ticket", type=Path)
+    parser.add_argument("--pilot-input", action="store_true")
     args = parser.parse_args()
     if (args.action in {"webrtc", "wgc", "gta", "gta-default", "d3d", "gta-media-stop"}) != bool(args.ticket):
         parser.error("A private QA ticket is required for WebRTC probes")
+    if args.pilot_input and args.action != "gta":
+        parser.error("Pilot input is only available with the GTA sender")
     stream = channel()
     try:
         io = next(stream)
@@ -94,7 +97,7 @@ def main():
 $ErrorActionPreference='Stop'
 $task = Get-ScheduledTask -TaskPath '\CloudGamingV2\' -TaskName 'WebRTC-Window-QA' -ErrorAction SilentlyContinue
 if (!$task) { exit 0 }
-if ($task.Actions.Arguments -notlike '*Test-QAWebRtc.ps1*' -or
+if ($task.Actions.Arguments -notmatch '(Test-QAWebRtc|Start-QAPilotMedia)\.ps1' -or
     $task.Actions.Arguments -notlike '*__TICKET__/whip*') { throw 'Another task owns the pilot sender.' }
 Stop-ScheduledTask -InputObject $task -ErrorAction Stop
 Unregister-ScheduledTask -InputObject $task -Confirm:$false
@@ -153,11 +156,15 @@ if ($owner.User -ne 'pcgqa') {{ throw 'GTA is not running as the pilot user.' }}
                 fixture = {"gta-stop": "Stop-QAPilotGame.ps1", "gta-launch": "Start-QAGame.ps1", "gta-local": "Measure-QAGtaCapture.ps1", "gta-display": "Place-QAGtaWindow.ps1", "gta": "Test-QAWebRtc.ps1", "gta-default": "Test-QAWebRtc.ps1", "graphics": "Test-QAGraphics.ps1", "steam-signin": "Test-QASteamSignIn.ps1",
                            "d3d": "Show-QADirect3D.ps1",
                            "d3d-dxgi": "Show-QADirect3D.ps1"}.get(args.action, "Show-QAWebRtcPattern.ps1")
-                upload_payload(io, fixture)
                 helper = ""
+                if args.pilot_input:
+                    fixture = "Start-QAPilotMedia.ps1"
+                    upload_payload(io, "Run-QAPilotInput.ps1")
+                    helper = ",'Run-QAPilotInput.ps1'"
+                upload_payload(io, fixture)
                 if args.action in {"gta", "gta-default", "gta-local", "gta-launch", "gta-stop"}:
                     upload_payload(io, "Get-QAGameImage.ps1")
-                    helper = ",'Get-QAGameImage.ps1'"
+                    helper += ",'Get-QAGameImage.ps1'"
                 if args.action in {"gta", "gta-default", "gta-launch"}:
                     upload_payload(io, "Test-QAGraphics.ps1")
                     helper += ",'Test-QAGraphics.ps1'"
@@ -227,7 +234,7 @@ try {
                     launch_args = " -ExternalOnly"
                 else:
                     launch_args = " -Endpoint " + endpoint + {
-                        "d3d": " -Nvidia", "gta": " -GtaEnhanced",
+                        "d3d": " -Nvidia", "gta": "" if args.pilot_input else " -GtaEnhanced",
                         "gta-default": " -GtaEnhanced -UseWindowAdapter",
                         "d3d-dxgi": " -LocalDxgi -Nvidia",
                     }.get(args.action, "")

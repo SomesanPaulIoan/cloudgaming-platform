@@ -135,4 +135,99 @@ end.addEventListener('click', async () => {
     end.disabled = false;
   }
 });
+if (player.dataset.input === '1') {
+  const keys = new Set();
+  let buttons = 0;
+  let dx = 0;
+  let dy = 0;
+  let active = false;
+  let inflight = false;
+  let pendingRelease = false;
+  let seq = Date.now() * 100;
+
+  function keyCode(code) {
+    if (/^Key[A-Z]$/.test(code)) return code.charCodeAt(3);
+    if (/^Digit[0-9]$/.test(code)) return code.charCodeAt(5);
+    return ({Enter: 13, Backspace: 27, ShiftLeft: 16, Space: 32, ArrowLeft: 37, ArrowUp: 38,
+      ArrowRight: 39, ArrowDown: 40})[code];
+  }
+
+  async function flush() {
+    if (inflight || !session || (!pendingRelease && (!active || peer?.connectionState !== 'connected'))) return;
+    const release = pendingRelease;
+    const packet = {session_id: session.session_id, generation, seq: ++seq,
+      keys: [...keys], buttons, dx, dy};
+    dx = 0;
+    dy = 0;
+    pendingRelease = false;
+    inflight = true;
+    try {
+      await fetch('/qa/windows-input', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(packet), keepalive: release, signal: AbortSignal.timeout(350),
+      });
+    } catch {
+      // Windows releases held controls independently when the heartbeat expires.
+    } finally {
+      inflight = false;
+      if (pendingRelease) void flush();
+    }
+  }
+
+  function release() {
+    keys.clear();
+    buttons = dx = dy = 0;
+    pendingRelease = active || pendingRelease;
+    active = false;
+    void flush();
+  }
+
+  document.querySelector('#pilot-input').addEventListener('click', () => {
+    if (peer?.connectionState !== 'connected') return;
+    try {
+      Promise.resolve(video.requestPointerLock()).catch(() => { status.textContent = 'Pointer lock indisponibil.'; });
+    } catch {
+      status.textContent = 'Pointer lock indisponibil.';
+    }
+  });
+  document.addEventListener('pointerlockchange', () => {
+    if (document.pointerLockElement === video) active = true;
+    else release();
+  });
+  for (const eventName of ['keydown', 'keyup']) {
+    document.addEventListener(eventName, event => {
+      const code = keyCode(event.code);
+      if (!active || code === undefined || event.ctrlKey || event.metaKey || event.altKey) return;
+      event.preventDefault();
+      if (eventName === 'keydown' && keys.size < 12) keys.add(code);
+      if (eventName === 'keyup') keys.delete(code);
+      void flush();
+    });
+  }
+  for (const eventName of ['mousedown', 'mouseup']) {
+    document.addEventListener(eventName, event => {
+      if (!active || ![0, 2].includes(event.button)) return;
+      event.preventDefault();
+      const bit = event.button === 0 ? 1 : 2;
+      if (eventName === 'mousedown') buttons |= bit;
+      else buttons &= ~bit;
+      void flush();
+    });
+  }
+  document.addEventListener('mousemove', event => {
+    if (!active) return;
+    dx = Math.max(-2400, Math.min(2400, dx + Math.trunc(event.movementX)));
+    dy = Math.max(-2400, Math.min(2400, dy + Math.trunc(event.movementY)));
+  });
+  document.addEventListener('contextmenu', event => {
+    if (active) event.preventDefault();
+  });
+  window.addEventListener('blur', release);
+  window.addEventListener('pagehide', release);
+  setInterval(() => {
+    if (active && peer?.connectionState !== 'connected') release();
+    else void flush();
+  }, 45);
+}
+
 connect();
