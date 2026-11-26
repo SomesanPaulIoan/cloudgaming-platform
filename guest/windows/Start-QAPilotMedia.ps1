@@ -1,7 +1,8 @@
 param(
     [Parameter(Mandatory)]
     [ValidatePattern('^http://10\.0\.2\.2:18751/[A-Za-z0-9_-]{32}/whip$')]
-    [string]$Endpoint
+    [string]$Endpoint,
+    [switch]$PilotStun
 )
 $ErrorActionPreference = 'Stop'
 $inputScript = Join-Path $PSScriptRoot 'Run-QAPilotInput.ps1'
@@ -11,7 +12,7 @@ $receiver = Start-Process "$PSHOME\powershell.exe" -ArgumentList @(
     '-File', ('"' + $inputScript + '"'), '-Endpoint', $inputEndpoint
 ) -PassThru
 try {
-    & (Join-Path $PSScriptRoot 'Test-QAWebRtc.ps1') -Endpoint $Endpoint -GtaEnhanced -DurationSeconds 600
+    & (Join-Path $PSScriptRoot 'Test-QAWebRtc.ps1') -Endpoint $Endpoint -GtaEnhanced -DurationSeconds 600 -PilotStun:$PilotStun
     exit $LASTEXITCODE
 } finally {
     # Allow the input client to observe revocation and release held keys.

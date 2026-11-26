@@ -81,9 +81,12 @@ def main():
     parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock", "webrtc", "wgc", "gta", "gta-default", "d3d", "d3d-dxgi", "graphics", "gta-display", "gta-local", "gta-launch", "gta-running", "gta-stop", "gta-media-stop", "gta-prepare", "gta-display-restore", "steam-signin", "idle", "quiesce", "game-disk", "library"))
     parser.add_argument("--ticket", type=Path)
     parser.add_argument("--pilot-input", action="store_true")
+    parser.add_argument("--pilot-stun", action="store_true")
     args = parser.parse_args()
     if (args.action in {"webrtc", "wgc", "gta", "gta-default", "d3d", "gta-media-stop"}) != bool(args.ticket):
         parser.error("A private QA ticket is required for WebRTC probes")
+    if args.pilot_stun and not args.pilot_input:
+        parser.error("Pilot STUN is only available for the private player")
     if args.pilot_input and args.action != "gta":
         parser.error("Pilot input is only available with the GTA sender")
     stream = channel()
@@ -235,7 +238,7 @@ try {
                     launch_args = " -ExternalOnly"
                 else:
                     launch_args = " -Endpoint " + endpoint + {
-                        "d3d": " -Nvidia", "gta": "" if args.pilot_input else " -GtaEnhanced",
+                        "d3d": " -Nvidia", "gta": (" -PilotStun" if args.pilot_stun else "") if args.pilot_input else " -GtaEnhanced",
                         "gta-default": " -GtaEnhanced -UseWindowAdapter",
                         "d3d-dxgi": " -LocalDxgi -Nvidia",
                     }.get(args.action, "")

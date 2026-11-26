@@ -8,6 +8,7 @@ param(
     [switch]$Direct3DPattern,
     [switch]$GtaEnhanced,
     [switch]$UseWindowAdapter,
+    [switch]$PilotStun,
     [ValidateRange(-1,15)][int]$AdapterIndex = -1,
     [ValidateRange(90,600)][int]$DurationSeconds = 90
 )
@@ -100,8 +101,9 @@ if ($PatternWindowPid) {
 $audio = if ($GtaEnhanced) {
     @('wasapi2src','loopback=true','loopback-mode=include-process-tree',"loopback-target-pid=$PatternWindowPid",'low-latency=true')
 } else { @('audiotestsrc','is-live=true','volume=0.02') }
-$pipeline = @('-v','whipclientsink','name=sender',"signaller::whip-endpoint=$Endpoint",'video-caps=video/x-h264','audio-caps=audio/x-opus'
-) + $source + @(
+$pipeline = @('-v','whipclientsink','name=sender',"signaller::whip-endpoint=$Endpoint",'video-caps=video/x-h264','audio-caps=audio/x-opus')
+if ($PilotStun) { $pipeline += 'stun-server=stun://31.97.46.227:27049' }
+$pipeline += $source + @(
     '!','tee','name=captured',
     'captured.','!','queue','max-size-buffers=2','max-size-time=0','max-size-bytes=0','leaky=downstream','!',
     'fpsdisplaysink','name=capture_rate','video-sink=fakesink','text-overlay=false','sync=false','fps-update-interval=1000',

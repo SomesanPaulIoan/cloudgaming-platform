@@ -98,6 +98,8 @@ def main():
                 command = ["/usr/bin/python3", seat_probe, "gta", "--ticket", str(path)]
                 if os.environ.get("PCG_V2_WINDOWS_PILOT_INPUT") == "1":
                     command.append("--pilot-input")
+                    if os.environ.get("PCG_V2_WINDOWS_PILOT_STUN_SENDER") == "1":
+                        command.append("--pilot-stun")
                 sender = subprocess.Popen(command, cwd=ROOT)
                 controller.monitor(sender_alive=lambda: sender.poll() is None)
             finally:
