@@ -59,3 +59,15 @@ document.addEventListener('click', async event => {
 
 const autoSync = document.querySelector('[data-auto-sync]');
 if (autoSync) autoSync.click();
+
+const accountTime = document.querySelector('#account-time');
+if (accountTime) {
+  fetch('/api/profile', {cache: 'no-store'}).then(async response => {
+    if (!response.ok) return;
+    const profile = await response.json();
+    if (!Number.isFinite(profile.seconds) || profile.seconds < 0) return;
+    const minutes = Math.floor(profile.seconds / 60);
+    accountTime.textContent = `Timp disponibil · ${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+    accountTime.hidden = false;
+  }).catch(() => {});
+}

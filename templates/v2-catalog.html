@@ -3,14 +3,40 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Catalog QA · CloudGaming.ro</title>
+<title>Biblioteca ta · CloudGaming.ro</title>
 <link rel="stylesheet" href="/static/v2-catalog.css">
 <script src="/static/v2-catalog.js" defer></script>
 </head>
 <body>
+<header class="topbar">
+  <a class="brand" href="{{ '/cont' if steam_enabled else '/' }}">CloudGaming<span>.ro</span></a>
+  <nav aria-label="Contul CloudGaming">
+    <a href="#games">Bibliotecă</a>
+    {% if steam_enabled %}
+    <a href="/cont#rezervari">Rezervări</a>
+    <a href="/cont#istoric">Istoric</a>
+    <a href="/cont#ore">Timp și facturi</a>
+    <a href="/cont#administrare">Administrare</a>
+    <a href="/cont">Cont</a>
+    {% endif %}
+  </nav>
+</header>
 <main>
-<header><a href="{{ '/cont' if steam_enabled else '/' }}">CloudGaming.ro</a><h1>Catalog de jocuri</h1></header>
-<section aria-labelledby="accounts">
+{% set featured = games | selectattr('app_id', 'equalto', 3240220) | first | default(none) %}
+{% if featured %}
+<section class="feature" aria-labelledby="feature-title">
+  <div class="feature-copy">
+    <p class="platform">Windows · Steam + Rockstar Games</p>
+    <h1 id="feature-title">{{ featured.title }}</h1>
+    <p>{{ featured.description }}</p>
+    <p class="availability">Pilot Windows · În validare</p>
+    <a class="primary" href="#game-3240220">Vezi jocul</a>
+  </div>
+</section>
+{% else %}
+<h1>Biblioteca ta</h1>
+{% endif %}
+<section class="steam-panel" aria-labelledby="accounts">
 <h2 id="accounts">Conturi de gaming</h2>
 {% if steam %}
 <p>{% if steam.avatar_url %}<img src="{{ steam.avatar_url }}" alt="" width="32" height="32" referrerpolicy="no-referrer">{% endif %}
@@ -24,11 +50,12 @@ Steam conectat · <a href="https://steamcommunity.com/profiles/{{ steam.steam_id
 <p>Conectarea Steam este disponibilă într-un mediu QA cu HTTPS.</p>
 {% endif %}
 <p id="action-status" role="status"></p>
+{% if steam_enabled %}<p id="account-time" hidden></p>{% endif %}
 </section>
 <section aria-labelledby="games">
 <h2 id="games">Explorează jocurile</h2>
 <label for="game-search">Caută un joc</label>
-<input type="search" id="game-search">
+<input type="search" id="game-search" autocomplete="off" placeholder="Titlu">
 <label for="game-filter">Afișează</label>
 <select id="game-filter" data-library-status="{{ steam.library_status if steam and steam.library_status else ('pending' if steam else 'unlinked') }}">
 <option value="all">Toate jocurile</option><option value="owned">Biblioteca mea Steam</option><option value="free">Jocuri gratuite</option><option value="favorite">Favorite</option>
@@ -36,12 +63,17 @@ Steam conectat · <a href="https://steamcommunity.com/profiles/{{ steam.steam_id
 <p id="empty-results" hidden>Niciun joc nu corespunde filtrului.</p>
 <div class="games">
 {% for game in games %}
-<article data-title="{{ game.title }}" data-free="{{ 'true' if game.free_to_play else 'false' }}" data-owned="{{ 'true' if game.owned else 'false' }}" data-favorite="{{ 'true' if game.favorite else 'false' }}">
+<article id="game-{{ game.app_id }}" data-title="{{ game.title }}" data-free="{{ 'true' if game.free_to_play else 'false' }}" data-owned="{{ 'true' if game.owned else 'false' }}" data-favorite="{{ 'true' if game.favorite else 'false' }}">
+{% if game.app_id == 3240220 %}
+<img class="cover" src="/static/art/gta-v-enhanced.jpg" alt="" loading="lazy">
+{% endif %}
+<div class="game-copy">
 <h3>{{ game.title }}</h3><p>{{ game.description }}</p>
 {% if game.owned %}<p>În biblioteca ta Steam</p>{% endif %}
 <p>{{ game.genre }} · {{ 'Steam și Rockstar Games' if game.launcher == 'steam-rockstar' else 'Steam' }}</p>
 <p>{{ {'AVAILABLE':'Validat în catalog', 'LICENSE_PENDING':'Drepturi comerciale în curs de verificare', 'TESTING':'În testare', 'INSTALLING':'În instalare', 'UPDATING':'În actualizare', 'MAINTENANCE':'În mentenanță', 'UNSUPPORTED':'Incompatibil'}[game.state] }}</p>
 <button type="button" aria-pressed="{{ 'true' if game.favorite else 'false' }}" data-favorite-id="{{ game.app_id }}">Favorit</button>
+</div>
 </article>
 {% endfor %}
 </div>

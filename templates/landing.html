@@ -35,21 +35,21 @@
   <div class="wrap"><p id="notice" class="notice" role="status" hidden></p></div>
   <section class="hero wrap" aria-labelledby="hero-title">
     <div class="hero-copy">
-      <h1 id="hero-title">Alege jocul.<br><em>Joacă direct în browser.</em></h1>
-      <p>Explorează catalogul CloudGaming.ro și verifică jocurile pentru care poți folosi propriul cont.</p>
+      <h1 id="hero-title">Conectează Steam.<br>Alege jocul.<br><em>Joacă direct din browser.</em></h1>
+      <p>Explorează catalogul CloudGaming.ro și verifică titlurile compatibile cu biblioteca ta.</p>
       <div class="actions">
-        <a class="button action-primary" href="#jocuri-disponibile">Vezi jocurile <span aria-hidden="true">↗</span></a>
+        <a class="button action-primary" href="#jocuri-disponibile">Vezi jocurile</a>
         <a class="button action-outline" href="/cont#jocuri">Intră în cont</a>
       </div>
     </div>
     <figure class="hero-visual">
       <div class="stream-frame">
-        <div class="stream-chrome"><span aria-hidden="true">● ● ●</span><span>CloudGaming.ro <b> / </b> Player</span></div>
+        <div class="stream-chrome"><span>CloudGaming.ro</span></div>
         <picture>
           <source media="(max-width: 600px)" srcset="/static/art/cloudgaming-hero-small.webp">
           <img src="/static/art/cloudgaming-hero.webp" alt="Mașină sport pe un drum de munte la apus, într-o scenă de joc ilustrativă" width="1440" height="810" fetchpriority="high">
         </picture>
-        <div class="stream-chrome stream-bottom"><span>▣ &nbsp; Desktop la distanță</span><span>NVIDIA RTX &nbsp; ↗</span></div>
+
       </div>
       <figcaption>Ilustrație a playerului · Scenă originală</figcaption>
     </figure>
@@ -114,7 +114,7 @@
             <button class="walkthrough-tab" type="button" role="tab" id="walkthrough-{{ id }}-tab"
                     aria-controls="walkthrough-{{ id }}" aria-selected="{{ 'true' if loop.first else 'false' }}" tabindex="{{ 0 if loop.first else -1 }}">
               <span class="platform-icon platform-icon-{{ icon }}" aria-hidden="true"></span>
-              <span><span class="walkthrough-number" aria-hidden="true">0{{ loop.index }}</span><strong>{{ title }}</strong></span>
+              <span><strong>{{ title }}</strong></span>
             </button>
             {% endfor %}
           </div>

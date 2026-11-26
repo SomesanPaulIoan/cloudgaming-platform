@@ -20,7 +20,7 @@ os.environ.pop("PCG_STEAM_WEB_API_KEY", None)
 from app import app, db
 
 GET = {"/", "/qa/catalog", "/health", "/static/v2-preview-login.js", "/static/v2-catalog.js",
-       "/static/v2-catalog.css"}
+       "/static/v2-catalog.css", "/static/art/gta-v-enhanced.jpg"}
 POST = {"/api/login"}
 
 
