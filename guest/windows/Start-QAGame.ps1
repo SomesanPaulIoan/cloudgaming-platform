@@ -13,8 +13,14 @@ if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) 
         (Get-Process -Id $PID).SessionId -eq 0) {
     throw 'An unprivileged interactive gaming user is required.'
 }
-if (-not (Get-ItemProperty -LiteralPath 'Registry::HKEY_CLASSES_ROOT\steam\shell\open\command' -ErrorAction SilentlyContinue)) {
-    throw 'The official Steam URI handler is unavailable.'
+$steamPath = Join-Path ${env:ProgramFiles(x86)} 'Steam\steam.exe'
+$steam = Get-Item -LiteralPath $steamPath
+if ($steam.Attributes -band [IO.FileAttributes]::ReparsePoint) {
+    throw 'Unexpected Steam executable.'
+}
+$signature = Get-AuthenticodeSignature -LiteralPath $steam.FullName
+if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(CN|O)=Valve') {
+    throw 'The installed Steam executable did not pass Valve signature verification.'
 }
 $gameNames = @{ 271590 = 'GTA5'; 3240220 = 'GTA5_Enhanced' }
 $approved = $null
@@ -29,7 +35,7 @@ if ($PrivateWebRTCGStreamerBin -and -not $approved) {
 }
 $session = (Get-Process -Id $PID).SessionId
 $timer = [Diagnostics.Stopwatch]::StartNew()
-Start-Process -FilePath "steam://rungameid/$AppId"
+Start-Process -FilePath $steam.FullName -WorkingDirectory $steam.DirectoryName -ArgumentList @('-applaunch', $AppId.ToString())
 while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
     $game = Get-Process -Name $gameNames[$AppId] -ErrorAction SilentlyContinue |
         Where-Object { $_.SessionId -eq $session -and $_.MainWindowHandle -ne 0 -and

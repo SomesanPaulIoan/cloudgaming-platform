@@ -4,6 +4,11 @@ set -euo pipefail
 umask 077
 [[ $EUID -eq 0 && $(hostname -s) =~ ^paul-ioan-somesan-rig-ai-[123]$ ]]
 root=/var/lib/libvirt/images/gaming-pilot/library
+case ${2:-both} in
+  both) capacity=250; builds=(3240220:25971420 271590:24129523) ;;
+  enhanced) capacity=112; builds=(3240220:25971420) ;;
+  *) printf 'Expected profile both or enhanced.\n' >&2; exit 2 ;;
+esac
 destination=$(realpath -e "$1")
 [[ $destination =~ ^/var/lib/libvirt/images/pcg-windows-library\.[A-Za-z0-9]{8}$ ]]
 [[ $(stat -c '%u:%a' "$destination") = 0:700 ]]
@@ -12,7 +17,7 @@ output=$destination/base.qcow2
 free=$(df -B1 --output=avail "$destination" | tail -1)
 total=$(df -B1 --output=size "$destination" | tail -1)
 # Keep the existing host and workload reserve independently of QCOW sparsity.
-((free - total / 5 >= 252 * 1024**3))
+((free - total / 5 >= (capacity + 2) * 1024**3))
 srcmnt=$destination/source
 dstmnt=$destination/target
 mkdir "$srcmnt" "$dstmnt"
@@ -32,7 +37,7 @@ cleanup() {
   if ((dst_connected)); then qemu-nbd --disconnect /dev/nbd14; fi
 }
 trap cleanup EXIT
-qemu-img create -f qcow2 "$output" 250G
+qemu-img create -f qcow2 "$output" "${capacity}G"
 qemu-nbd --connect=/dev/nbd14 "$output"
 dst_connected=1
 printf 'label:gpt\nstart=2048,type=EBD0A0A2-B9E5-4433-87C0-68B6B72699C7\n' |
@@ -42,7 +47,7 @@ test -b /dev/nbd14p1
 mkfs.ntfs -F -Q -L PCG-WIN-GAMES /dev/nbd14p1
 ntfs-3g -o nodev,nosuid,noexec /dev/nbd14p1 "$dstmnt"
 mkdir -p "$dstmnt/SteamLibrary/steamapps/common"
-for pair in 3240220:25971420 271590:24129523; do
+for pair in "${builds[@]}"; do
   app=${pair%:*}
   build=${pair#*:}
   qemu-nbd --read-only --connect=/dev/nbd13 "$root/$app/$build/base.qcow2"
@@ -69,8 +74,9 @@ for pair in 3240220:25971420 271590:24129523; do
   printf 'Verified Windows payload %s build %s\n' "$app" "$build"
 done
 umount "$dstmnt"
+ntfsfix --no-action /dev/nbd14p1
 qemu-nbd --disconnect /dev/nbd14
 dst_connected=0
 qemu-img check "$output"
 chmod 0444 "$output"
-(cd "$destination"; sha256sum base.qcow2 > manifest.sha256)
+(cd "$destination"; sha256sum base.qcow2 > manifest.sha256.tmp; mv manifest.sha256.tmp manifest.sha256)

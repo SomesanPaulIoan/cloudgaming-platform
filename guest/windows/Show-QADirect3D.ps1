@@ -2,14 +2,27 @@
 [CmdletBinding()]
 param([Parameter(Mandatory)]
       [ValidatePattern('^http://10\.0\.2\.2:18751/[a-zA-Z0-9_-]{32}/whip$')][string]$Endpoint,
-      [switch]$LocalDxgi)
+      [switch]$LocalDxgi,
+      [switch]$Nvidia)
 $ErrorActionPreference = 'Stop'
+$AdapterIndex = -1
+if ($Nvidia) {
+    $inventory = Join-Path $env:TEMP 'cloudgaming-qa-graphics.json'
+    $adapters = @(Get-Content -Raw -LiteralPath $inventory | ConvertFrom-Json |
+        Where-Object {$_.Vendor -eq 4318 -and $_.Name -eq 'NVIDIA GeForce RTX 4090' -and
+                      -not $_.Software -and $_.D3D11 -eq '0x00000000'})
+    if ($adapters.Count -ne 1 -or $adapters[0].Index -lt 0 -or $adapters[0].Index -gt 15) {
+        throw 'Expected one enumerated hardware RTX 4090 render adapter.'
+    }
+    $AdapterIndex = [int]$adapters[0].Index
+}
 $root = [Environment]::GetEnvironmentVariable('GSTREAMER_1_0_ROOT_MSVC_X86_64','Machine')
 if (-not $root) { $root = 'C:\gstreamer\1.0\msvc_x86_64' }
 $gst = Join-Path $root 'bin\gst-launch-1.0.exe'
 $argsRender = @('-v','videotestsrc','is-live=true','pattern=ball','!',
  'video/x-raw,format=BGRA,width=1920,height=1080,framerate=60/1','!','d3d11upload','!',
- 'fpsdisplaysink','text-overlay=false','video-sink=d3d11videosink','fps-update-interval=1000','sync=true')
+ 'fpsdisplaysink','text-overlay=false',
+ "video-sink=`"d3d11videosink adapter=$AdapterIndex`"",'fps-update-interval=1000','sync=true')
 $renderLog = Join-Path $env:TEMP 'cloudgaming-direct3d-render.log'
 $probeLog = Join-Path $env:TEMP 'cloudgaming-direct3d-sender.log'
 $renderer = Start-Process $gst -ArgumentList $argsRender -PassThru -RedirectStandardOutput $renderLog
@@ -42,7 +55,7 @@ try {
     $test = Join-Path $PSScriptRoot 'Test-QAWebRtc.ps1'
     $sender = Start-Process "$PSHOME\powershell.exe" -WindowStyle Hidden -PassThru -RedirectStandardError $probeLog -ArgumentList @(
         '-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',('"{0}"' -f $test),
-        '-Endpoint',$Endpoint,'-PatternWindowPid',$renderer.Id,'-Direct3DPattern')
+        '-Endpoint',$Endpoint,'-PatternWindowPid',$renderer.Id,'-Direct3DPattern','-AdapterIndex',$AdapterIndex)
     $null=$sender.Handle
     if (-not $sender.WaitForExit(100000)) { throw 'Direct3D capture exceeded its deadline.' }
     exit $sender.ExitCode

@@ -5,7 +5,8 @@ param(
     [ValidatePattern('^http://10\.0\.2\.2:18751/[a-zA-Z0-9_-]{32}/whip$')]
     [string]$Endpoint,
     [ValidateRange(0,2147483647)][int]$PatternWindowPid = 0,
-    [switch]$Direct3DPattern
+    [switch]$Direct3DPattern,
+    [ValidateRange(-1,15)][int]$AdapterIndex = -1
 )
 $ErrorActionPreference = 'Stop'
 $root = [Environment]::GetEnvironmentVariable('GSTREAMER_1_0_ROOT_MSVC_X86_64','Machine')
@@ -25,7 +26,7 @@ if ($PatternWindowPid) {
     }
     $handle = $window.MainWindowHandle
     $probeLog = Join-Path $env:TEMP 'cloudgaming-wgc-probe.stderr'
-    $source = @('d3d11screencapturesrc','capture-api=wgc',"window-handle=$($handle.ToInt64())",
+    $source = @('d3d11screencapturesrc','capture-api=wgc',"adapter=$AdapterIndex","window-handle=$($handle.ToInt64())",
         '!','d3d11convert','!','video/x-raw(memory:D3D11Memory),format=NV12,width=1920,height=1080,framerate=60/1')
 }
 $pipeline = @('-v','whipclientsink','name=sender',"signaller::whip-endpoint=$Endpoint",'video-caps=video/x-h264','audio-caps=audio/x-opus'

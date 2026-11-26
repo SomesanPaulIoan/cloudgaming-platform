@@ -77,7 +77,7 @@ def run_payload(stream, file, *args, timeout=60, capture_errors=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock", "webrtc", "wgc", "d3d", "d3d-dxgi", "idle", "quiesce", "game-disk"))
+    parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock", "webrtc", "wgc", "d3d", "d3d-dxgi", "graphics", "steam-signin", "idle", "quiesce", "game-disk", "library"))
     parser.add_argument("--ticket", type=Path)
     args = parser.parse_args()
     if (args.action in {"webrtc", "wgc", "d3d"}) != bool(args.ticket):
@@ -85,7 +85,7 @@ def main():
     stream = channel()
     try:
         io = next(stream)
-        if args.action in {"webrtc", "wgc", "d3d", "d3d-dxgi"}:
+        if args.action in {"webrtc", "wgc", "d3d", "d3d-dxgi", "graphics", "steam-signin"}:
             ticket = args.ticket.read_text().strip() if args.ticket else "0" * 32
             if not re.fullmatch(r"[A-Za-z0-9_-]{32}", ticket):
                 raise ValueError("Invalid QA media capability")
@@ -95,7 +95,9 @@ def main():
                                            timeout=110, capture_errors=True)
             else:
                 upload_payload(io, "Test-QAWebRtc.ps1")
-                fixture = "Show-QADirect3D.ps1" if args.action.startswith("d3d") else "Show-QAWebRtcPattern.ps1"
+                fixture = {"graphics": "Test-QAGraphics.ps1", "steam-signin": "Test-QASteamSignIn.ps1",
+                           "d3d": "Show-QADirect3D.ps1",
+                           "d3d-dxgi": "Show-QADirect3D.ps1"}.get(args.action, "Show-QAWebRtcPattern.ps1")
                 upload_payload(io, fixture)
                 command = r'''
 $ErrorActionPreference='Stop'
@@ -119,7 +121,7 @@ foreach ($file in @('__FIXTURE__','Test-QAWebRtc.ps1')) {
     Copy-Item -LiteralPath (Join-Path $source $file) -Destination (Join-Path $dir $file) -Force
 }
 $agent = Join-Path $dir '__FIXTURE__'
-$cmd = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $agent + '" -Endpoint __ENDPOINT____EXTRA__'
+$cmd = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $agent + '"__ARGS__'
 $action = New-ScheduledTaskAction -Execute "$PSHOME\powershell.exe" -Argument $cmd
 $principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Limited
 $settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::FromMinutes(2)) -MultipleInstances IgnoreNew
@@ -137,7 +139,9 @@ try {
     Stop-ScheduledTask -TaskName $name -TaskPath $path -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $name -TaskPath $path -Confirm:$false
 }
-'''.replace("__ENDPOINT__", endpoint).replace("__FIXTURE__", fixture).replace("__EXTRA__", " -LocalDxgi" if args.action == "d3d-dxgi" else "")
+'''.replace("__FIXTURE__", fixture).replace("__ARGS__", "" if args.action in {"graphics", "steam-signin"} else
+    (" -Endpoint " + endpoint + {"d3d": " -Nvidia",
+        "d3d-dxgi": " -LocalDxgi -Nvidia"}.get(args.action, "")))
                 code, output = run(io, POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
                                    command, timeout=130, capture_errors=True)
             if code:
@@ -156,6 +160,12 @@ $revision = if (Test-Path $fence) { (Get-Content -Raw $fence | ConvertFrom-Json)
             if code:
                 raise RuntimeError("Pearl seat command failed. " + output[:600])
             print(json.dumps(json.loads(output)))
+            return
+        if args.action == "library":
+            code, result = run_payload(io, "Test-QAWindowsLibrary.ps1", capture_errors=True)
+            if code:
+                raise RuntimeError("Windows library inventory failed. " + result[:600])
+            print(json.dumps(json.loads(result)))
             return
         if args.action == "game-disk":
             code, output = run_payload(io, "Initialize-QAGameDisk.ps1", capture_errors=True)
