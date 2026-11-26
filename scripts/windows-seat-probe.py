@@ -77,11 +77,71 @@ def run_payload(stream, file, *args, timeout=60, capture_errors=False):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock"))
+    parser.add_argument("action", choices=("status", "activate", "network", "gpu", "nvenc", "pearl", "cycle", "sync-clock", "webrtc", "wgc"))
+    parser.add_argument("--ticket", type=Path)
     args = parser.parse_args()
+    if (args.action in {"webrtc", "wgc"}) != bool(args.ticket):
+        parser.error("A private QA ticket is required for WebRTC probes")
     stream = channel()
     try:
         io = next(stream)
+        if args.action in {"webrtc", "wgc"}:
+            ticket = args.ticket.read_text().strip()
+            if not re.fullmatch(r"[A-Za-z0-9_-]{32}", ticket):
+                raise ValueError("Invalid QA media capability")
+            endpoint = "http://10.0.2.2:18751/" + ticket + "/whip"
+            if args.action == "webrtc":
+                code, output = run_payload(io, "Test-QAWebRtc.ps1", "-Endpoint", endpoint,
+                                           timeout=110, capture_errors=True)
+            else:
+                upload_payload(io, "Test-QAWebRtc.ps1")
+                upload_payload(io, "Show-QAWebRtcPattern.ps1")
+                command = r'''
+$ErrorActionPreference='Stop'
+$identity = (Get-CimInstance Win32_ComputerSystem).UserName
+if ($identity -notmatch '\\pcgqa$') { throw 'The guest must be signed in as the local QA operator.' }
+$path = '\CloudGamingV2\'
+$name = 'WebRTC-Window-QA'
+if (Get-ScheduledTask -TaskPath $path -TaskName $name -ErrorAction SilentlyContinue) {
+    throw 'The prior interactive probe has not been cleaned up.'
+}
+$source = Join-Path $env:ProgramData 'CloudGamingV2'
+$dir = Join-Path $env:ProgramData 'CloudGamingV2-Pattern'
+if (-not (Test-Path -LiteralPath $dir)) { New-Item -ItemType Directory -Path $dir | Out-Null }
+if ((Get-Item -LiteralPath $dir).Attributes -band [IO.FileAttributes]::ReparsePoint) {
+    throw 'Unexpected QA pattern directory.'
+}
+$sid = [Security.Principal.NTAccount]::new($identity).Translate([Security.Principal.SecurityIdentifier]).Value
+& icacls.exe $dir '/inheritance:r' '/grant:r' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' "*${sid}:(OI)(CI)RX" | Out-Null
+if ($LASTEXITCODE -ne 0) { throw 'QA pattern ACL were not applied.' }
+foreach ($file in @('Show-QAWebRtcPattern.ps1','Test-QAWebRtc.ps1')) {
+    Copy-Item -LiteralPath (Join-Path $source $file) -Destination (Join-Path $dir $file) -Force
+}
+$agent = Join-Path $dir 'Show-QAWebRtcPattern.ps1'
+$cmd = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $agent + '" -Endpoint __ENDPOINT__'
+$action = New-ScheduledTaskAction -Execute "$PSHOME\powershell.exe" -Argument $cmd
+$principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive -RunLevel Limited
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::FromMinutes(2)) -MultipleInstances IgnoreNew
+Register-ScheduledTask -TaskName $name -TaskPath $path -Action $action -Principal $principal -Settings $settings | Out-Null
+try {
+    Start-ScheduledTask -TaskName $name -TaskPath $path
+    Start-Sleep -Seconds 3
+    for ($i=0; $i -lt 105; $i++) {
+        if ((Get-ScheduledTask -TaskName $name -TaskPath $path).State -ne 'Running') { break }
+        Start-Sleep -Seconds 1
+    }
+    $result = (Get-ScheduledTaskInfo -TaskName $name -TaskPath $path).LastTaskResult
+    if ($result -ne 0) { throw "Interactive test task exit $result" }
+} finally {
+    Stop-ScheduledTask -TaskName $name -TaskPath $path -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $name -TaskPath $path -Confirm:$false
+}
+'''.replace("__ENDPOINT__", endpoint)
+                code, output = run(io, POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
+                                   command, timeout=130, capture_errors=True)
+            if code:
+                raise RuntimeError(output.replace(ticket, "[probe]")[:2800])
+            return
         if args.action == "gpu":
             code, result = run(io, r"C:\Windows\System32\nvidia-smi.exe",
                                "--query-gpu=name,uuid,driver_version", "--format=csv,noheader")

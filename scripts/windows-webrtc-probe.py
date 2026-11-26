@@ -1,0 +1,192 @@
+"""Single-use local WHIP answer broker for the isolated Windows/browser QA probe."""
+import argparse
+import json
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+import secrets
+from tempfile import NamedTemporaryFile
+from threading import Condition
+
+SDP_LIMIT = 64 * 1024
+PAGE = b"""<!doctype html><meta charset=utf-8><title>Windows QA media probe</title>
+<button id="fullscreen" type="button">Fullscreen</button>
+<video muted autoplay playsinline></video>
+<script>
+document.getElementById("fullscreen").onclick = async () => {
+    const player = document.querySelector("video");
+    try {
+        await player.requestFullscreen();
+        window.fullscreenVerified = document.fullscreenElement === player;
+        await document.exitFullscreen();
+    } catch {
+        window.fullscreenVerified = false;
+    }
+};
+window.result = (async () => {
+    const pc = new RTCPeerConnection({iceServers: []});
+    const stream = new MediaStream();
+    const player = document.querySelector('video');
+    pc.ontrack = ({track}) => { stream.addTrack(track); player.srcObject = stream; };
+    const offer = await fetch('offer', {cache: 'no-store'});
+    if (!offer.ok) throw new Error('Missing offer: ' + offer.status);
+    await pc.setRemoteDescription({type: 'offer', sdp: await offer.text()});
+    await pc.setLocalDescription(await pc.createAnswer());
+    await new Promise((resolve, reject) => {
+        const timer = setTimeout(() => reject(new Error('ICE gathering timed out.')), 7000);
+        function ready() {
+            if (pc.iceGatheringState === 'complete') {
+                clearTimeout(timer);
+                pc.removeEventListener('icegatheringstatechange', ready);
+                resolve();
+            }
+        }
+        pc.addEventListener('icegatheringstatechange', ready);
+        ready();
+    });
+    const reply = await fetch('answer', {method: 'POST', headers: {'Content-Type': 'application/sdp'},
+        body: pc.localDescription.sdp});
+    if (!reply.ok) throw new Error('Answer rejected: ' + reply.status);
+    const intervals = [];
+    let previous = null;
+    function frame(_now, info) {
+        if (previous && info.presentedFrames === previous.presentedFrames + 1) {
+            intervals.push(info.expectedDisplayTime - previous.expectedDisplayTime);
+        }
+        previous = info;
+        player.requestVideoFrameCallback(frame);
+    }
+    player.requestVideoFrameCallback(frame);
+    for (let i=0; i<60; i++) {
+        const records = await pc.getStats();
+        const entry = [...records.values()].find(s => s.type === 'inbound-rtp' && s.kind === 'video');
+        const audio = [...records.values()].find(s => s.type === 'inbound-rtp' && s.kind === 'audio');
+        const transport = entry && records.get(entry.transportId);
+        const pair = transport && records.get(transport.selectedCandidatePairId);
+        if (entry?.framesDecoded >= 240 && audio?.packetsReceived > 0 && pair?.state === 'succeeded') {
+            const local = records.get(pair.localCandidateId);
+            const remote = records.get(pair.remoteCandidateId);
+            intervals.sort((a, b) => a - b);
+            const p99 = intervals[Math.min(intervals.length - 1, Math.floor(intervals.length * .99))];
+            return {presentationIntervals: intervals.length, presentationP99Ms: p99,
+                consecutiveGapsAbove50Ms: intervals.filter(gap => gap > 50).length,
+                decodedFrames: entry.framesDecoded, resolution: [player.videoWidth, player.videoHeight],
+                codec: records.get(entry.codecId)?.mimeType, audioPackets: audio.packetsReceived,
+                localIce: local?.candidateType, remoteIce: remote?.candidateType,
+                protocol: local?.protocol, nominated: pair.nominated, connectionState: pc.connectionState,
+                receiverFps: entry.framesPerSecond, rttMs: pair.currentRoundTripTime * 1000,
+                audioCodec: records.get(audio.codecId)?.mimeType};
+        }
+        await new Promise(resolve => setTimeout(resolve, 500));
+    }
+    throw new Error('No usable media. ICE ' + pc.iceConnectionState);
+})();
+</script>"""
+
+
+def sdp_summary(data):
+    lines = data.splitlines()
+    return {"media": [line.decode("ascii", "replace").split()[0:4] for line in lines if line.startswith(b"m=")],
+            "directions": [line[2:].decode("ascii") for line in lines
+                           if line in (b"a=sendonly", b"a=recvonly", b"a=inactive", b"a=sendrecv")],
+            "candidates": sum(line.startswith(b"a=candidate:") for line in lines),
+            "mdns": sum(b".local " in line and line.startswith(b"a=candidate:") for line in lines)}
+
+
+class Probe(ThreadingHTTPServer):
+    def __init__(self, port, ticket, peer_port_file=None):
+        super().__init__(("127.0.0.1", port), Handler)
+        self.prefix = "/" + ticket + "/"
+        self.condition = Condition()
+        self.offer = self.answer = None
+        self.peer_port_file = peer_port_file
+
+
+class Handler(BaseHTTPRequestHandler):
+    def log_message(self, *_args):
+        # HTTP paths carry the one-time per-probe capability.
+        pass
+
+    def reply(self, code, body=b"", content_type="text/plain", **headers):
+        self.send_response(code)
+        self.send_header("Content-Type", content_type)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Cache-Control", "no-store")
+        for key, value in headers.items():
+            self.send_header(key, value)
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_GET(self):
+        if self.path == self.server.prefix:
+            return self.reply(200, PAGE, "text/html")
+        if self.path != self.server.prefix + "offer":
+            return self.reply(404)
+        with self.server.condition:
+            if not self.server.condition.wait_for(lambda: self.server.offer, timeout=65):
+                return self.reply(504)
+            return self.reply(200, self.server.offer, "application/sdp")
+
+    def do_POST(self):
+        asset = self.path.removeprefix(self.server.prefix)
+        if not self.path.startswith(self.server.prefix) or asset not in {"whip", "answer"}:
+            return self.reply(404)
+        if self.headers.get_content_type() != "application/sdp":
+            return self.reply(415)
+        size = self.headers.get("Content-Length", "")
+        if not size.isdecimal() or not 1 <= int(size) <= SDP_LIMIT:
+            return self.reply(400)
+        self.connection.settimeout(5)
+        data = self.rfile.read(int(size))
+        if not data.startswith(b"v=0") or b"\nm=video " not in data:
+            return self.reply(400)
+        with self.server.condition:
+            if asset == "answer":
+                if not self.server.offer or self.server.answer:
+                    return self.reply(409)
+                if self.server.peer_port_file is not None:
+                    ports = set()
+                    for line in data.splitlines():
+                        if line.startswith(b"a=candidate:"):
+                            fields = line.split()
+                            if (len(fields) >= 8 and fields[2].lower() == b"udp" and
+                                    fields[4] == b"31.97.46.227" and fields[5].isdigit()):
+                                port = int(fields[5])
+                                if 1024 <= port <= 65535:
+                                    ports.add(port)
+                    if len(ports) != 1:
+                        return self.reply(422)
+                    with NamedTemporaryFile(dir=self.server.peer_port_file.parent, delete=False, mode="w") as target:
+                        target.write(str(ports.pop()) + "\n")
+                    Path(target.name).replace(self.server.peer_port_file)
+                self.server.answer = data
+                print("Browser answer", json.dumps(sdp_summary(data)), flush=True)
+                self.server.condition.notify_all()
+                return self.reply(204)
+            if self.server.offer:
+                return self.reply(409)
+            self.server.offer = data
+            print("Windows offer", json.dumps(sdp_summary(data)), flush=True)
+            self.server.condition.notify_all()
+            if not self.server.condition.wait_for(lambda: self.server.answer, timeout=20):
+                return self.reply(504)
+            return self.reply(201, self.server.answer, "application/sdp",
+                              Location=self.server.prefix + "resource")
+
+    def do_DELETE(self):
+        self.reply(204 if self.path == self.server.prefix + "resource" else 404)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("capability", type=Path)
+    parser.add_argument("--hostinger-peer-port", type=Path)
+    args = parser.parse_args()
+    ticket = secrets.token_urlsafe(24)
+    with Probe(18751, ticket, args.hostinger_peer_port) as server:
+        with NamedTemporaryFile(dir=args.capability.parent, delete=False, mode="w") as output:
+            output.write(ticket + "\n")
+        Path(output.name).replace(args.capability)
+        try:
+            server.serve_forever()
+        finally:
+            args.capability.unlink(missing_ok=True)
