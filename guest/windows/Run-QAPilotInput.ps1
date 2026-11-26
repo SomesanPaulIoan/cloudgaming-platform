@@ -76,6 +76,9 @@ $accepted = 0
 $received = 0
 $focused = 0
 $attempted = 0
+$maxAge = 0
+$totalAge = 0
+$ageSamples = 0
 $activationRequested = $false
 $receipt = Join-Path $env:TEMP "cloudgaming-qa-input-status.txt"
 Set-Content -LiteralPath $receipt -Value "READY"
@@ -111,6 +114,11 @@ try {
             $last = [Math]::Max($last,[long]$state.seq)
         } elseif ($state.seq -gt $last) {
             $last = [long]$state.seq
+            if ($null -ne $state.age_ms) {
+                $maxAge = [Math]::Max($maxAge, [int]$state.age_ms)
+                $totalAge += [int]$state.age_ms
+                $ageSamples++
+            }
             foreach ($key in @($held | Where-Object {$_ -notin $state.keys})) {
                 $null = [QAPilotInput]::Keyboard($key,$false)
                 $null = $held.Remove($key)
@@ -134,5 +142,6 @@ try {
 } finally {
     Release-Input
     $client.Dispose()
-    Set-Content -LiteralPath $receipt -Value ("RELEASED accepted=$accepted attempted=$attempted received=$received focused=$focused")
+    $meanAge = if ($ageSamples) { [Math]::Round($totalAge / $ageSamples, 1) } else { $null }
+    Set-Content -LiteralPath $receipt -Value ("RELEASED accepted=$accepted attempted=$attempted received=$received focused=$focused inputQueueSamples=$ageSamples inputQueueMeanMs=$meanAge inputQueueMaxMs=$maxAge")
 }

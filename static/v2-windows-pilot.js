@@ -15,6 +15,56 @@ const buffer = document.querySelector('#pilot-buffer');
 const diagnostics = document.querySelector('#pilot-diagnostics');
 const statsOutput = document.querySelector('#pilot-stats');
 
+const frameSamples = [];
+const connectionSamples = [];
+const inputSamples = [];
+function record(samples, value, limit) {
+  samples.push(value);
+  if (samples.length > limit) samples.shift();
+}
+
+let callbackId;
+let priorFrame;
+function trackPresentation(_now, frame) {
+  callbackId = undefined;
+  if (!diagnostics?.open) return;
+  const consecutive = priorFrame && frame.presentedFrames === priorFrame.presentedFrames + 1;
+  const gap = (value, previous) => consecutive && Number.isFinite(value) && Number.isFinite(previous)
+    ? value - previous : null;
+  record(frameSamples, {
+    at: Math.round(frame.presentationTime),
+    rtp: frame.rtpTimestamp,
+    displayGapMs: gap(frame.expectedDisplayTime, priorFrame?.expectedDisplayTime),
+    receiveGapMs: gap(frame.receiveTime, priorFrame?.receiveTime),
+    receiveToDisplayMs: Number.isFinite(frame.receiveTime) ? frame.expectedDisplayTime - frame.receiveTime : null,
+    captureToDisplayMs: Number.isFinite(frame.captureTime) ? frame.expectedDisplayTime - frame.captureTime : null,
+    decodeMs: Number.isFinite(frame.processingDuration) ? 1000 * frame.processingDuration : null,
+    missedCallbacks: priorFrame ? Math.max(0, frame.presentedFrames - priorFrame.presentedFrames - 1) : 0,
+  }, 900);
+  priorFrame = frame;
+  callbackId = video.requestVideoFrameCallback(trackPresentation);
+}
+diagnostics?.addEventListener('toggle', () => {
+  priorFrame = undefined;
+  if (diagnostics.open && 'requestVideoFrameCallback' in video && callbackId === undefined) {
+    callbackId = video.requestVideoFrameCallback(trackPresentation);
+  }
+  if (!diagnostics.open && callbackId !== undefined) {
+    video.cancelVideoFrameCallback(callbackId);
+    callbackId = undefined;
+  }
+});
+document.querySelector('#pilot-export')?.addEventListener('click', () => {
+  const data = {version: 1, at: new Date().toISOString(), frames: frameSamples,
+    connection: connectionSamples, inputHttp: inputSamples};
+  const url = URL.createObjectURL(new Blob([JSON.stringify(data)], {type: 'application/json'}));
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'cloudgaming-pilot-diagnostic.json';
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+});
+
 function applyBuffer() {
   const receiver = peer?.getReceivers().find(item => item.track?.kind === 'video');
   if (!receiver || !buffer) return;
@@ -56,6 +106,14 @@ setInterval(async () => {
         fps = 1000 * (stream.framesDecoded - previous.framesDecoded) / (stream.timestamp - previous.timestamp);
       }
     }
+    record(connectionSamples, {
+      at: Math.round(performance.now()), fps, rttMs: pair?.currentRoundTripTime * 1000,
+      jitterMs: stream.jitter * 1000, bufferMs: actual, bufferTargetMs: target,
+      bytesReceived: stream.bytesReceived, framesReceived: stream.framesReceived,
+      framesDecoded: stream.framesDecoded, framesDropped: stream.framesDropped,
+      packetsLost: stream.packetsLost, nackCount: stream.nackCount,
+      decoder: stream.decoderImplementation, selectedBuffer: buffer?.value || 'auto',
+    }, 240);
     statsOutput.textContent = [
       'Decodare ' + (Number.isFinite(fps) ? fps.toFixed(1) + ' FPS' : '—'),
       'RTT ' + ms(pair?.currentRoundTripTime * 1000),
@@ -145,6 +203,7 @@ async function connect() {
     if (!offer) throw new Error('Windows nu a trimis oferta media în timpul disponibil.');
     const connection = new RTCPeerConnection({iceServers: [{urls: player.dataset.stun}]});
     peer = connection;
+    priorFrame = undefined;
     const media = new MediaStream();
     peer.ontrack = event => {
       applyBuffer();
@@ -230,14 +289,20 @@ if (player.dataset.input === '1') {
     dy = 0;
     pendingRelease = false;
     inflight = true;
+    const sentAt = performance.now();
+    let code = null;
     try {
-      await fetch('/qa/windows-input', {
+      const response = await fetch('/qa/windows-input', {
         method: 'POST', headers: {'Content-Type': 'application/json'},
         body: JSON.stringify(packet), keepalive: release, signal: AbortSignal.timeout(350),
       });
+      code = response.status;
     } catch {
       // Windows releases held controls independently when the heartbeat expires.
     } finally {
+      if (diagnostics?.open) record(inputSamples, {
+        at: Math.round(sentAt), durationMs: performance.now() - sentAt, http: code,
+      }, 300);
       inflight = false;
       if (pendingRelease) void flush();
     }

@@ -27,10 +27,12 @@ def submit(conn, account, session, generation, data):
 
 def read(conn, account, session, generation):
     row = conn.execute("""
-        SELECT i.sequence AS seq,i.keys,i.buttons,i.dx,i.dy FROM v2_windows_pilot_input i
+        SELECT i.sequence AS seq,i.keys,i.buttons,i.dx,i.dy,
+               greatest(0,round(extract(epoch FROM clock_timestamp()-i.updated_at)*1000))::integer AS age_ms
+        FROM v2_windows_pilot_input i
         JOIN v2_windows_pilot_signal p USING (session_id,generation)
         WHERE i.session_id=%s AND i.generation=%s AND p.account_id=%s
           AND p.revoked_at IS NULL AND p.expires_at>clock_timestamp()
           AND i.updated_at>clock_timestamp()-interval '350 milliseconds'
     """, (session, generation, account)).fetchone()
-    return row or {"seq": -1, "keys": [], "buttons": 0, "dx": 0, "dy": 0}
+    return row or {"seq": -1, "keys": [], "buttons": 0, "dx": 0, "dy": 0, "age_ms": None}
