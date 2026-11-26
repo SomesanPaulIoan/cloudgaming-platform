@@ -153,3 +153,14 @@ Rollback hardware: opriți unitatea tranzitorie; wrapperul așteaptă terminarea
 A treia pornire a atașat ambele funcții PCI ale plăcii în guest, confirmate de QEMU prin grupul VFIO 49 și de Windows prin UUID-ul fizic și driverul NVIDIA 621.40. Au fost observate două erori separate în conectarea minerului: DNS-ul libslirp folosea resolverul implicit și ceasul guestului avea un decalaj de aproximativ opt ore, raportat de pool ca `E_TLS_ENROLL_CLOCK_SKEW`. S-a configurat DNS explicit pe adaptorul QA, fără a deschide acces intern, și s-au sincronizat ora și fusul Windows prin QEMU Guest Agent. Proba a confirmat DNS pentru pool, TCP 443 și abatere de 6 ms imediat după sincronizare.
 
 Controllerul Windows a trecut ciclul real Resume → Quiesce după corectarea înlocuirii atomice a fișierului de revizie în PowerShell. Pornirea procesului a fost observată după 3.291 ms. Quiesce a confirmat lipsa procesului, task dezactivat și VRAM de 11 MiB după 11.890 ms. Această probă validează comanda de slot, fără sesiune de joc.
+
+| Probă reală | Rezultat |
+|---|---|
+| Windows și RTX 4090 | Windows a enumerat UUID-ul fizic al slotului 01, driver NVIDIA 621.40 |
+| NVENC D3D11 H.264 P3 | Sursă de test de 120 cadre la 1080p60, 68.298 octeți H.264 produși în 3,907 s. Pluginul GStreamer `webrtcsink` a fost detectat. |
+| Pearl Windows 2.4.2, VFIO | 91,4 s, 8 eșantioane de hashrate între 277,55 și 288,03 TH/s, mediană 281,405 TH/s. Media a 25 de eșantioane după pornire a fost 271,75 W și 69,49 °C. Zero ACK-uri de acceptare sau respingere în fereastră. |
+| Pearl Ubuntu 2.3.7, aceeași placă | 270,23 TH/s median local, 272,15 W, 69,25 °C, 8 acceptări și 0 respingeri în circa 11 minute. |
+
+Probele diferă ca durată și versiune a minerului. Ele demonstrează computație CUDA în Windows și controlul taskului, dar nu confirmă echivalență economică, temperaturi stabile pe termen lung sau eligibilitate pentru `IDLE_MINING`. La finalul probei, taskul Windows a fost confirmat dezactivat, cu zero procese miner rămase. Proba NVENC a folosit o sursă de test, nu captură GTA. WebRTC în Chrome extern, input, audio, izolare la schimbarea utilizatorului, jocurile Ready-to-Play și timpii până în joc rămân nevalidate. Pilotul nu a fost oferit utilizatorilor sau extins la alte GPU-uri.
+
+Guestul a fost oprit controlat. Unitatea pilot a înregistrat un vârf de memorie de 16,1 GiB și zero swap. Driverul NVIDIA Ubuntu și minerul slotului 01 au fost restaurate. Primul share acceptat după restart a fost confirmat în logurile minerului; abia apoi a fost eliberat holdul. La verificarea finală, control plane-ul a raportat zero holduri active și cinci GPU-uri disponibile pe Rig 2. Celelalte patru containere au păstrat timestampurile de pornire, jurnalul VFIO și namespace-ul QA au fost curățate, iar endpointul de sănătate comercial a rămas disponibil.

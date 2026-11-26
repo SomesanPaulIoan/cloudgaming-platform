@@ -24,7 +24,7 @@ $timer = [Diagnostics.Stopwatch]::StartNew()
 $pipeline = @('-q','videotestsrc','num-buffers=120','pattern=ball','!',
     'video/x-raw,format=NV12,width=1920,height=1080,framerate=60/1','!','d3d11upload','!',
     'nvd3d11h264enc','preset=p3','bitrate=15000','bframes=0','zerolatency=true','!',
-    'h264parse','!','video/x-h264,stream-format=byte-stream,alignment=au','!','filesink',"location=$out")
+    'h264parse','!','video/x-h264,stream-format=byte-stream,alignment=au','!','filesink',"location=$($out.Replace('\','/'))")
 $errorPath = "$out.stderr"
 $proc = Start-Process -FilePath (Join-Path $bin 'gst-launch-1.0.exe') -ArgumentList $pipeline -NoNewWindow -PassThru -RedirectStandardError $errorPath
 $null = $proc.Handle

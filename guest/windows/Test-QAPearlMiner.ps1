@@ -43,7 +43,11 @@ try {
     $rates = @($lines | ForEach-Object {
         if ($_ -match '\bproof_per_sec="?(\d+(?:\.\d+)?)\s+T(?:H)?/s') { [double]$Matches[1] }
     } | Sort-Object)
-    $rate = if ($rates.Count) { $rates[[int][math]::Floor(($rates.Count - 1) / 2)] } else { $null }
+    $rate = if ($rates.Count) {
+        $low = [int][math]::Floor(($rates.Count - 1) / 2)
+        $high = [int][math]::Ceiling(($rates.Count - 1) / 2)
+        ($rates[$low] + $rates[$high]) / 2
+    }
     @{ elapsed_ms = $timer.ElapsedMilliseconds; exit_code = $minerExit; gpu_samples = $records;
        accepted = @($lines -match '\bevent=submit\.ack\b.*\baccepted=true\b').Count;
        rejected = @($lines -match '\bevent=submit\.ack\b.*\baccepted=false\b').Count;
