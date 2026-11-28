@@ -130,6 +130,7 @@ def main():
     parser.add_argument("--pilot-dxgi", action="store_true")
     parser.add_argument("--pilot-data-channel", action="store_true")
     parser.add_argument("--gameplay-camera", action="store_true")
+    parser.add_argument("--pre-encoder", action="store_true")
     parser.add_argument("--resume-paused-story", action="store_true")
     args = parser.parse_args()
     if (args.action in {"webrtc", "wgc", "gta", "gta-default", "d3d", "gta-media-stop"}) != bool(args.ticket):
@@ -159,6 +160,8 @@ def main():
         parser.error("Opus requires audio")
     if args.pilot_input and args.action != "gta":
         parser.error("Pilot input is only available with the GTA sender")
+    if args.pre_encoder and not (args.action == "gta-local" and args.gameplay_camera):
+        parser.error("The pre-encoder probe requires the local gameplay camera")
     if args.gameplay_camera and args.action != "gta-local":
         parser.error("Camera motion is only available for local GTA comparisons")
     if args.resume_paused_story and not args.gameplay_camera:
@@ -387,7 +390,11 @@ try {
                         r' -ReceiptPath "C:\Users\pcgqa\AppData\Local\Temp\cloudgaming-gta-launch.json"'
                     )
                 elif args.action == "gta-local" and args.gameplay_camera:
-                    launch_args = " -GameplayCamera" + (" -ResumePausedStory" if args.resume_paused_story else "")
+                    launch_args = " -GameplayCamera"
+                    if args.resume_paused_story:
+                        launch_args += " -ResumePausedStory"
+                    if args.pre_encoder:
+                        launch_args += " -PreEncoder"
                 elif args.action in {"graphics", "gta-local", "steam-signin", "gta-stop"}:
                     launch_args = ""
                 elif args.action == "gta-display":

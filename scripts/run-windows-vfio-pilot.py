@@ -110,6 +110,8 @@ def main():
                    str(media / "virtio-win.iso"),
                    "303f7ae40dad495d6ae474fdc571df58958a4dbc5c37a522d80f9a203867949d",
                    str(ROOT / "runtime/tpm-root"), "--resume", "--qa-egress", "--guest-devices", "--vfio-slot-01"]
+        if os.environ.get("PCG_WINDOWS_QA_HYPERV_CLOCK") == "1":
+            command.append("--hyperv-clock")
         vm = None
         try:
             with lock("pcg-ubuntu-pci-transition", fcntl.LOCK_EX):

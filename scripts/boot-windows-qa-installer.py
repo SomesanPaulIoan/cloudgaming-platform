@@ -84,9 +84,11 @@ def qa_uplink():
 
 
 def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=False,
-        guest_devices=False, vfio_slot_01=False, seat_release=None):
+        guest_devices=False, vfio_slot_01=False, seat_release=None, hyperv_clock=False):
     if socket.gethostname().split(".")[0] != RIG or os.getuid() == 0:
         raise RuntimeError("Use the unprivileged development account on Rig 2")
+    if hyperv_clock and not (resume and vfio_slot_01 and qa_egress and guest_devices and not seat_release):
+        raise ValueError("Clock selection is restricted to the existing private Windows QA seat")
     if qa_egress and not resume:
         raise ValueError("Egress is reserved for the installed QA guest")
     os.umask(0o077)
@@ -215,7 +217,8 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
                             "--clear-groups", "--no-new-privs"]
             qemu = subprocess.Popen([*enter, *launcher, "qemu-system-x86_64",
                 "-name","pcg-v2-windows-installer","-machine","q35,accel=kvm,smm=on",
-                "-global","driver=cfi.pflash01,property=secure,value=on","-cpu","host",
+                "-global","driver=cfi.pflash01,property=secure,value=on","-cpu",
+                "host" + (",hv-time=on,hv-vpindex=on,hv-synic=on,hv-stimer=on" if hyperv_clock else ""),
                 "-m","16384","-smp","8,sockets=1,cores=8,threads=1","-no-user-config","-nodefaults",
                 "-drive","if=pflash,format=raw,unit=0,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.secboot.fd",
                 "-drive",f"if=pflash,format=raw,unit=1,file={vars_file}",
@@ -282,6 +285,7 @@ if __name__ == "__main__":
     cli.add_argument("--qa-egress",action="store_true")
     cli.add_argument("--guest-devices",action="store_true")
     cli.add_argument("--vfio-slot-01",action="store_true")
+    cli.add_argument("--hyperv-clock", action="store_true")
     cli.add_argument("--seat-release", nargs=4, metavar=("ROOT", "SESSION", "WINDOWS", "GAMES"))
     signal.signal(signal.SIGTERM,interrupted)
     raise SystemExit(run(**vars(cli.parse_args())))

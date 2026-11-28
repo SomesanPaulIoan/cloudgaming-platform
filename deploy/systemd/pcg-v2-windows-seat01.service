@@ -6,6 +6,7 @@ Requires=docker.service
 StartLimitIntervalSec=0
 
 [Service]
+Environment=PCG_WINDOWS_QA_HYPERV_CLOCK=1
 ExecStart=/usr/bin/python3 -B /home/paul-ioan-somesan-rig-ai-2/cloudgaming-v2/scripts/run-windows-vfio-pilot.py
 KillMode=mixed
 TimeoutStopSec=240
