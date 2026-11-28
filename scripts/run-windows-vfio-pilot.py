@@ -20,6 +20,10 @@ BDF = "0000:01:00.0"
 JOURNAL = Path("/run/pcg-v2-windows-slot-01/vfio.json")
 
 
+class StopRequested(Exception):
+    pass
+
+
 @contextmanager
 def lock(name, mode):
     with open(f"/run/lock/{name}.lock", "ab") as descriptor:
@@ -28,7 +32,7 @@ def lock(name, mode):
 
 
 def interrupted(_signum, _frame):
-    raise InterruptedError("Windows hardware pilot stopped")
+    raise StopRequested
 
 
 def restore(gpu, node):
@@ -71,12 +75,18 @@ def main():
                            ("private-cloud-gaming-01", fcntl.LOCK_EX)):
             locks.enter_context(lock(name, mode | fcntl.LOCK_NB))
         recovering = sys.argv[1:] == ["--restore"]
-        if JOURNAL.exists() != recovering:
+        releasing = sys.argv[1:] == ["--release"]
+        if (recovering and not JOURNAL.exists()) or (releasing and JOURNAL.exists()):
             raise RuntimeError("Unexpected recovery journal state")
         JOURNAL.parent.mkdir(mode=0o700, exist_ok=True)
-        gpu = PilotGPU.recover(JOURNAL, rig="rig2") if recovering else PilotGPU(BDF, JOURNAL, "rig2")
+        if JOURNAL.exists():
+            previous = PilotGPU.recover(JOURNAL, rig="rig2")
+            restore(previous, Path(f"/dev/vfio/{previous.group}"))
+            if recovering:
+                return
+        gpu = PilotGPU(BDF, JOURNAL, "rig2")
         node = Path(f"/dev/vfio/{gpu.group}")
-        if sys.argv[1:] == ["--release"]:
+        if releasing:
             gpu.preflight_miner()
             if node.exists():
                 raise RuntimeError("VFIO group is still available to a guest")
@@ -92,9 +102,6 @@ def main():
                        for line in (logs.stdout + logs.stderr).splitlines()):
                 raise RuntimeError("Pool has not acknowledged a share since the miner restart")
             subprocess.run([*control, "release"], check=True, timeout=10)
-            return
-        if recovering:
-            restore(gpu, node)
             return
         media = ROOT / "runtime/windows-media"
         command = ["sudo", "-n", "-u", owner, "/usr/bin/python3",
@@ -117,12 +124,14 @@ def main():
             vm = subprocess.Popen(command, start_new_session=True)
             if vm.wait():
                 raise RuntimeError("Windows pilot exited unsuccessfully")
+        except StopRequested:
+            pass
         finally:
             signal.signal(signal.SIGTERM, signal.SIG_IGN)
             signal.signal(signal.SIGINT, signal.SIG_IGN)
             if vm and vm.poll() is None:
-                os.killpg(vm.pid, signal.SIGTERM)
-                vm.wait(timeout=30)
+                vm.terminate()
+                vm.wait(timeout=90)
             if JOURNAL.exists():
                 restore(gpu, node)
 

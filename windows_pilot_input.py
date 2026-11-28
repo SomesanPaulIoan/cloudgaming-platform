@@ -1,11 +1,15 @@
 """Validated, short-lived keyboard and mouse state for the GTA pilot."""
+from time import monotonic
+
 from windows_pilot_signaling import active, SignalingConflict
 
 # No Windows key, Alt, Ctrl, Tab, function keys or system shortcuts.
 KEYS = frozenset((*range(48, 58), *range(65, 91), 13, 16, 27, 32, 37, 38, 39, 40))
 
 
-def submit(conn, account, session, generation, data):
+def submit(conn, account, session, generation, data, *, arrived_at=None):
+    if arrived_at is None:
+        arrived_at = monotonic()
     sequence, keys, buttons, dx, dy = (data.get(k) for k in ("seq", "keys", "buttons", "dx", "dy"))
     if (type(sequence) is not int or not 0 <= sequence < 2**53 or
             not isinstance(keys, list) or len(keys) > 12 or
@@ -16,13 +20,18 @@ def submit(conn, account, session, generation, data):
     row = active(conn, account, session)
     if row is None or row["generation"] != generation or row["answer"] is None:
         raise SignalingConflict("Sesiunea de input nu este activă.")
+    # Count live authorization and database wait as part of the packet's age.
+    age_ms = max(0, (monotonic() - arrived_at) * 1000)
+    if age_ms >= 350:
+        return
     conn.execute("""
-        INSERT INTO v2_windows_pilot_input VALUES (%s,%s,%s,clock_timestamp(),%s,%s,%s,%s)
+        INSERT INTO v2_windows_pilot_input VALUES (%s,%s,%s,
+            clock_timestamp() - (%s * interval '1 millisecond'),%s,%s,%s,%s)
         ON CONFLICT (session_id,generation) DO UPDATE SET sequence=excluded.sequence,
             updated_at=excluded.updated_at, keys=excluded.keys, buttons=excluded.buttons,
             dx=excluded.dx, dy=excluded.dy
         WHERE v2_windows_pilot_input.sequence < excluded.sequence
-    """, (session, generation, sequence, sorted(set(keys)), buttons, dx, dy))
+    """, (session, generation, sequence, age_ms, sorted(set(keys)), buttons, dx, dy))
 
 
 def read(conn, account, session, generation):

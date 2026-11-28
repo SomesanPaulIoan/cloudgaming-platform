@@ -1,6 +1,8 @@
 """Game-first preview, activated only for QA administrators."""
 import os
-from time import time
+import base64
+import hmac
+from time import monotonic, time
 import re
 from ipaddress import IPv4Address
 from uuid import uuid4
@@ -35,7 +37,27 @@ def pilot_settings():
         return None
     if not ip.is_global or ip.is_multicast or not re.fullmatch(r"stun:[A-Za-z0-9.-]+:[0-9]{1,5}", stun):
         return None
-    return {"peer": peer, "stun": stun}
+    direct_peer = os.environ.get("PCG_V2_WINDOWS_PILOT_DIRECT_IPV4")
+    direct_stun = os.environ.get("PCG_V2_WINDOWS_PILOT_DIRECT_STUN", "")
+    try:
+        direct = IPv4Address(direct_peer) if direct_peer else None
+    except ValueError:
+        direct = None
+    if (os.environ.get("PCG_V2_WINDOWS_PILOT_RELAY") != "1" or not direct or
+            not direct.is_global or direct.is_multicast or direct == ip or
+            not re.fullmatch(r"stun:[A-Za-z0-9.-]+:[0-9]{1,5}", direct_stun)):
+        direct = None
+    return {"peer": peer, "stun": stun, "direct_peer": str(direct) if direct else "",
+            "direct_stun": direct_stun if direct else ""}
+
+
+def pilot_relay_credentials(job, peer):
+    key = os.environ.get("PCG_V2_WINDOWS_PILOT_TURN_SECRET", "")
+    if not re.fullmatch(r"[a-f0-9]{64}", key):
+        abort(503, "Relay-ul pilot nu este configurat.")
+    username = f"{int(job['expires_at'].timestamp())}:{job['session_id']}"
+    credential = base64.b64encode(hmac.digest(key.encode(), username.encode(), "sha1")).decode()
+    return {"urls": f"turn:{peer}:27050?transport=udp", "username": username, "credential": credential}
 
 
 @bp.get("/qa/windows-pilot")
@@ -44,7 +66,12 @@ def windows_player():
     settings = pilot_settings()
     if settings is None:
         abort(404)
-    return render_template("v2-windows-pilot.html", input_enabled=os.environ.get("PCG_V2_WINDOWS_PILOT_INPUT") == "1", **settings)
+    return render_template("v2-windows-pilot.html",
+                           input_enabled=os.environ.get("PCG_V2_WINDOWS_PILOT_INPUT") == "1",
+                           data_channel=os.environ.get("PCG_V2_WINDOWS_PILOT_DATA_CHANNEL") == "1",
+                           media_profiles=os.environ.get("PCG_V2_WINDOWS_PILOT_MEDIA_PROFILES") == "1",
+                           relay_enabled=os.environ.get("PCG_V2_WINDOWS_PILOT_RELAY") == "1",
+                           **settings)
 
 
 @bp.after_request
@@ -89,7 +116,8 @@ def windows_input():
     from windows_pilot_signaling import SignalingConflict
 
     guard()
-    if pilot_settings() is None or os.environ.get("PCG_V2_WINDOWS_PILOT_INPUT") != "1":
+    if (pilot_settings() is None or os.environ.get("PCG_V2_WINDOWS_PILOT_INPUT") != "1" or
+            os.environ.get("PCG_V2_WINDOWS_PILOT_DATA_CHANNEL") == "1"):
         abort(404)
     data = body()
     try:
@@ -97,7 +125,8 @@ def windows_input():
         if type(generation) is not int or not 1 <= generation <= 2147483647:
             raise ValueError
         with db() as conn:
-            submit(conn, g.account["id"], UUID(data["session_id"]), generation, data)
+            submit(conn, g.account["id"], UUID(data["session_id"]), generation, data,
+                   arrived_at=request.environ.get("cloudgaming.input_arrived_at", monotonic()))
     except (KeyError, TypeError, ValueError, AttributeError):
         abort(400, "Input invalid.")
     except SignalingConflict:
@@ -118,16 +147,34 @@ def windows_signal():
         abort(404)
     data = body()
     action = data.get("action")
+    relay = os.environ.get("PCG_V2_WINDOWS_PILOT_RELAY") == "1"
     try:
+        profile = data.get("media_profile") if action in {"start", "restart"} else None
+        if profile is not None and (
+            not isinstance(profile, str) or profile not in signaling.MEDIA_PROFILES or
+            os.environ.get("PCG_V2_WINDOWS_PILOT_MEDIA_PROFILES") != "1"
+        ):
+            abort(400, "Profil media invalid.")
+        if action in {"start", "answer"} or profile == signaling.GOLDEN_PROFILE:
+            settings = pilot_settings()
+            if settings is None:
+                abort(404)
+            if profile == signaling.GOLDEN_PROFILE and relay and not settings["direct_peer"]:
+                abort(400, "Traseul direct GOLDEN PERFORMANCE nu este configurat.")
         with db() as conn:
             if action == "start":
-                if pilot_settings() is None:
-                    abort(404)
-                job = signaling.start(conn, g.account["id"])
+                job = signaling.start(conn, g.account["id"], profile or "synchronized")
                 state = signaling.active(conn, g.account["id"], job["session_id"])
-                return jsonify(**job, answered=bool(state["answer"]))
+                return jsonify(**job, answered=bool(state["answer"]), media_profile=state["media_profile"],
+                               relay=pilot_relay_credentials(job, settings["peer"]) if relay else None)
             session_id = UUID(data["session_id"])
             account_id = g.account["id"]
+            if action == "drained":
+                row = conn.execute("""
+                    SELECT released_at IS NOT NULL AS drained FROM v2_windows_pilot_signal
+                    WHERE session_id=%s AND account_id=%s
+                """, (session_id, account_id)).fetchone()
+                return jsonify(drained=row is None or row["drained"])
             if action == "revoke":
                 if not signaling.revoke(conn, account_id, session_id):
                     abort(404)
@@ -136,16 +183,19 @@ def windows_signal():
                 row = signaling.active(conn, account_id, session_id)
                 if row is None:
                     abort(404)
-                return jsonify(generation=row["generation"], offer=row["offer"])
+                return jsonify(generation=row["generation"], offer=row["offer"], media_profile=row["media_profile"])
             if action == "answer" and type(data.get("generation")) is int:
-                peer = os.environ.get("PCG_V2_WINDOWS_PILOT_PEER_IPV4")
-                if not peer:
-                    abort(503, "Destinația media a pilotului lipsește.")
+                def authorize_media(sdp, selected):
+                    if selected == signaling.GOLDEN_PROFILE:
+                        return signaling.media_endpoint(sdp, settings["direct_peer"] if relay else settings["peer"])
+                    return signaling.media_endpoint(sdp, settings["peer"], relay=relay,
+                                                    direct_peer=settings["direct_peer"])
+
                 signaling.answer(conn, account_id, session_id, data["generation"], data["sdp"],
-                                 authorize_media=lambda sdp: len(signaling.media_ports(sdp, peer)) == 1)
+                                 authorize_media=authorize_media)
                 return "", 204
             if action == "restart" and type(data.get("generation")) is int:
-                return jsonify(generation=signaling.restart(conn, account_id, session_id, data["generation"]))
+                return jsonify(generation=signaling.restart(conn, account_id, session_id, data["generation"], profile))
     except (ValueError, KeyError, TypeError, AttributeError):
         abort(400, "Date de semnalizare invalide.")
     except signaling.SignalingConflict as exc:

@@ -136,7 +136,8 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
     state = workspace / "tpm"
     if resume:
         old_qmp = Path((workspace / "qmp-path").read_text().strip())
-        for old_socket in (old_qmp, workspace / "vnc.sock", workspace / "guest-agent.sock"):
+        for old_socket in (old_qmp, workspace / "vnc.sock", workspace / "guest-agent.sock",
+                           workspace / "guest-agent-transport.sock"):
             if old_socket.is_socket():
                 with socket.socket(socket.AF_UNIX) as client:
                     client.settimeout(1)
@@ -197,13 +198,14 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
         emulator = subprocess.Popen([str(tpm_bin),"socket","--tpm2","--tpmstate",f"dir={state}",
                                      "--ctrl",f"type=unixio,path={tpm_socket}","--terminate"],env=env)
         qemu = None
+        agent_relay = None
         try:
             wait_socket(tpm_socket,emulator)
             enter = ["sudo","-n","ip","netns","exec",netns] if netns else []
             network = ["-netdev","user,id=qa,ipv6=off","-device","virtio-net-pci,netdev=qa"] if netns else ["-nic","none"]
             devices = [
                 "-device","qemu-xhci,id=pcg-usb","-device","usb-tablet,bus=pcg-usb.0",
-                "-chardev",f"socket,id=qga,path={workspace / 'guest-agent.sock'},server=on,wait=off",
+                "-chardev",f"socket,id=qga,path={workspace / 'guest-agent-transport.sock'},server=on,wait=off",
                 "-device","virtio-serial-pci","-device","virtserialport,chardev=qga,name=org.qemu.guest_agent.0",
             ] if guest_devices else []
             launcher = ["sudo", "-n", "-u", PASSWORDLESS_QEMU_USER, "-g", "kvm"]
@@ -229,6 +231,14 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
                 "-qmp",f"unix:{qmp},server=on,wait=off","-display","none","-S",
             ])
             wait_socket(qmp,qemu)
+            if guest_devices:
+                transport = workspace / "guest-agent-transport.sock"
+                wait_socket(transport, qemu)
+                agent_relay = subprocess.Popen([
+                    sys.executable, str(Path(__file__).with_name("windows-guest-agent-relay.py")),
+                    str(transport), str(workspace / "guest-agent.sock"),
+                ])
+                wait_socket(workspace / "guest-agent.sock", agent_relay)
             qmp_command(qmp,"cont")
             for _ in range(0 if resume else 4):
                 time.sleep(1)
@@ -238,13 +248,23 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
         finally:
             if qemu and qemu.poll() is None:
                 try:
-                    qmp_command(qmp,"quit")
-                    qemu.wait(timeout=10)
+                    qmp_command(qmp, "system_powerdown")
+                    qemu.wait(timeout=60)
                 except (OSError, TimeoutError, subprocess.TimeoutExpired):
-                    qemu.terminate()
+                    print("Guest shutdown did not complete. Stopping the QEMU process.",
+                          file=sys.stderr, flush=True)
+                    try:
+                        qmp_command(qmp, "quit")
+                        qemu.wait(timeout=10)
+                    except (OSError, TimeoutError, subprocess.TimeoutExpired):
+                        qemu.terminate()
+                        qemu.wait(timeout=10)
             if emulator.poll() is None:
                 emulator.terminate()
             emulator.wait(timeout=10)
+            if agent_relay and agent_relay.poll() is None:
+                agent_relay.terminate()
+                agent_relay.wait(timeout=10)
 
 
 def interrupted(_number,_frame):

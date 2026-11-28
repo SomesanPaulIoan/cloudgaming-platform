@@ -1,0 +1,11 @@
+[Unit]
+Description=CloudGaming V2 isolated QA PostgreSQL
+
+[Service]
+ExecStart=%h/private-cloud-gaming/runtime/tools/usr/lib/postgresql/16/bin/postgres -D %h/cloudgaming-v2/runtime/db -c listen_addresses= -k %h/cloudgaming-v2/runtime -p 55442
+KillSignal=SIGINT
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

@@ -13,4 +13,12 @@ CREATE TABLE IF NOT EXISTS v2_windows_pilot_signal (
     CHECK (answer IS NULL OR offer IS NOT NULL)
 );
 
+ALTER TABLE v2_windows_pilot_signal
+    ADD COLUMN IF NOT EXISTS media_profile text NOT NULL DEFAULT 'synchronized';
+
+ALTER TABLE v2_windows_pilot_signal
+    DROP CONSTRAINT IF EXISTS v2_windows_pilot_signal_media_profile_check,
+    ADD CONSTRAINT v2_windows_pilot_signal_media_profile_check
+    CHECK (media_profile IN ('golden-performance', 'synchronized', 'video-only', 'separate', 'audio-10ms'));
+
 COMMIT;

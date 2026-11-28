@@ -6,6 +6,7 @@ from pathlib import Path
 import secrets
 from tempfile import NamedTemporaryFile
 from threading import Condition
+from time import time_ns
 
 SDP_LIMIT = 64 * 1024
 PAGE = b"""<!doctype html><meta charset=utf-8><title>Windows QA media probe</title>
@@ -160,6 +161,12 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         if self.server.pilot is not None:
+            if self.path == self.server.prefix + "lease":
+                if self.server.pilot.closed.is_set():
+                    return self.reply(410)
+                if self.headers.get("X-Pilot-QA-Wire-Clock") == "1":
+                    return self.reply(204, **{"X-Pilot-QA-Wire-Clock": str(time_ns())})
+                return self.reply(204)
             if self.path != self.server.prefix + "control":
                 return self.reply(404)
             from windows_pilot_input import read

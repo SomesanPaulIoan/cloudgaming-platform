@@ -19,6 +19,32 @@ class PilotSignalingTests(TestCase):
             signal.media_ports(OFFER + CANDIDATE.replace("8.8.8.8", "192.168.1.5"), "8.8.8.8")
         with self.assertRaises(ValueError):
             signal.media_ports(OFFER + CANDIDATE.replace("UDP", "TCP"), "8.8.8.8")
+        with self.assertRaises(ValueError):
+            signal.media_ports(OFFER + CANDIDATE, "8.8.8.8", relay=True)
+        candidate = CANDIDATE.replace("50101 typ srflx", "49200 typ relay")
+        self.assertEqual(signal.media_ports(OFFER + candidate, "8.8.8.8", relay=True), {49200})
+        with self.assertRaises(ValueError):
+            signal.media_ports(OFFER + candidate.replace("49200", "49220"), "8.8.8.8", relay=True)
+
+    def test_alternate_direct_media_keeps_one_pinned_endpoint(self):
+        direct = CANDIDATE.replace("8.8.8.8", "1.1.1.1")
+        relay = CANDIDATE.replace("50101 typ srflx", "49207 typ relay")
+        options = {"relay": True, "direct_peer": "1.1.1.1"}
+        self.assertEqual(signal.media_endpoint(OFFER + direct, "8.8.8.8", **options), ("1.1.1.1", 50101))
+        self.assertEqual(signal.media_endpoint(OFFER + relay, "8.8.8.8", **options), ("8.8.8.8", 49207))
+        with self.assertRaises(ValueError):
+            signal.media_endpoint(OFFER + direct + relay, "8.8.8.8", **options)
+
+    def test_lan_media_requires_one_pinned_private_host_candidate(self):
+        peer = "192.168.1.5"
+        local = CANDIDATE.replace("8.8.8.8", peer).replace("typ srflx", "typ host")
+        self.assertEqual(signal.media_endpoint(OFFER + local, peer, lan=True), (peer, 50101))
+        for candidate in (local.replace(peer, "192.168.1.6"), local.replace("typ host", "typ srflx"),
+                          local + local.replace("50101", "50102")):
+            with self.assertRaises(ValueError):
+                signal.media_endpoint(OFFER + candidate, peer, lan=True)
+        with self.assertRaises(ValueError):
+            signal.media_endpoint(OFFER + local, peer)
 
     @skipUnless(TEST_DSN, "isolated PostgreSQL required")
     def test_owner_reconnect_fencing_and_revocation(self):
@@ -40,8 +66,8 @@ class PilotSignalingTests(TestCase):
                 self.assertIsNone(signal.active(conn, stranger, session))
                 signal.offer(conn, owner, session, 1, OFFER)
                 with self.assertRaises(ValueError):
-                    signal.answer(conn, owner, session, 1, OFFER, authorize_media=lambda _: False)
-                signal.answer(conn, owner, session, 1, OFFER, authorize_media=lambda _: True)
+                    signal.answer(conn, owner, session, 1, OFFER, authorize_media=lambda sdp, profile: False)
+                signal.answer(conn, owner, session, 1, OFFER, authorize_media=lambda sdp, profile: True)
                 self.assertEqual(signal.restart(conn, owner, session, 1), 2)
                 with self.assertRaises(signal.SignalingConflict):
                     signal.offer(conn, owner, session, 1, OFFER)
@@ -54,6 +80,35 @@ class PilotSignalingTests(TestCase):
                 self.assertFalse(signal.confirm_release(conn, uuid4()))
                 self.assertTrue(signal.confirm_release(conn, session))
                 self.assertNotEqual(signal.start(conn, owner)["session_id"], session)
+
+    @skipUnless(TEST_DSN, "isolated PostgreSQL required")
+    def test_profile_is_fenced_by_generation_and_video_only_rejects_audio_offer(self):
+        import psycopg
+        from psycopg.rows import dict_row
+
+        with psycopg.connect(TEST_DSN, row_factory=dict_row) as conn:
+            conn.execute(Path("migrations/windows-pilot-signaling.sql").read_text())
+            with conn.transaction(force_rollback=True):
+                owner = conn.execute(
+                    "INSERT INTO accounts(username,password) VALUES (%s,'!') RETURNING id",
+                    (uuid4().hex,)).fetchone()["id"]
+                session = signal.start(conn, owner, "video-only")["session_id"]
+                self.assertEqual(signal.active(conn, owner, session)["media_profile"], "video-only")
+                audio = OFFER + "m=audio 9 UDP/TLS/RTP/SAVPF 97\r\n"
+                with self.assertRaises(ValueError):
+                    signal.offer(conn, owner, session, 1, audio)
+                signal.offer(conn, owner, session, 1, OFFER)
+                self.assertEqual(signal.restart(conn, owner, session, 1, "audio-10ms"), 2)
+                with self.assertRaises(signal.SignalingConflict):
+                    signal.offer(conn, owner, session, 1, OFFER)
+                self.assertEqual(signal.active(conn, owner, session)["media_profile"], "audio-10ms")
+                signal.offer(conn, owner, session, 2, audio)
+                self.assertEqual(signal.restart(conn, owner, session, 2, signal.GOLDEN_PROFILE), 3)
+                with self.assertRaises(ValueError):
+                    signal.offer(conn, owner, session, 3, audio)
+                signal.offer(conn, owner, session, 3, OFFER)
+                signal.answer(conn, owner, session, 3, OFFER + CANDIDATE,
+                              authorize_media=lambda sdp, profile: profile == signal.GOLDEN_PROFILE)
 
 
     @skipUnless(TEST_DSN, "isolated PostgreSQL required")
@@ -139,7 +194,7 @@ class PilotSignalingTests(TestCase):
                         sleep(.03)
                     with db() as conn:
                         signal.answer(conn, owner, session, 1, OFFER + CANDIDATE,
-                                      authorize_media=lambda sdp: signal.media_ports(sdp, "8.8.8.8") == {50101})
+                                      authorize_media=lambda sdp, profile: signal.media_ports(sdp, "8.8.8.8") == {50101})
                     self.assertEqual(incoming.result(timeout=4), (201, OFFER + CANDIDATE))
                     self.assertEqual(events, [("8.8.8.8", 50101)])
                     with db() as conn:

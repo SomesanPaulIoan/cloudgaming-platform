@@ -1,4 +1,5 @@
 # Read-only adapter and device probe. Run in the interactive QA desktop.
+param([switch]$TopologyOnly)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -46,7 +47,7 @@ public static class CloudGamingGraphics {
     const int NotFound = unchecked((int)0x887A0002);
     static string Hex(int code) { return String.Format("0x{0:X8}", code); }
 
-    public static Adapter[] Probe() {
+    public static Adapter[] Probe(bool topologyOnly) {
         if (IntPtr.Size != 8) throw new NotSupportedException("64-bit Windows required");
         var factoryId = new Guid("770aae78-f26f-4dba-a829-253c83d1b387");
         var deviceId = new Guid("189819f1-1db6-4b57-be54-1821339b85f7");
@@ -65,13 +66,15 @@ public static class CloudGamingGraphics {
                     var result = new Adapter { Index = i, Name = Marshal.PtrToStringUni(desc),
                         Vendor = Marshal.ReadInt32(desc, 256), Software = (Marshal.ReadInt32(desc, 304) & 2) != 0,
                         Luid = Hex(Marshal.ReadInt32(desc, 300)) + "_" + Hex(Marshal.ReadInt32(desc, 296)) };
-                    IntPtr dev, ctx;
-                    uint level;
-                    result.D3D11 = Hex(D3D11CreateDevice(adapter, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, 7, out dev, out level, out ctx));
-                    if (ctx != IntPtr.Zero) Marshal.Release(ctx);
-                    if (dev != IntPtr.Zero) Marshal.Release(dev);
-                    result.D3D12 = Hex(D3D12CreateDevice(adapter, 0xb000, ref deviceId, out dev));
-                    if (dev != IntPtr.Zero) Marshal.Release(dev);
+                    if (!topologyOnly) {
+                        IntPtr dev, ctx;
+                        uint level;
+                        result.D3D11 = Hex(D3D11CreateDevice(adapter, 0, IntPtr.Zero, 0, IntPtr.Zero, 0, 7, out dev, out level, out ctx));
+                        if (ctx != IntPtr.Zero) Marshal.Release(ctx);
+                        if (dev != IntPtr.Zero) Marshal.Release(dev);
+                        result.D3D12 = Hex(D3D12CreateDevice(adapter, 0xb000, ref deviceId, out dev));
+                        if (dev != IntPtr.Zero) Marshal.Release(dev);
+                    }
                     for (uint j = 0; j < 16; j++) {
                         IntPtr output;
                         code = Method<EnumObject>(adapter, 7)(adapter, j, out output);
@@ -95,5 +98,5 @@ public static class CloudGamingGraphics {
     }
 }
 '@
-[CloudGamingGraphics]::Probe() | ConvertTo-Json -Depth 5 -Compress |
+[CloudGamingGraphics]::Probe($TopologyOnly.IsPresent) | ConvertTo-Json -Depth 5 -Compress |
     Set-Content -LiteralPath (Join-Path $env:TEMP 'cloudgaming-qa-graphics.json') -Encoding UTF8

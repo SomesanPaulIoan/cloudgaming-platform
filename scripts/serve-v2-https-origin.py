@@ -4,6 +4,7 @@ from pathlib import Path
 import re
 import stat
 import sys
+from time import monotonic
 
 from flask import request
 import requests
@@ -53,6 +54,8 @@ def origin(environ, start_response):
     if not ((method in {"GET", "HEAD"} and path in {"/qa/catalog", "/qa/windows-pilot"}) or
             (method == "POST" and (path in POST or re.fullmatch(r"/api/v2/favorite/[0-9]{1,10}", path)))):
         return error(environ, start_response, 404)
+    if path == "/qa/windows-input":
+        environ["cloudgaming.input_arrived_at"] = monotonic()
     with app.request_context(environ):
         token = request.cookies.get(login_cookie(), "")
         if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):

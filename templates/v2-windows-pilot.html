@@ -8,13 +8,31 @@
 <script defer src="{{ url_for('static', filename='v2-windows-pilot.js') }}"></script>
 </head>
 <body>
-<main id="pilot-player" data-peer="{{ peer }}" data-stun="{{ stun }}" data-input="{{ '1' if input_enabled else '0' }}">
+<main id="pilot-player" data-peer="{{ peer }}" data-stun="{{ stun }}" data-direct-peer="{{ direct_peer }}" data-direct-stun="{{ direct_stun }}" data-input="{{ '1' if input_enabled else '0' }}" data-channel="{{ '1' if data_channel else '0' }}">
   <h1>GTA V Enhanced</h1>
   <video id="pilot-video" muted playsinline autoplay aria-label="Imaginea jocului"></video>
   <p id="pilot-status" role="status">Pregătim sesiunea Windows.</p>
   <label>Buffer video
     <select id="pilot-buffer"><option value="">Auto</option><option value="75">75 ms (probă)</option></select>
   </label>
+  {% if media_profiles and data_channel and input_enabled %}
+  <label>Profil media QA
+    <select id="pilot-media-profile">
+      {% if direct_peer or not relay_enabled %}
+      <option value="golden-performance">GOLDEN PERFORMANCE · Video, UDP direct</option>
+      {% endif %}
+      <option value="synchronized">Audio sincronizat</option>
+      <option value="video-only">A · Video fără audio</option>
+      <option value="separate">B · Grupuri RTP separate</option>
+      <option value="audio-10ms">C · Audio sincronizat, Opus 10 ms (probă)</option>
+    </select>
+  </label>
+  {% endif %}
+  {% if direct_peer %}
+  <label>Traseu UDP
+    <select id="pilot-route"><option value="direct">Direct</option><option value="relay">Relay VPS</option></select>
+  </label>
+  {% endif %}
   <details id="pilot-diagnostics">
     <summary>Statistici conexiune</summary>
     <output id="pilot-stats"></output>
@@ -22,7 +40,7 @@
   </details>
   <button type="button" id="pilot-fullscreen">Fullscreen</button>
   <button type="button" id="pilot-audio">Sunet</button>
-  {% if input_enabled %}<button type="button" id="pilot-input">Activează controlul</button>{% endif %}
+  {% if input_enabled %}<button type="button" id="pilot-input"{% if data_channel %} disabled{% endif %}>Activează controlul</button>{% endif %}
   <button type="button" id="pilot-reconnect" disabled>Reconectează</button>
   <button type="button" id="pilot-end">Încheie sesiunea</button>
 </main>

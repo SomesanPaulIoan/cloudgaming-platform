@@ -1,0 +1,17 @@
+[Unit]
+Description=CloudGaming private GTA pilot supervisor
+BindsTo=pcg-v2-windows-seat01.service
+After=pcg-v2-windows-seat01.service
+PartOf=pcg-v2-windows-seat01.service
+StartLimitIntervalSec=0
+
+[Service]
+EnvironmentFile=/etc/cloudgaming-v2/windows-pilot-supervisor.env
+ExecStart=/usr/bin/python3 -B /home/paul-ioan-somesan-rig-ai-2/cloudgaming-v2/scripts/start-windows-pilot-supervisor.py
+KillMode=mixed
+TimeoutStopSec=35
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=pcg-v2-windows-seat01.service

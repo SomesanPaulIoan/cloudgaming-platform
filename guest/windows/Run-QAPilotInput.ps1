@@ -1,10 +1,34 @@
 # Private input client for the verified interactive GTA process.
+[CmdletBinding(DefaultParameterSetName='Http')]
 param(
-    [Parameter(Mandatory)]
+    [Parameter(Mandatory,ParameterSetName='Http')]
     [ValidatePattern('^http://10\.0\.2\.2:18751/[A-Za-z0-9_-]{32}/control$')]
-    [string]$Endpoint
+    [string]$Endpoint,
+    [Parameter(Mandatory,ParameterSetName='DataChannel')]
+    [string]$Pipeline,
+    [Parameter(Mandatory,ParameterSetName='DataChannel')]
+    [ValidatePattern('^http://10\.0\.2\.2:18751/[A-Za-z0-9_-]{32}/whip$')]
+    [string]$WhipEndpoint,
+    [Parameter(ParameterSetName='DataChannel')]
+    [switch]$PilotLan,
+    [Parameter(ParameterSetName='DataChannel')]
+    [ValidateSet(-1,0,10,20)][int]$PilotFecPercent = -1,
+    [switch]$PilotWhipVideoUnsynced,
+    [Parameter(ParameterSetName='DataChannel')]
+    [switch]$PilotStartupTrace,
+    [Parameter(ParameterSetName='DataChannel')]
+    [ValidatePattern('^Local\\CloudGamingPilot-[a-f0-9]{32}$')]
+    [string]$PilotStopEvent
 )
 $ErrorActionPreference = 'Stop'
+$inputStartup = [Diagnostics.Stopwatch]::StartNew()
+function Trace-InputStartup([string]$Phase) {
+    if ($PilotStartupTrace) {
+        $path = Join-Path $env:TEMP 'cloudgaming-gta-startup-timing.log'
+        Add-Content -LiteralPath $path -Value "$Phase $($inputStartup.ElapsedMilliseconds)"
+    }
+}
+Trace-InputStartup 'input-entry'
 . (Join-Path $PSScriptRoot 'Get-QAGameImage.ps1')
 $session = (Get-Process -Id $PID).SessionId
 $expected = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
@@ -19,7 +43,6 @@ $handle = $game.MainWindowHandle
 Add-Type @'
 using System;
 using System.Net;
-using System.Runtime.InteropServices;
 public sealed class QAInputHttp : WebClient {
     protected override WebRequest GetWebRequest(Uri uri) {
         var req = base.GetWebRequest(uri);
@@ -29,86 +52,138 @@ public sealed class QAInputHttp : WebClient {
         return req;
     }
 }
-public static class QAPilotInput {
-    [StructLayout(LayoutKind.Sequential)]
-    public struct Mouse { public int x,y; public uint data,flags,time; public IntPtr extra; }
-    [StructLayout(LayoutKind.Sequential)]
-    public struct Key { public ushort vk,scan; public uint flags,time; public IntPtr extra; }
-    [StructLayout(LayoutKind.Explicit)]
-    public struct Payload {
-        [FieldOffset(0)] public Mouse mouse;
-        [FieldOffset(0)] public Key key;
-    }
-    [StructLayout(LayoutKind.Sequential)]
-    public struct Input { public uint type; public Payload value; }
-    [DllImport("user32.dll")] static extern uint SendInput(uint count, Input[] items, int size);
-    [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
-    [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
-    [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr window);
-    [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
-    public static bool Foreground(IntPtr window, int pid) {
-        uint owner;
-        return window != IntPtr.Zero && GetForegroundWindow() == window &&
-            GetWindowThreadProcessId(window, out owner) != 0 && owner == (uint)pid;
-    }
-    public static bool Keyboard(int key, bool down) {
-        uint map=MapVirtualKey((uint)key,4);
-        if (map==0) return false;
-        var input = new Input {type=1};
-        input.value.key.scan=(ushort)(map & 0xff);
-        input.value.key.flags=8u | (down ? 0u : 2u) | ((map & 0xff00)!=0 ? 1u : 0u);
-        return Send(input);
-    }
-    public static bool Pointer(int dx, int dy, uint flags) {
-        var input = new Input();
-        input.value.mouse.x=dx; input.value.mouse.y=dy; input.value.mouse.flags=flags;
-        return Send(input);
-    }
-    static bool Send(Input input) { return SendInput(1,new[] {input},Marshal.SizeOf(typeof(Input)))==1; }
-}
 '@
-$client = [QAInputHttp]::new()
-$client.Proxy = $null
+Add-Type -Path (Join-Path $PSScriptRoot 'QAPilotSendInput.cs')
+$client = $null
+$gst = $null
+if ($Pipeline) {
+    $env:PATH = (Join-Path $env:GSTREAMER_1_0_ROOT_MSVC_X86_64 'bin') + ';' + $env:PATH
+    Add-Type -Path (Join-Path $PSScriptRoot 'PilotGst.cs')
+    $gst = [PilotGst]::new()
+    Trace-InputStartup 'input-compiled'
+} else {
+    $client = [QAInputHttp]::new()
+    $client.Proxy = $null
+}
 $held = [Collections.Generic.HashSet[int]]::new()
 $mouse = 0
 $last = -1
+$lastMotion = -1
 $accepted = 0
 $received = 0
 $focused = 0
 $attempted = 0
+$keyPackets = 0
+$motionPackets = 0
 $maxAge = 0
 $totalAge = 0
 $ageSamples = 0
 $activationRequested = $false
+$readySent = $false
 $receipt = Join-Path $env:TEMP "cloudgaming-qa-input-status.txt"
+$timing = [Collections.Generic.Queue[object]]::new()
+$timingPath = Join-Path $env:TEMP 'cloudgaming-qa-input-timing.json'
+$timingLimit = if ($PilotLan) { 2048 } else { 300 }
+Remove-Item -LiteralPath $timingPath -ErrorAction SilentlyContinue
 Set-Content -LiteralPath $receipt -Value "READY"
 function Release-Input {
-    foreach ($key in $held) { $null = [QAPilotInput]::Keyboard($key,$false) }
-    $held.Clear()
-    if ($script:mouse -band 1) { $null = [QAPilotInput]::Pointer(0,0,4) }
-    if ($script:mouse -band 2) { $null = [QAPilotInput]::Pointer(0,0,16) }
-    $script:mouse = 0
+    foreach ($key in @($held)) {
+        if ([QAPilotInput]::Keyboard($key,$false)) { $null = $held.Remove($key) }
+    }
+    if (($script:mouse -band 1) -and [QAPilotInput]::Pointer(0,0,4)) { $script:mouse = $script:mouse -bxor 1 }
+    if (($script:mouse -band 2) -and [QAPilotInput]::Pointer(0,0,16)) { $script:mouse = $script:mouse -bxor 2 }
 }
+$stopRequested = if ($PilotStopEvent) { [Threading.EventWaitHandle]::OpenExisting($PilotStopEvent) } else { $null }
 try {
-    while (!$game.HasExited) {
+    if ($gst) {
+        $gst.Start([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Pipeline)), $WhipEndpoint, $PilotWhipVideoUnsynced.IsPresent, $PilotLan.IsPresent, $PilotFecPercent)
+        Trace-InputStartup 'input-gst-ready'
+        if ($gst.DirectSender) { $timingLimit = 4096 }
+    }
+    while (!$game.HasExited -and (!$stopRequested -or !$stopRequested.WaitOne(0))) {
         $poll = [Diagnostics.Stopwatch]::StartNew()
-        try { $state = $client.DownloadString($Endpoint) | ConvertFrom-Json }
-        catch {
-            Release-Input
-            if ($_.Exception.InnerException.Response.StatusCode -eq 410) { break }
-            Start-Sleep -Milliseconds 100
-            continue
+        $dequeued = $null
+        $jsonTicks = $null
+        $visualWatchTicks = $null
+        $pointerSendTicks = $null
+        $sendInputStart = [long]0
+        $sendInputEnd = [long]0
+        if ($gst) {
+            if ($gst.LeaseLost) { break }
+            $errorMessage = $gst.CheckError()
+            if ($errorMessage) { throw $errorMessage }
+            $gst.PublishProof()
+            $control = $gst.LatestControls()
+            $motion = $gst.Latest()
+            $packet = $null
+            if ($control -and $control.AgeMs -lt 350) {
+                $packet = $gst.TakeControlUpdate()
+                if (!$packet -and $motion -and $motion.Sequence -gt $lastMotion) {
+                    $lastMotion = $motion.Sequence
+                    if ($motion.AgeMs -le 75 -and $motion.AgeMs + $motion.ProofAgeMs -lt 300) {
+                        $packet = $motion
+                    }
+                }
+                if (!$packet) {
+                    if (![QAPilotInput]::Foreground($handle,$game.Id)) { Release-Input }
+                    $gst.WaitForInput(8)
+                    continue
+                }
+            } elseif ($motion) {
+                $lastMotion = $motion.Sequence
+            }
+            $state = @{seq=-1}
+            if ($packet) {
+                $dequeued = [Diagnostics.Stopwatch]::GetTimestamp()
+                $last = $packet.Sequence - 1
+                $state = @{
+                    seq=$packet.Sequence; age_ms=$packet.AgeMs
+                    keys=@(); buttons=0; dx=0; dy=0
+                }
+                if ($state.seq -gt $last) {
+                    $jsonStart = [Diagnostics.Stopwatch]::GetTimestamp()
+                    try {
+                        $data = ConvertFrom-Json -InputObject $packet.Json
+                        $jsonTicks = [Diagnostics.Stopwatch]::GetTimestamp() - $jsonStart
+                        if ($data.keys.Count -le 12 -and $data.buttons -is [int] -and
+                            $data.buttons -ge 0 -and $data.buttons -le 3 -and
+                            $data.dx -is [int] -and $data.dy -is [int] -and
+                            [Math]::Abs([long]$data.dx) -le 2400 -and [Math]::Abs([long]$data.dy) -le 2400) {
+                            $state.keys = @($data.keys | Where-Object { $_ -is [int] })
+                            $state.buttons = $data.buttons
+                            $state.dx = $data.dx
+                            $state.dy = $data.dy
+                        }
+                    } catch {
+                        # Treat malformed input as neutral state.
+                    }
+                }
+            }
+        } else {
+            try { $state = $client.DownloadString($Endpoint) | ConvertFrom-Json }
+            catch {
+                Release-Input
+                if ($_.Exception.InnerException.Response.StatusCode -eq 410) { break }
+                Start-Sleep -Milliseconds 100
+                continue
+            }
         }
+        $receivedAt = if ($gst -and $packet) { $packet.ReceivedUtcMs } else { [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds() }
+        $receiveTick = if ($gst -and $packet) { $packet.ReceiveTick } else { [Diagnostics.Stopwatch]::GetTimestamp() }
         # A stalled GET can return a state that was fresh only when the host read it.
         $ageBound = if ($null -ne $state.age_ms) { [int]$state.age_ms + $poll.ElapsedMilliseconds } else { $null }
         if ($null -ne $ageBound -and $ageBound -ge 350) { $state.seq = -1 }
-        if ($state.seq -ge 0) { $received++ }
+        if ($state.seq -ge 0) {
+            $received++
+            if ($state.keys.Count -gt 0 -and (!$gst -or !$packet.Motion)) { $keyPackets++ }
+            if ($state.dx -or $state.dy) { $motionPackets++ }
+        }
         if ($state.seq -ge 0 -and !$activationRequested) {
             $activationRequested = $true
             if (![QAPilotInput]::Foreground($handle,$game.Id)) {
                 $shell = New-Object -ComObject WScript.Shell
                 $null = $shell.AppActivate($game.Id)
-                $null = [QAPilotInput]::SetForegroundWindow($handle)
+                $null = [QAPilotInput]::TryFocus($handle,$game.Id)
             }
         }
         $inFocus = [QAPilotInput]::Foreground($handle,$game.Id)
@@ -118,36 +193,93 @@ try {
             $last = [Math]::Max($last,[long]$state.seq)
         } elseif ($state.seq -gt $last) {
             $last = [long]$state.seq
+            $injectStart = [Diagnostics.Stopwatch]::GetTimestamp()
+            $acceptedBefore = $accepted
             if ($null -ne $state.age_ms) {
                 $maxAge = [Math]::Max($maxAge, [int]$state.age_ms)
                 $totalAge += [int]$state.age_ms
                 $ageSamples++
             }
-            foreach ($key in @($held | Where-Object {$_ -notin $state.keys})) {
-                $null = [QAPilotInput]::Keyboard($key,$false)
-                $null = $held.Remove($key)
-            }
-            foreach ($key in $state.keys) {
-                if ($key -notin 48..57 -and $key -notin 65..90 -and $key -notin @(13,16,27,32,37,38,39,40)) { continue }
-                if (!$held.Contains($key) -and [QAPilotInput]::Foreground($handle,$game.Id)) {
-                    $attempted++
-                    if ([QAPilotInput]::Keyboard($key,$true)) { $null = $held.Add($key); $accepted++ }
+            if (!$gst -or !$packet.Motion) {
+                foreach ($key in @($held | Where-Object {$_ -notin $state.keys})) {
+                    if ([QAPilotInput]::Keyboard($key,$false)) { $null = $held.Remove($key) }
+                }
+                foreach ($key in $state.keys) {
+                    if ($key -notin 48..57 -and $key -notin 65..90 -and $key -notin @(13,16,27,32,37,38,39,40)) { continue }
+                    if (!$held.Contains($key) -and [QAPilotInput]::Foreground($handle,$game.Id)) {
+                        $attempted++
+                        if ([QAPilotInput]::Keyboard($key,$true)) { $null = $held.Add($key); $accepted++ }
+                    }
                 }
             }
             if ([QAPilotInput]::Foreground($handle,$game.Id)) {
-                if (($mouse -bxor $state.buttons) -band 1) { $null = [QAPilotInput]::Pointer(0,0,$(if ($state.buttons -band 1) {2} else {4})) }
-                if (($mouse -bxor $state.buttons) -band 2) { $null = [QAPilotInput]::Pointer(0,0,$(if ($state.buttons -band 2) {8} else {16})) }
-                $mouse = $state.buttons
-                if (($state.dx -or $state.dy) -and $null -ne $ageBound -and $ageBound -le 75) {
-                    if ([QAPilotInput]::Pointer($state.dx,$state.dy,1)) { $accepted++ }
+                if (!$gst -or !$packet.Motion) {
+                    foreach ($button in 1,2) {
+                        if (!(($mouse -bxor $state.buttons) -band $button)) { continue }
+                        $flag = if ($button -eq 1) { 2 } else { 8 }
+                        if (!($state.buttons -band $button)) { $flag *= 2 }
+                        if ([QAPilotInput]::Pointer(0,0,$flag)) {
+                            $mouse = $mouse -bxor $button
+                            $accepted++
+                        }
+                    }
+                }
+                if ((!$gst -or $packet.Motion) -and ($state.dx -or $state.dy) -and $null -ne $ageBound -and $ageBound -le 75) {
+                    if ($gst -and [Math]::Abs($state.dx) -ge 150) {
+                        $watchStart = [Diagnostics.Stopwatch]::GetTimestamp()
+                        $gst.WatchVisual($last)
+                        $visualWatchTicks = [Diagnostics.Stopwatch]::GetTimestamp() - $watchStart
+                    }
+                    if (!$gst -or ($packet.AgeMs -le 75 -and $packet.AgeMs + $packet.ProofAgeMs -lt 300)) {
+                        $sendStart = [Diagnostics.Stopwatch]::GetTimestamp()
+                        if ($null -ne $visualWatchTicks) {
+                            $sent = [QAPilotInput]::TimedPointer($state.dx,$state.dy,1,[ref]$sendInputStart,[ref]$sendInputEnd)
+                        } else {
+                            $sent = [QAPilotInput]::Pointer($state.dx,$state.dy,1)
+                        }
+                        if ($sent) { $accepted++ }
+                        $pointerSendTicks = [Diagnostics.Stopwatch]::GetTimestamp() - $sendStart
+                    }
                 }
             }
+            $injectEnd = [Diagnostics.Stopwatch]::GetTimestamp()
+            $timing.Enqueue(@{
+                seq=$last; receivedUtcMs=$receivedAt; gatewayAgeUpperMs=if(!$gst){$ageBound}else{$null}
+                receiveMonoMs=1000.0*$receiveTick/[Diagnostics.Stopwatch]::Frequency
+                injectStartMonoMs=1000.0*$injectStart/[Diagnostics.Stopwatch]::Frequency
+                injectEndMonoMs=1000.0*$injectEnd/[Diagnostics.Stopwatch]::Frequency
+                inputProofAgeMs=if($gst){$packet.ProofAgeMs}else{$null}
+                receiveToMailboxMs=if($gst -and $dequeued){1000.0*($packet.MailboxTick-$receiveTick)/[Diagnostics.Stopwatch]::Frequency}else{$null}
+                mailboxToDequeueMs=if($gst -and $dequeued){1000.0*($dequeued-$packet.MailboxTick)/[Diagnostics.Stopwatch]::Frequency}else{$null}
+                receiveToDequeueMs=if($dequeued){1000.0*($dequeued-$receiveTick)/[Diagnostics.Stopwatch]::Frequency}else{$null}
+                jsonDecodeMs=if($null -ne $jsonTicks){1000.0*$jsonTicks/[Diagnostics.Stopwatch]::Frequency}else{$null}
+                dequeueToInjectStartMs=if($dequeued){1000.0*($injectStart-$dequeued)/[Diagnostics.Stopwatch]::Frequency}else{$null}
+                visualWatchMs=if($null -ne $visualWatchTicks){1000.0*$visualWatchTicks/[Diagnostics.Stopwatch]::Frequency}else{$null}
+                pointerSendMs=if($null -ne $pointerSendTicks){1000.0*$pointerSendTicks/[Diagnostics.Stopwatch]::Frequency}else{$null}
+                sendInputStartMonoMs=if($sendInputStart){1000.0*$sendInputStart/[Diagnostics.Stopwatch]::Frequency}else{$null}
+                sendInputEndMonoMs=if($sendInputEnd){1000.0*$sendInputEnd/[Diagnostics.Stopwatch]::Frequency}else{$null}
+                receiveToInjectStartMs=1000.0*($injectStart-$receiveTick)/[Diagnostics.Stopwatch]::Frequency
+                receiveToInjectEndMs=1000.0*($injectEnd-$receiveTick)/[Diagnostics.Stopwatch]::Frequency
+                accepted=$accepted-$acceptedBefore
+                keyCount=$state.keys.Count
+                hasMotion=($state.dx -ne 0 -or $state.dy -ne 0)
+            })
+            if ($timing.Count -gt $timingLimit) { $null = $timing.Dequeue() }
+            if ($gst -and !$readySent -and !$packet.Motion) {
+                $gst.SendInputReady()
+                $readySent = $true
+            }
         }
-        Start-Sleep -Milliseconds 24
+        if ($gst) { $gst.WaitForInput(8) }
+        else { Start-Sleep -Milliseconds 24 }
     }
 } finally {
     Release-Input
-    $client.Dispose()
+    if ($stopRequested) { $stopRequested.Dispose() }
+    if ($client) { $client.Dispose() }
     $meanAge = if ($ageSamples) { [Math]::Round($totalAge / $ageSamples, 1) } else { $null }
-    Set-Content -LiteralPath $receipt -Value ("RELEASED accepted=$accepted attempted=$attempted received=$received focused=$focused inputQueueSamples=$ageSamples inputQueueMeanMs=$meanAge inputQueueMaxMs=$maxAge")
+    ConvertTo-Json -InputObject @($timing.ToArray()) -Compress |
+        Set-Content -LiteralPath $timingPath
+    Set-Content -LiteralPath $receipt -Value ("RELEASED accepted=$accepted attempted=$attempted received=$received focused=$focused keyPackets=$keyPackets motionPackets=$motionPackets inputQueueSamples=$ageSamples inputQueueMeanMs=$meanAge inputQueueMaxMs=$maxAge")
+    if ($gst) { $gst.Dispose() }
 }

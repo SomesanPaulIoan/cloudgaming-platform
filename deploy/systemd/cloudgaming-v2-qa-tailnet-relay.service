@@ -1,0 +1,13 @@
+[Unit]
+Description=CloudGaming V2 QA origin relay from the Hostinger tailnet peer
+Wants=cloudgaming-v2-https-origin.service cloudgaming-v2-qa-postgres.service
+After=cloudgaming-v2-https-origin.service cloudgaming-v2-qa-postgres.service
+
+[Service]
+ExecStart=/usr/bin/python3 %h/private-cloud-gaming/scripts/hostinger-control-relay.py --bind 100.106.202.56 --peer 100.119.169.43 --port 8884 --target 127.0.0.1 --target-port 18444
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+
+[Install]
+WantedBy=default.target
