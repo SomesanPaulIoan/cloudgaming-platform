@@ -100,3 +100,53 @@ Experimentele cu receptorul și pornirea sunt suspendate. [GOLDEN PERFORMANCE](W
 Înainte de remediere, Rig 1 a emis șase stări Backspace nenule, confirmate în browser. Niciuna nu apare în trasa de procesare Windows. După introducerea confirmării Windows înainte de activarea controlului, Backspace a reluat Story Mode, iar mouse-ul relativ a schimbat direcția camerei. Snapshotul surselor este `17f23770b3a11ad654333647334eda3e86d53d22`. Revalidarea continuă pe aceeași configurație.
 
 Revalidarea a rulat 633,261 s în prolog pe Rig 1. Browserul a mediat 36,75 FPS decodate și 30,69 FPS estimate la prezentare, cu 40 freeze-uri noi. Windows a confirmat o injecție de tastă și mișcări acceptate. La închidere, playerul a revenit în catalog. La coada probei, selecția video a păstrat 59,99 buffere/s, intrarea NVENC a primit 36,93/s, iar ieșirea 36,92/s. Perechile de markeri au indicat și rezidență ridicată în pacer. Proba nativă consecutivă a măsurat 27,93 apeluri DXGI Present/s fără streaming, cu setările raster istorice verificate. Acest rezultat justifică un control al focusului, cadenței native și schedulingului GPU cu aceeași scenă, urmat de izolarea etapelor între selecție și encoder. Profilul Golden rămâne fix în timpul acestor comparații. Latența WAN și recuperarea aproape de 60 FPS rămân criterii deschise.
+
+## Audit nativ și anterior encoderului
+
+Referința urmărită este proba din 27 noiembrie cu mișcare, 58,86 cadre DXGI distincte/s și 146,51 apeluri Present/s în jurnalul persistent. Cifra de 149,3 Present/s raportată de operator este apropiată, dar trasa sa brută și poziția exactă a camerei lipsesc. Probele actuale rulează GTA Enhanced în prolog. ETW numără apeluri ale aplicației, iar checksumsink numără schimbări consecutive în eșantionul de pixeli.
+
+| Zonă | Observație înainte de intervenția asupra ceasului |
+| --- | --- |
+| GTA și display | Fișierul raster are aceeași amprentă ca profilul validat. 1080p, 60 Hz, VSync 0, FrameLimit 0, ReflexMode 0, ray tracing dezactivat. Titan 0.1.1.0 la 1920×1080, o ieșire activă pentru captură. DXGI a ales DISPLAY5, iar jurnalul vechi consemna DISPLAY6 după alt boot. |
+| Windows și resurse | Windows build 26100, Balanced, 8 vCPU, 16 GiB și ~10,8 GiB liberi. GTA, System, SocialClubHelper și DWM au consumat cel mai mult CPU în eșantion. Nu s-a schimbat prioritatea persistentă. |
+| GPU | RTX 4090 621.40, motor 3D GTA pe LUID 0x74a4, 22–29% în trei mostre. NVIDIA P8, 540–615 MHz core și 405 MHz VRAM, 33–36 W, limită 500 W, ~40 °C. Motivele de throttling hardware, termic și power cap erau inactive în eșantion. PCIe Gen1 ×8 în mostre, capabilitate GPU Gen4 ×16. Lățimea/speed negociate sub sarcină maximă rămân de măsurat. |
+| QEMU și host | q35/KVM, host CPU, 8 vCPU fără pinning pe un singur nod NUMA, 16 GiB configurați, aceleași valori ca runnerul istoric. Nicio cotă CPU activă și presiune mică pe CPU/memorie/I/O. Opt fire vCPU acumulau ~89–93% CPU fiecare, iar timpul de sistem domina în cgroup. |
+| Stocare | WD Black SN850X; eșantionul cu GTA deschis a indicat zero transferuri în guest, write await NVMe 0,25 ms și coadă practic goală în host. O singură fereastră de gameplay nu acoperă încărcarea și inițializarea jocului. |
+
+Proba nativă A/B/A cu aceeași fereastră a măsurat 44,09 / 46,53 / 44,22 Present/s pentru BelowNormal / Normal / BelowNormal. Prioritatea a fost restaurată. KVM a urmărit 1,42 milioane ieșiri în proba de 5 s. Nested page faults au reprezentat 63,26% din evenimente și 74,95% din timpul lor. Numărătoarea separată a adreselor a localizat 731.141 din ~957.000 page faults la 0xfed00000, confirmat drept HPET în harta QEMU. Valoarea QPC Windows cu HPET prezent era 100 MHz. În primul test cu HPET eliminat, Windows a rămas în boot și a continuat să acceseze adresa HPET acum nemapată. Următoarea comparație păstrează dispozitivul disponibil și oferă ceasul și timerele sintetice documentate pentru Windows. [Opțiunea HPET](https://www.qemu.org/docs/master/about/removed-features.html) · [Ceasul și timerele sintetice](https://www.qemu.org/docs/master/system/i386/hyperv.html)
+
+### Remedierea ceasului VM și revalidarea
+
+Am păstrat HPET disponibil și am activat doar pentru seat-ul Windows QA opțiunile QEMU `hv-time`, `hv-vpindex`, `hv-synic` și `hv-stimer`. Frecvența QPC a trecut de la 100 MHz la 10 MHz, iar o probă KVM de 3 s a înregistrat zero fault-uri pe pagina HPET după boot. Proporția timpului CPU de sistem al cgroup-ului a coborât de la aproximativ 65% înainte de intervenție la aproximativ 20% în eșantionul cumulativ după repornire. Intervalele cumulative au durate și activități diferite. Noul ceas rămâne în unitatea de boot a VM-ului. Configurația veche a ceasului poate fi reluată cu `PCG_WINDOWS_QA_HYPERV_CLOCK=0` în acea unitate.
+
+În prologul jucabil, cu Sunshine deconectat, am măsurat **156,81 Present/s**, 1.892 apeluri pe un singur swapchain și **17,65 ms P99**. FPS-ul este comparabil cu referința nativă disponibilă. Relația cauzală este susținută de identificarea acceselor HPET și de schimbarea QPC. Intervenția nu identifică evenimentul istoric care a făcut Windows să aleagă HPET.
+
+Proba transport-free `gta-local --gameplay-camera --pre-encoder` numără buffere la intrarea și ieșirea cozii brute și înainte/după NVENC. Pentru GTA confirmat în prolog, cu revenire din pauză în runner, a numărat 621 → 619 → 617 → 616 buffere, în aproximativ 10,3 s. Ramura separată cu eșantionare SHA-1 la 320×180 a văzut 608 schimbări în 616 mostre, **59,22 cadre distincte/s**, P99 16,67 ms între schimbări. Prima probă cu ceasul nou a dat 58,93 distincte/s. Coada locală avea aceeași limită de două buffere și politica leaky downstream ca senderul Golden. Diferențele de câteva buffere includ coada rămasă la oprire. Trasa veche măsura capetele segmentului selecție → NVENC. În segment se află coada leaky urmată de `d3d11convert`. Fără sondele intermediare din acea rulare, nu putem separa contribuția conversiei de blocarea din aval. Căderea susținută la circa 37 buffere/s a dispărut din testul transport-free cu ceasul schimbat.
+
+Sunshine DDx + NVENC și Moonlight VDPAU au negociat H.264 1080p60 la 5 Mbps în aceeași VM, cu Rig 1. Fluxul final a raportat **59,68 FPS** la recepție, decodare și randare, 0,00% pierderi și 0,00% dropuri din jitter, cu 2,8 ms procesare medie pe host. GTA era vizual în prolog jucabil înainte de gesturile X11. Captura de la sfârșit a arătat pauză. Detectorul a întors 19/32 reacții, 98,82 ms mediană și 292,95 ms P95 pentru acestea, insuficient pentru a revalida 62,7 ms în gameplay continuu. Am închis aplicațiile temporare, am retras forwardingul Rig 1 și am verificat restaurarea profilului global NVIDIA din undo-ul Sunshine.
+
+În streaming pe noul ceas, hostul a observat magistrala RTX 4090 la **PCIe Gen4 ×8**. Eșantionul de Gen1 ×8 era la sarcină redusă înaintea intervenției, iar schimbarea generației sub sarcină confirmă că legătura poate urca la 16 GT/s fără ajustări hardware. VM-ul validat rulează pe kernel Ubuntu 6.8.0-147 și QEMU 8.2.2.
+
+### Validare browser după remediere
+
+Profilul direct video-only a rulat **635,622 s** în GTA Story Mode, în prolog, pe Rig 1 și același Chrome QA headless. Capturile de la început, din timpul probei și de la final arată jocul activ. În toate cele 120 de ferestre am aplicat mișcare relativă prin DataChannel. Backspace a scos jocul din pauză înainte de a începe numărătoarea. Playerul a revenit în catalog cu HTTP 200.
+
+| Rig 1, prolog, direct | Înainte | Cu ceasul sintetic |
+| --- | ---: | ---: |
+| Durată gameplay | 633,261 s | 635,622 s |
+| Cadre decodate/s | 36,75 | 59,98 |
+| Cadre estimate la prezentare/s | 30,69 | 56,29 |
+| Freeze-uri noi | 40 | 0 |
+| Abandonuri la elementul video | 3.838 | 2.345 |
+
+Am păstrat codul de transport, encoder, player, audio și input al profilului. Revalidarea este LAN. Contoarele Chrome de prezentare sunt estimări software. Prima imagine a apărut în 32,86 s pentru sesiunea cu GTA deja pornit.
+
+Trasa de la finalul probei lungi conține aproximativ 85,4 s. A măsurat **60,00 buffere/s** după selecție, **60,00/s** la intrarea NVENC, **60,00/s** la ieșire și **60,00 markeri/s** la ieșirea pacerului. Au fost 5.126 evenimente la selecție și la intrarea encoderului. Windows a confirmat 15.097 stări cu GTA în foreground și 1.560 injecții acceptate.
+
+Inventarul DXGI din acea generație a mapat motorul GTA la LUID `0x00000000_0x00007BA2`, adaptorul RTX 4090 care avea atașat DISPLAY5 la 1080p. Acesta a fost separat de adaptorul logic NVIDIA fără ieșire și de Microsoft Basic Render Driver. Imediat după sesiune, motorul 3D GTA raporta 38%, NVIDIA era P3 cu ~1.530 MHz grafică și 5.001 MHz VRAM, ~76 W din limita de 500 W, ~43 °C și Gen4 ×8. Indicatorii curenți termici și de limitare a puterii erau inactivi.
+
+### Sunshine cu scena verificată pe receptor
+
+Am repetat proba de reacție cu capturi X11 ale ieșirii Moonlight înainte și după gesturi. Ambele capturi confirmă prologul jucabil și o schimbare a unghiului camerei. Nu am efectuat capturi Windows sau alte schimbări de focus în intervalul măsurat. Sunshine a livrat H.264 1080p60 la 5 Mbps. Moonlight a raportat **59,68 FPS recepționate, decodate și randate**, zero dropuri de rețea și jitter, 1 ms RTT, 3,0 ms procesare host și 0,27 ms decodare în medie. Detectorul X11 a asociat **32/32** gesturi, cu **46,16 ms P50** și **61,55 ms P95** (nearest rank). Referința istorică a avut 62,7 ms P50 și 28/32 detectări. Detecția folosește pixeli din X11 și nu măsoară optică sau latența de afișare în browser.
+
+Validarea cadenței GOLDEN este completă pe LAN după schimbarea ceasului. Configurația surselor de producere și streaming rămâne cea fixată. WAN și ținta browser sub 100 ms rămân deschise.
