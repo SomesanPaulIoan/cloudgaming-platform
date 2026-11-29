@@ -10,6 +10,9 @@ param(
     [ValidatePattern('^http://10\.0\.2\.2:18751/[A-Za-z0-9_-]{32}/whip$')]
     [string]$WhipEndpoint,
     [Parameter(ParameterSetName='DataChannel')]
+    [ValidateRange(1,9223372036854775807)]
+    [long]$GameOnlyWindow,
+    [Parameter(ParameterSetName='DataChannel')]
     [switch]$PilotLan,
     [Parameter(ParameterSetName='DataChannel')]
     [ValidateSet(-1,0,10,20)][int]$PilotFecPercent = -1,
@@ -54,6 +57,37 @@ public sealed class QAInputHttp : WebClient {
 }
 '@
 Add-Type -Path (Join-Path $PSScriptRoot 'QAPilotSendInput.cs')
+$description = if ($Pipeline) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Pipeline)) }
+if ($GameOnlyWindow) {
+    $windowSource = "d3d11screencapturesrc capture-api=wgc adapter=-?\d+ window-handle=$GameOnlyWindow window-capture-mode=client show-cursor=false !"
+    if ($handle.ToInt64() -ne $GameOnlyWindow -or
+        ![QAPilotInput]::GameWindowActive($handle,$game.Id) -or
+        [regex]::Matches($description,'\bd3d11screencapturesrc\b').Count -ne 1 -or
+        $description -cnotmatch $windowSource) {
+        throw 'Exclusive GTA window and capture pipeline required.'
+    }
+    # The stock plugin can try DXGI when creation of the WGC capture fails.
+    # The private deployment directory must be writable only by administrators.
+    $privatePlugin = Join-Path $env:ProgramData 'CloudGamingV2\GameOnly'
+    $plugin = Join-Path $privatePlugin 'gstd3d11.dll'
+    $manifest = Join-Path $privatePlugin 'gstd3d11.sha256'
+    if (!(Test-Path -LiteralPath $plugin -PathType Leaf) -or
+        !(Test-Path -LiteralPath $manifest -PathType Leaf)) {
+        throw 'The reviewed Game-Only capture plugin is not installed.'
+    }
+    $expectedPluginHash = (Get-Content -Raw -LiteralPath $manifest).Trim()
+    if ($expectedPluginHash -notmatch '^[a-fA-F0-9]{64}$' -or
+        (Get-FileHash -LiteralPath $plugin -Algorithm SHA256).Hash -ne $expectedPluginHash) {
+        throw 'Game-Only capture plugin checksum mismatch.'
+    }
+    $env:GST_PLUGIN_PATH_1_0 = $privatePlugin
+    $gstInspect = Join-Path $env:GSTREAMER_1_0_ROOT_MSVC_X86_64 'bin\gst-inspect-1.0.exe'
+    $capturePlugin = & $gstInspect d3d11screencapturesrc
+    if ($LASTEXITCODE -ne 0 -or
+        !($capturePlugin -match ('^\s*Filename\s+' + [regex]::Escape($plugin) + '\s*$'))) {
+        throw 'GStreamer did not load the reviewed Game-Only plugin.'
+    }
+}
 $client = $null
 $gst = $null
 if ($Pipeline) {
@@ -96,11 +130,14 @@ function Release-Input {
 $stopRequested = if ($PilotStopEvent) { [Threading.EventWaitHandle]::OpenExisting($PilotStopEvent) } else { $null }
 try {
     if ($gst) {
-        $gst.Start([Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Pipeline)), $WhipEndpoint, $PilotWhipVideoUnsynced.IsPresent, $PilotLan.IsPresent, $PilotFecPercent)
+        $gst.Start($description, $WhipEndpoint, $PilotWhipVideoUnsynced.IsPresent, $PilotLan.IsPresent, $PilotFecPercent)
         Trace-InputStartup 'input-gst-ready'
         if ($gst.DirectSender) { $timingLimit = 4096 }
     }
     while (!$game.HasExited -and (!$stopRequested -or !$stopRequested.WaitOne(0))) {
+        if ($GameOnlyWindow -and ![QAPilotInput]::GameWindowActive($handle,$game.Id)) {
+            throw 'Exclusive GTA window is no longer active.'
+        }
         $poll = [Diagnostics.Stopwatch]::StartNew()
         $dequeued = $null
         $jsonTicks = $null
@@ -178,7 +215,7 @@ try {
             if ($state.keys.Count -gt 0 -and (!$gst -or !$packet.Motion)) { $keyPackets++ }
             if ($state.dx -or $state.dy) { $motionPackets++ }
         }
-        if ($state.seq -ge 0 -and !$activationRequested) {
+        if (!$GameOnlyWindow -and $state.seq -ge 0 -and !$activationRequested) {
             $activationRequested = $true
             if (![QAPilotInput]::Foreground($handle,$game.Id)) {
                 $shell = New-Object -ComObject WScript.Shell

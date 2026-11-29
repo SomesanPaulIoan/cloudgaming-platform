@@ -14,6 +14,7 @@ param(
     [switch]$PilotGcc1ms,
     [switch]$PilotLowDelay,
     [switch]$PilotDxgi,
+    [switch]$PilotGameOnly,
     [switch]$PilotTrace,
     [switch]$PilotVideoOnly,
     [ValidateSet(0,5000,8000,12000,15000)][int]$PilotVideoKbps = 0,
@@ -38,6 +39,9 @@ if (-not $root) { $root = 'C:\gstreamer\1.0\msvc_x86_64' }
 $launch = Join-Path $root 'bin\gst-launch-1.0.exe'
 $probeLog = Join-Path $env:ProgramData 'CloudGamingV2\webrtc-probe.stderr'
 if ($PilotDxgi -and (!$GtaEnhanced -or !$PilotLowDelay -or $UseWindowAdapter)) { throw 'DXGI requires the private GTA pilot.' }
+if ($PilotGameOnly -and (!$GtaEnhanced -or !$PilotDataChannel -or $PilotDxgi -or $PilotGcc1ms)) {
+    throw 'Game-only requires GTA window capture and DataChannel input.'
+}
 $source = @('videotestsrc','is-live=true','pattern=ball','!','video/x-raw,format=NV12,width=1920,height=1080,framerate=60/1','!','d3d11upload')
 $conversion = @()
 if (($PilotVideoKbps -or $PilotGccFollow) -and !$PilotVideoOnly) { throw 'Rate trials require the video-only pilot.' }
@@ -46,7 +50,7 @@ if ($PilotFecPercent -ge 0 -and (!$PilotVideoOnly -or $PilotVideoKbps -ne 5000 -
 }
 if ($PilotVideoOnly -and !$PilotTrace) { throw 'Video-only requires the private diagnostic profile.' }
 if ($PilotOpus10ms -and (!$PilotTrace -or $PilotVideoOnly)) { throw 'Opus trial requires private audio tracing.' }
-if ($PilotTrace -and (!$PilotDxgi -or !$PilotDataChannel)) { throw 'Tracing requires the private DXGI DataChannel pilot.' }
+if ($PilotTrace -and ((!$PilotDxgi -and !$PilotGameOnly) -or !$PilotDataChannel)) { throw 'Tracing requires the GTA DataChannel pilot.' }
 if ($DurationSeconds -gt 600 -and !$PilotTrace) { throw 'Extended duration requires private pipeline tracing.' }
 if ($PilotWhipVideoUnsynced -and !$PilotTrace) { throw 'The WHIP experiment requires private pipeline tracing.' }
 if ($PilotGcc1ms -and (!$PilotDirectSender -or !$PilotTrace -or !$PilotVideoOnly -or !$PilotDataChannel)) {
@@ -148,6 +152,7 @@ if ($PatternWindowPid) {
     $handle = $window.MainWindowHandle
     $probeLog = Join-Path $env:TEMP 'cloudgaming-wgc-probe.stderr'
     $capture = @('capture-api=wgc',"adapter=$AdapterIndex","window-handle=$($handle.ToInt64())")
+    if ($PilotGameOnly) { $capture += @('window-capture-mode=client','show-cursor=false') }
     $capturePacing = @()
     if ($PilotDxgi) {
         Add-Type -AssemblyName System.Windows.Forms
@@ -183,8 +188,8 @@ if ($PilotLan -and (!$PilotTrace -or !$PilotDataChannel -or $PilotStun)) { throw
 if ($PilotStun) { $pipeline += 'stun-server=stun://31.97.46.227:27049' }
 $transport = @('!','sender.video_0')
 if ($PilotDirectSender) {
-    if ((!$PilotLan -and !$PilotStun) -or !$PilotTrace -or !$PilotDxgi -or $PilotGccFollow -or $PilotVideoKbps -ne 5000 -or $PilotFecPercent -ne 10) {
-        throw 'Direct sender requires fixed 5 Mbps traced DXGI QA and an explicit ICE route.'
+    if ((!$PilotLan -and !$PilotStun) -or !$PilotTrace -or (!$PilotDxgi -and !$PilotGameOnly) -or !$PilotVideoOnly -or $PilotGccFollow -or $PilotVideoKbps -ne 5000 -or $PilotFecPercent -ne 10) {
+        throw 'Direct sender requires fixed 5 Mbps traced video-only GTA and an explicit ICE route.'
     }
     $pipeline = @('-v','webrtcbin','name=direct_sender','bundle-policy=max-bundle')
     if ($PilotStun) { $pipeline += 'stun-server=stun://31.97.46.227:27049' }
@@ -238,6 +243,7 @@ if ($PilotDataChannel) {
     $receiver = Join-Path $PSScriptRoot 'Run-QAPilotInput.ps1'
     $pipeline = @('-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',('"' + $receiver + '"'),
         '-Pipeline',$description,'-WhipEndpoint',$Endpoint)
+    if ($PilotGameOnly) { $pipeline += @('-GameOnlyWindow', [string]$handle.ToInt64()) }
     if ($PilotFecPercent -ge 0) { $pipeline += @('-PilotFecPercent', [string]$PilotFecPercent) }
     if ($PilotLan) { $pipeline += '-PilotLan' }
     if ($PilotWhipVideoUnsynced) { $pipeline += '-PilotWhipVideoUnsynced' }

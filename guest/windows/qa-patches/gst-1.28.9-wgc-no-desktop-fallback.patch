@@ -1,0 +1,14 @@
+diff --git a/subprojects/gst-plugins-bad/sys/d3d11/gstd3d11screencapturesrc.cpp b/subprojects/gst-plugins-bad/sys/d3d11/gstd3d11screencapturesrc.cpp
+--- a/subprojects/gst-plugins-bad/sys/d3d11/gstd3d11screencapturesrc.cpp
++++ b/subprojects/gst-plugins-bad/sys/d3d11/gstd3d11screencapturesrc.cpp
+@@ -987,6 +987,10 @@
+         monitor, nullptr, FALSE);
+   }
+ #endif
++
++  /* A caller selecting a window must never acquire a desktop instead. */
++  if (!capture && self->window_handle)
++    goto error;
+ 
+   if (!capture)
+     capture = gst_d3d11_dxgi_capture_new (self->device, monitor);

@@ -17,6 +17,8 @@ public static class QAPilotInput {
     [DllImport("user32.dll")] static extern uint SendInput(uint count, Input[] items, int size);
     [DllImport("user32.dll")] static extern uint MapVirtualKey(uint code, uint type);
     [DllImport("user32.dll")] static extern IntPtr GetForegroundWindow();
+    [DllImport("user32.dll")] static extern bool IsIconic(IntPtr window);
+    [DllImport("user32.dll")] static extern bool IsWindowVisible(IntPtr window);
     [DllImport("user32.dll")] static extern bool SetForegroundWindow(IntPtr window);
     [DllImport("user32.dll")] static extern bool AttachThreadInput(uint attach, uint target, bool enabled);
     [DllImport("user32.dll")] static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
@@ -25,6 +27,9 @@ public static class QAPilotInput {
         uint owner;
         return window != IntPtr.Zero && GetForegroundWindow() == window &&
             GetWindowThreadProcessId(window, out owner) != 0 && owner == (uint)pid;
+    }
+    public static bool GameWindowActive(IntPtr window, int pid) {
+        return Foreground(window, pid) && IsWindowVisible(window) && !IsIconic(window);
     }
     public static bool TryFocus(IntPtr window, int pid) {
         uint owner;

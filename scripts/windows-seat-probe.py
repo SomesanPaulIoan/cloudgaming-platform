@@ -128,6 +128,7 @@ def main():
     parser.add_argument("--pilot-opus-10ms", action="store_true")
     parser.add_argument("--pilot-whip-video-unsynced", action="store_true")
     parser.add_argument("--pilot-dxgi", action="store_true")
+    parser.add_argument("--pilot-game-only", action="store_true")
     parser.add_argument("--pilot-data-channel", action="store_true")
     parser.add_argument("--gameplay-camera", action="store_true")
     parser.add_argument("--pre-encoder", action="store_true")
@@ -135,10 +136,12 @@ def main():
     args = parser.parse_args()
     if (args.action in {"webrtc", "wgc", "gta", "gta-default", "d3d", "gta-media-stop"}) != bool(args.ticket):
         parser.error("A private QA ticket is required for WebRTC probes")
-    if (args.pilot_stun or args.pilot_data_channel or args.pilot_dxgi) and not args.pilot_input:
+    if (args.pilot_stun or args.pilot_data_channel or args.pilot_dxgi or args.pilot_game_only) and not args.pilot_input:
         parser.error("Pilot transport options require the private player")
-    if args.pilot_trace and not (args.pilot_dxgi and args.pilot_data_channel):
-        parser.error("Timing trace requires DXGI and DataChannel")
+    if args.pilot_game_only and (args.pilot_dxgi or args.pilot_gcc_1ms or not args.pilot_data_channel):
+        parser.error("Game-only requires window capture, its dedicated plugin, and DataChannel")
+    if args.pilot_trace and not ((args.pilot_dxgi or args.pilot_game_only) and args.pilot_data_channel):
+        parser.error("Timing trace requires verified GTA capture and DataChannel")
     if (args.pilot_whip_video_unsynced or args.pilot_video_only or args.pilot_opus_10ms) and not args.pilot_trace:
         parser.error("Media experiments require private pipeline tracing")
     if (args.pilot_video_kbps or args.pilot_gcc_follow) and not args.pilot_video_only:
@@ -148,10 +151,10 @@ def main():
     ):
         parser.error("FEC trials require fixed 5 Mbps video-only")
     if args.pilot_direct_sender and not (
-        (args.pilot_lan or args.pilot_stun) and args.pilot_trace and args.pilot_dxgi
+        (args.pilot_lan or args.pilot_stun) and args.pilot_trace and (args.pilot_dxgi or args.pilot_game_only)
         and args.pilot_video_kbps == 5000 and args.pilot_fec_percent == 10 and not args.pilot_gcc_follow
     ):
-        parser.error("Direct sender requires fixed 5 Mbps traced DXGI QA and an explicit ICE route")
+        parser.error("Direct sender requires fixed 5 Mbps traced GTA QA and an explicit ICE route")
     if args.pilot_lan and (not args.pilot_data_channel or not args.pilot_trace or args.pilot_stun):
         parser.error("LAN QA requires traced DataChannel input and local ICE")
     if args.pilot_gcc_1ms and not args.pilot_direct_sender:
@@ -425,6 +428,8 @@ try {
                         pilot_args.append("-PilotWhipVideoUnsynced")
                     if args.pilot_dxgi:
                         pilot_args.append("-PilotDxgi")
+                    if args.pilot_game_only:
+                        pilot_args.append("-PilotGameOnly")
                     if args.pilot_data_channel:
                         pilot_args.append("-PilotDataChannel")
                     launch_args = " -Endpoint " + endpoint + {
