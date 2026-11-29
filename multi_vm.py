@@ -67,6 +67,16 @@ def windows_security(root, directory):
     ET.SubElement(tpm, "backend", type="emulator", version="2.0")
 
 
+def windows_timing(root):
+    features = root.find("features")
+    hyperv = ET.SubElement(features, "hyperv", mode="custom")
+    for name in ("vpindex", "synic", "stimer"):
+        ET.SubElement(hyperv, name, state="on")
+    clock = ET.SubElement(root, "clock", offset="localtime")
+    ET.SubElement(clock, "timer", name="hypervclock", present="yes")
+    ET.SubElement(clock, "timer", name="hpet", present="no")
+
+
 def plan(requests, budget, backing, workspace, *, sysfs=Path("/sys/bus/pci/devices"), approved_boot_gpu=None):
     """Build domains using dedicated pre-created TAPs and per-session disks."""
     requests = tuple(requests)
@@ -122,6 +132,7 @@ def plan(requests, budget, backing, workspace, *, sysfs=Path("/sys/bus/pci/devic
         attachments = root.find("devices")
         if request.guest == "windows11":
             windows_security(root, directory)
+            windows_timing(root)
         # A future privileged launcher must bind VFIO explicitly after acquiring
         # the group lease and establishing the reset policy.
         for hostdev in attachments.findall("hostdev"):

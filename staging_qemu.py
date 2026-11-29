@@ -52,6 +52,8 @@ class QemuLauncher:
                 return reply["return"]
 
     def start_or_reconcile(self, domain, token, disk):
+        if domain.request.guest != "ubuntu":
+            raise ValueError("The Ubuntu QEMU launcher cannot start a Windows domain")
         session = domain.request.session
         # prepare must validate/reconcile PCI, TAPs and CID against this lease.
         runtime = self.resources.prepare(domain, token)

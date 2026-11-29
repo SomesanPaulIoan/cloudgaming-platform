@@ -157,7 +157,7 @@ class MultiVMPlanTests(unittest.TestCase):
         self.assertEqual(sum(result is not None for result in results), 1)
         self.assertEqual(len(store.active()), 1)
 
-    def test_windows_profile_has_independent_nvram_and_tpm(self):
+    def test_windows_profile_has_independent_nvram_tpm_and_synthetic_clock(self):
         requests = [replace(r, guest="windows11", storage_bytes=None, media_mbps=50) for r in self.requests]
         budget = Budget(20, 81920, 400_000_000_000, 250)
         domains = self.build(*requests, budget=budget)
@@ -167,6 +167,14 @@ class MultiVMPlanTests(unittest.TestCase):
                              str(self.work / str(domain.request.session) / "UEFI_VARS.fd"))
             self.assertEqual(xml.find("./devices/tpm/backend").get("version"), "2.0")
             self.assertIsNotNone(xml.find("./os/firmware/feature[@name='enrolled-keys']"))
+            self.assertEqual(xml.find("./clock/timer[@name='hpet']").get("present"), "no")
+            self.assertEqual(xml.find("./clock/timer[@name='hypervclock']").get("present"), "yes")
+            for name in ("vpindex", "synic", "stimer"):
+                self.assertEqual(xml.find(f"./features/hyperv/{name}").get("state"), "on")
+            resources = Mock()
+            with self.assertRaisesRegex(ValueError, "cannot start a Windows domain"):
+                QemuLauncher(resources).start_or_reconcile(domain, uuid4(), self.work)
+            resources.prepare.assert_not_called()
         with self.assertRaisesRegex(ValueError, "media_mbps"):
             self.build(*requests, budget=replace(budget, media_mbps=249))
 
