@@ -60,12 +60,18 @@ Add-Type -Path (Join-Path $PSScriptRoot 'QAPilotSendInput.cs')
 $description = if ($Pipeline) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Pipeline)) }
 if ($GameOnlyWindow) {
     $windowSource = "d3d11screencapturesrc capture-api=wgc adapter=-?\d+ window-handle=$GameOnlyWindow window-capture-mode=client show-cursor=false !"
-    if ($handle.ToInt64() -ne $GameOnlyWindow -or
-        ![QAPilotInput]::GameWindowActive($handle,$game.Id) -or
-        [regex]::Matches($description,'\bd3d11screencapturesrc\b').Count -ne 1 -or
+    if ($handle.ToInt64() -ne $GameOnlyWindow) { throw 'The verified GTA window changed before startup.' }
+    if ([regex]::Matches($description,'\bd3d11screencapturesrc\b').Count -ne 1 -or
         $description -cnotmatch $windowSource) {
-        throw 'Exclusive GTA window and capture pipeline required.'
+        throw 'The Game-Only pipeline does not target the verified GTA window.'
     }
+    # Activation is a trusted startup step and happens before publishing the offer.
+    if (![QAPilotInput]::GameWindowActive($handle,$game.Id)) {
+        $shell = New-Object -ComObject WScript.Shell
+        $null = $shell.AppActivate($game.Id)
+        $null = [QAPilotInput]::TryFocus($handle,$game.Id)
+    }
+    if (![QAPilotInput]::GameWindowActive($handle,$game.Id)) { throw 'GTA did not acquire the exclusive foreground.' }
     # The stock plugin can try DXGI when creation of the WGC capture fails.
     # The private deployment directory must be writable only by administrators.
     $privatePlugin = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'CloudGaming Game-Only Capture'

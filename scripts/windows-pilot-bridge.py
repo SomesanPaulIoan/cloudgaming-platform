@@ -44,7 +44,10 @@ def main():
     parser.add_argument("generation", type=int)
     parser.add_argument("--lan", action="store_true")
     parser.add_argument("--lan-mac")
+    parser.add_argument("--lan-game-only", choices=("video", "audio"))
     args = parser.parse_args()
+    if args.lan_game_only and not args.lan:
+        parser.error("Game-Only qualification requires the isolated LAN fixture.")
     namespace = f"pcg-staging-{args.namespace}"
     expected = subprocess.check_output(["ip", "netns", "identify", str(os.getpid())],
                                        text=True, timeout=5).splitlines()
@@ -94,6 +97,8 @@ def main():
         parser.error("The requested signaling generation is inactive.")
     profile = current["media_profile"]
     golden = profile == GOLDEN_PROFILE
+    if args.lan_game_only and not golden:
+        parser.error("Game-Only qualification requires the GOLDEN sender.")
     if golden:
         if not args.lan and os.environ.get("PCG_V2_WINDOWS_PILOT_STUN_SENDER") != "1":
             parser.error("Golden Performance WAN requires sender STUN.")
@@ -103,10 +108,11 @@ def main():
                               direct_peer if relay else peer, False, lan=args.lan)
         controller = PilotController(db, job, permit)
     profiled = profile != "synchronized"
-    if (profiled or args.lan) and any(os.environ.get(flag) != "1" for flag in (
-        "PCG_V2_WINDOWS_PILOT_INPUT", "PCG_V2_WINDOWS_PILOT_DXGI", "PCG_V2_WINDOWS_PILOT_DATA_CHANNEL",
-    )):
-        parser.error("Media profiles require the private DXGI DataChannel pilot.")
+    required = ["PCG_V2_WINDOWS_PILOT_INPUT", "PCG_V2_WINDOWS_PILOT_DATA_CHANNEL"]
+    if not args.lan_game_only:
+        required.append("PCG_V2_WINDOWS_PILOT_DXGI")
+    if (profiled or args.lan) and any(os.environ.get(flag) != "1" for flag in required):
+        parser.error("Media profiles require the private GTA DataChannel pilot.")
     trace = profiled or args.lan or os.environ.get("PCG_V2_WINDOWS_PILOT_TRACE") == "1"
     if trace:
         controller.startup_since = started
@@ -140,7 +146,8 @@ def main():
                         if trace:
                             command.append("--pilot-trace")
                             if golden:
-                                command.extend(("--pilot-video-only", "--pilot-direct-sender",
+                                track = "--pilot-direct-audio" if args.lan_game_only == "audio" else "--pilot-video-only"
+                                command.extend((track, "--pilot-direct-sender",
                                                 "--pilot-video-kbps", "5000", "--pilot-fec-percent", "10"))
                             elif profile == "video-only":
                                 command.append("--pilot-video-only")
@@ -161,7 +168,9 @@ def main():
                                 command.append("--pilot-opus-10ms")
                             if not golden and (profiled or os.environ.get("PCG_V2_WINDOWS_PILOT_WHIP_VIDEO_UNSYNCED") == "1"):
                                 command.append("--pilot-whip-video-unsynced")
-                        if os.environ.get("PCG_V2_WINDOWS_PILOT_DXGI") == "1":
+                        if args.lan_game_only:
+                            command.append("--pilot-game-only")
+                        elif os.environ.get("PCG_V2_WINDOWS_PILOT_DXGI") == "1":
                             command.append("--pilot-dxgi")
                         if os.environ.get("PCG_V2_WINDOWS_PILOT_STUN_SENDER") == "1":
                             command.append("--pilot-stun")

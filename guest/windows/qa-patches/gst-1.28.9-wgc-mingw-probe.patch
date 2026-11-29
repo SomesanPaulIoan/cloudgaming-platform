@@ -1,0 +1,18 @@
+diff --git a/subprojects/gst-plugins-bad/sys/d3d11/meson.build b/subprojects/gst-plugins-bad/sys/d3d11/meson.build
+--- a/subprojects/gst-plugins-bad/sys/d3d11/meson.build
++++ b/subprojects/gst-plugins-bad/sys/d3d11/meson.build
+@@ -139,14 +139,6 @@
+       ComPtr<IGraphicsCaptureSession> session;
+       ComPtr<IGraphicsCaptureSession2> session2;
+       ComPtr<IGraphicsCaptureSession3> session3;
+-      typedef ABI::Windows::Foundation::__FITypedEventHandler_2_Windows__CGraphics__CCapture__CDirect3D11CaptureFramePool_IInspectable_t
+-          IFrameArrivedHandler;
+-      typedef ABI::Windows::Foundation::__FITypedEventHandler_2_Windows__CGraphics__CCapture__CGraphicsCaptureItem_IInspectable_t
+-          IItemClosedHandler;
+-      class WgcHandler : public RuntimeClass<RuntimeClassFlags<ClassicCom>,
+-          FtmBase, IFrameArrivedHandler, IItemClosedHandler>
+-      {
+-      };
+       ''',
+       name: 'Windows Graphics Capture support in Windows SDK')
+ 

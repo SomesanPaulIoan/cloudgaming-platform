@@ -16,8 +16,9 @@ os.umask(0o077)
 if os.getuid() == 0 or socket.gethostname().split(".")[0] != "paul-ioan-somesan-rig-ai-2":
     raise SystemExit("Run under the existing Rig 2 QA operator")
 root = Path(__file__).resolve().parents[1]
-if len(sys.argv) != 2:
-    raise SystemExit("Usage: qa-windows-lan-origin.py PRIVATE_DIRECTORY")
+if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in ("video", "audio")):
+    raise SystemExit("Usage: qa-windows-lan-origin.py PRIVATE_DIRECTORY [video|audio]")
+game_only = sys.argv[2:]
 work = Path(sys.argv[1]).resolve(strict=True)
 if work.stat().st_uid != os.getuid() or work.stat().st_mode & 0o077:
     raise SystemExit("Expected an owned private receipt directory")
@@ -104,7 +105,8 @@ def launch_bridge(response):
     child=subprocess.Popen(['sudo','-n','ip','netns','exec',names,'setpriv','--reuid',str(os.getuid()),
         '--regid',str(os.getgid()),'--clear-groups','env',*(f'{k}={v}' for k,v in env.items()),
         sys.executable,str(root/'scripts/windows-pilot-bridge.py'),names.removeprefix('pcg-staging-'),
-        str(account),data['session_id'],str(data['generation']),'--lan','--lan-mac',mac],cwd=root)
+        str(account),data['session_id'],str(data['generation']),'--lan','--lan-mac',mac,
+        *(('--lan-game-only', game_only[0]) if game_only else ())],cwd=root)
     return response
 
 def scope(environ,start_response):
