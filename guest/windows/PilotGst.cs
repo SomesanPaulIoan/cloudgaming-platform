@@ -125,6 +125,7 @@ public sealed class PilotGst : IDisposable
     readonly AuxSender onDirectAux;
     IntPtr directPacer;
     bool directSender;
+    bool directAudio;
     const string TwccUri = "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01";
 
     [StructLayout(LayoutKind.Sequential)]
@@ -240,6 +241,7 @@ public sealed class PilotGst : IDisposable
         if (error != IntPtr.Zero) throw new InvalidOperationException(TakeError(error));
         if (pipeline == IntPtr.Zero) throw new InvalidOperationException("GStreamer pipeline unavailable.");
         directSender = description.Contains("name=direct_sender ");
+        directAudio = lan && directSender && description.Contains("name=direct_audio_pay ");
         // A 24-command diagnostic spans longer than the default trace ring.
         if ((lan || directSender) && requestedFecPercent == 10) frameTraceCapacity = 65536;
         bool directStun = directSender && description.Contains("stun-server=stun://31.97.46.227:27049 ");
@@ -316,22 +318,48 @@ public sealed class PilotGst : IDisposable
             }
             finally { g_object_unref(transceiver); }
 
-            IntPtr extension = gst_rtp_header_extension_create_from_uri(TwccUri);
-            if (extension == IntPtr.Zero)
-                throw new InvalidOperationException("Transport-wide congestion feedback is required.");
-            try
-            {
-                gst_rtp_header_extension_set_id(extension, 1);
-                AddExtension(pay, "add-extension", extension);
-            }
-            finally { g_object_unref(extension); }
+            AddTwccExtension(pay);
             AttachRtpPads("video_0", pay);
+            IntPtr audioPay = gst_bin_get_by_name(pipeline, "direct_audio_pay");
+            if (audioPay != IntPtr.Zero)
+            {
+                try
+                {
+                    IntPtr audioPad = gst_element_get_static_pad(peer, "sink_1");
+                    if (audioPad == IntPtr.Zero)
+                        throw new InvalidOperationException("Direct audio pad is missing.");
+                    try { SetStringProperty(audioPad, "msid", "pcg-qa-separate-audio", IntPtr.Zero); }
+                    finally { g_object_unref(audioPad); }
+                    IntPtr audioTransceiver;
+                    GetIndexedObject(peer, "get-transceiver", 1, out audioTransceiver);
+                    if (audioTransceiver == IntPtr.Zero)
+                        throw new InvalidOperationException("Direct audio transceiver is missing.");
+                    try { SetIntProperty(audioTransceiver, "direction", 2, IntPtr.Zero); }
+                    finally { g_object_unref(audioTransceiver); }
+                    AddTwccExtension(audioPay);
+                    AttachRtpPads("audio_0", audioPay);
+                }
+                finally { g_object_unref(audioPay); }
+            }
         }
         finally
         {
             if (pay != IntPtr.Zero) g_object_unref(pay);
             if (peer != IntPtr.Zero) g_object_unref(peer);
         }
+    }
+
+    static void AddTwccExtension(IntPtr payloader)
+    {
+        IntPtr extension = gst_rtp_header_extension_create_from_uri(TwccUri);
+        if (extension == IntPtr.Zero)
+            throw new InvalidOperationException("Transport-wide congestion feedback is required.");
+        try
+        {
+            gst_rtp_header_extension_set_id(extension, 1);
+            AddExtension(payloader, "add-extension", extension);
+        }
+        finally { g_object_unref(extension); }
     }
 
     static void RequirePromise(IntPtr promise)
@@ -354,24 +382,31 @@ public sealed class PilotGst : IDisposable
         finally { gst_mini_object_unref(promise); }
     }
 
+    void RequireDirectCaps(IntPtr peer, string name)
+    {
+        IntPtr pad = gst_element_get_static_pad(peer, name);
+        if (pad == IntPtr.Zero)
+            throw new InvalidOperationException("Direct sender pad is missing: " + name);
+        try
+        {
+            WaitForDirectCondition(delegate
+            {
+                IntPtr caps = gst_pad_get_current_caps(pad);
+                if (caps == IntPtr.Zero) return false;
+                gst_mini_object_unref(caps);
+                return true;
+            }, name + " caps");
+        }
+        finally { g_object_unref(pad); }
+    }
+
     void NegotiateDirect()
     {
         IntPtr peer = gst_bin_get_by_name(pipeline, "direct_sender");
         try
         {
-            IntPtr pad = gst_element_get_static_pad(peer, "sink_0");
-            if (pad == IntPtr.Zero) throw new InvalidOperationException("Direct sender video pad is missing.");
-            try
-            {
-                WaitForDirectCondition(delegate
-                {
-                    IntPtr caps = gst_pad_get_current_caps(pad);
-                    if (caps == IntPtr.Zero) return false;
-                    gst_mini_object_unref(caps);
-                    return true;
-                }, "video caps");
-            }
-            finally { g_object_unref(pad); }
+            RequireDirectCaps(peer, "sink_0");
+            if (directAudio) RequireDirectCaps(peer, "sink_1");
             AddConsumer(IntPtr.Zero, IntPtr.Zero, peer, IntPtr.Zero);
             if (channel == IntPtr.Zero || controlChannel == IntPtr.Zero)
                 throw new InvalidOperationException("Direct sender could not create both input channels.");
@@ -408,6 +443,8 @@ public sealed class PilotGst : IDisposable
 
             if (!offer.Contains(TwccUri) || !offer.Contains("transport-cc") || !offer.Contains("a=candidate:"))
                 throw new InvalidOperationException("Direct SDP lacks ICE or congestion feedback.");
+            if (directAudio && (!offer.Contains("m=audio ") || !offer.Contains("pcg-qa-separate-audio")))
+                throw new InvalidOperationException("The direct audio offer lacks its media stream ID.");
             string answer = ExchangeDirectOffer(offer);
             // Chrome may reuse the offered extmap while omitting unsupported feedback formats.
             if (!answer.Contains(TwccUri) || !answer.Contains("transport-cc"))

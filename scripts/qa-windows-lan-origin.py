@@ -85,7 +85,7 @@ def launch_bridge(response):
         return response
     if child is not None and child.poll() is not None:
         child = None
-    if (request.json.get('action') != 'start' or request.json.get('media_profile') != 'golden-performance'
+    if (request.json.get('action') != 'start' or request.json.get('media_profile') != 'separate'
             or child is not None):
         return response
     data=response.get_json()

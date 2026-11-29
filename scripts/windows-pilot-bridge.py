@@ -94,6 +94,7 @@ def main():
         parser.error("The requested signaling generation is inactive.")
     profile = current["media_profile"]
     golden = profile == GOLDEN_PROFILE
+    direct_audio_qa = args.lan and profile == "separate"
     if golden:
         if not args.lan and os.environ.get("PCG_V2_WINDOWS_PILOT_STUN_SENDER") != "1":
             parser.error("Golden Performance WAN requires sender STUN.")
@@ -139,7 +140,7 @@ def main():
                             command.append("--pilot-lan")
                         if trace:
                             command.append("--pilot-trace")
-                            if golden:
+                            if golden or direct_audio_qa:
                                 command.extend(("--pilot-video-only", "--pilot-direct-sender",
                                                 "--pilot-video-kbps", "5000", "--pilot-fec-percent", "10"))
                             elif profile == "video-only":
@@ -159,7 +160,7 @@ def main():
                                     command.append("--pilot-gcc-follow")
                             if profile == "audio-10ms":
                                 command.append("--pilot-opus-10ms")
-                            if not golden and (profiled or os.environ.get("PCG_V2_WINDOWS_PILOT_WHIP_VIDEO_UNSYNCED") == "1"):
+                            if not (golden or direct_audio_qa) and (profiled or os.environ.get("PCG_V2_WINDOWS_PILOT_WHIP_VIDEO_UNSYNCED") == "1"):
                                 command.append("--pilot-whip-video-unsynced")
                         if os.environ.get("PCG_V2_WINDOWS_PILOT_DXGI") == "1":
                             command.append("--pilot-dxgi")
