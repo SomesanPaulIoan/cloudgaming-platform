@@ -119,6 +119,24 @@ class SchedulingTests(unittest.TestCase):
         self.assertEqual({item["gpu"] for item in booked},{first_gpu,second_gpu})
         self.assertTrue(all(item["flexible"] for item in booked))
 
+    def test_half_hour_booking_debits_time_once(self):
+        rig, gpu = self.rig()
+        client = self.clients[0]
+        payload = self.booking(rig, gpu)
+        start = datetime.fromisoformat(payload["starts_at"])
+        options = client.get("/api/scheduling/options", query_string={
+            "game": GAME, "starts": payload["starts_at"], "seconds": "1800"
+        })
+        self.assertEqual(options.status_code, 200)
+        self.assertEqual(options.json[0]["gpu"], gpu)
+        payload["ends_at"] = (start + timedelta(minutes=30)).isoformat()
+        response = self.post(client, "/api/bookings", payload)
+        self.assertEqual(response.status_code, 201, response.json)
+        self.assertEqual(response.json["seconds"], 1800)
+        self.assertEqual(self.post(client, "/api/bookings", payload).status_code, 200)
+        with db() as conn:
+            self.assertEqual(scheduling.balance(conn, self.accounts[0]), 19800)
+
     def test_walk_in_automatically_allocates_without_gpu_preference(self):
         rig, gpu = self.rig()
         client = self.clients[0]

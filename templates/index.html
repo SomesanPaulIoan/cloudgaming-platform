@@ -148,7 +148,7 @@
           <label>Joc<select name="game_app_id" required></select></label>
           <label>Data și ora de început<input type="datetime-local" name="starts" required></label>
           <label>Durată<select name="duration_seconds" required>
-            {% for minutes in range(60,241,30) %}<option value="{{ minutes * 60 }}">{{ minutes }} min</option>{% endfor %}
+            {% for minutes in range(30,241,30) %}<option value="{{ minutes * 60 }}">{{ minutes }} min</option>{% endfor %}
           </select></label>
           <button type="button" class="button button-quiet" id="find-booking">Verifică disponibilitatea</button>
           <label>Model placă video<select name="gpu" required disabled></select></label>

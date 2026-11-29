@@ -794,10 +794,10 @@ def scheduling_options():
             return jsonify([dict(item,gpu_model=scheduling.gpu_family(item["model"])) for item in items])
         start = booking_utc(start)
         try:
-            seconds = scheduling.duration(int(request.args.get("seconds", "")), 3600,
+            seconds = scheduling.duration(int(request.args.get("seconds", "")),
                                           all_time=request.args.get("all_time")=="1")
         except ValueError:
-            abort(400, "Alege între 1 și 4 ore, din 30 în 30 de minute.")
+            abort(400, "Alege între 30 de minute și 4 ore, în pași de 30 de minute.")
         current = scheduling.now(conn)
         if not current + timedelta(minutes=15) <= start <= current + timedelta(days=30):
             abort(400, "Alege un început la cel puțin 15 minute și cel mult 30 de zile în viitor.")
@@ -835,9 +835,9 @@ def book():
     flexible = planned and (model is not None or data.get("flexible") is True)
     if planned:
         try:
-            scheduling.duration(seconds, 3600, all_time=all_time)
+            scheduling.duration(seconds, all_time=all_time)
         except ValueError:
-            abort(400, "Alege între 1 și 4 ore, din 30 în 30 de minute.")
+            abort(400, "Alege între 30 de minute și 4 ore, în pași de 30 de minute.")
         if type(game_app_id) is not int or game_app_id not in game_vault.PILOT_BUILDS:
             abort(400, "Alege un joc din bibliotecă.")
     account = g.account["id"]
