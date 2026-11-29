@@ -341,7 +341,8 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
                                             headers={"Origin": DASH})
                 self.assertEqual(wrong_rig.status_code, 503)
                 builds = self.owner.get("/api/game-library").json
-                self.assertIn(PILOT_GPU, next(build for build in builds if build["app_id"] == 271590)["gpus"])
+                rig_build = next(build for build in builds if build["app_id"] == 271590 and build["rig"] == PILOT_RIG)
+                self.assertIn(PILOT_GPU, rig_build["gpus"])
                 conn.execute("""INSERT INTO gpu_inventory(rig,gpu,pci_bdf,model,boot_vga)
                     VALUES (%s,%s,'0000:65:00.0','NVIDIA GeForce RTX 4080 SUPER',true)
                     ON CONFLICT (rig,gpu) DO UPDATE SET boot_vga=true""", (PILOT_RIG, PILOT_GPU))
@@ -488,6 +489,11 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.other.get(path).status_code, 404)
 
     async def test_enhanced_qa_player_keeps_scoped_diagnostics(self):
+        def release_fixture():
+            with db() as conn:
+                conn.execute("UPDATE sessions SET state='COMPLETED' WHERE id=%s", (self.session,))
+
+        self.addCleanup(release_fixture)
         with db() as conn:
             conn.execute("""INSERT INTO qa_session_entitlements(account_id,expires_at,remaining_starts)
                 VALUES (%s,now()+interval '1 hour',1)""", (self.account,))

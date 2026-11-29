@@ -1,6 +1,6 @@
 # CloudGaming.ro 2.0
 
-Acces comercial GTA Windows la lansare: blocat. Pilot operațional: contul autorizat existent, [referința web măsurată](PRODUCTION_STREAMING_BASELINE.md). Motor candidat pentru clienți: Sunshine-WebRTC, cu acces privat după validarea izolării.
+Acces comercial GTA Windows la lansare: blocat. Pilot operațional: contul autorizat existent, [referința web GOLDEN măsurată](PRODUCTION_STREAMING_BASELINE.md). Candidat de integrare: traseul GOLDEN cu sursă WGC exclusivă. Sunshine-WebRTC rămâne disponibil intern pentru comparație.
 
 ## Execuție și dovezi
 
@@ -8,11 +8,11 @@ Acces comercial GTA Windows la lansare: blocat. Pilot operațional: contul autor
 |---|---|
 | Referințe | Profilul din sesiunea web, GOLDEN și Sunshine WAN au identități distincte. |
 | Inventar și capacitate | Patru hosturi inventariate read-only. Capacitatea Windows comercială rămâne 0 până la probele de izolare și concurență. |
-| Orchestrare | Refolosește lease-urile și mașina de stări Windows existente. Conectează alocarea contului obișnuit la workerul izolat, verifică heartbeat și cleanup înainte de eliberare. |
-| Stocare | Există baze QCOW2 imuabile și overlay-uri private. Gard local introdus pentru proprietatea profilului pe durata sesiunii. Rămân atașarea profilului Windows, sincronizarea inter-rig și testul save–restore în GTA cu doi utilizatori. |
-| Game-Only și autentificare oficială | Patch WGC există în QA. Validarea pe guest trebuie să acopere pierderea focusului, crash și autentificarea oficială. Întregul flux de desktop DDx rămâne în pilotul administrativ. |
+| Orchestrare | Definiția Windows păstrează UEFI, TPM 2.0 și ceasul sintetic Hyper-V cu HPET oprit. Launcherul Ubuntu refuză definițiile Windows. Rămân launcherul și agentul Windows dedicate, reconcilierea efectivă a lease-ului și proba pe un slot eligibil. |
+| Stocare | Workerul Windows de staging cere dovada restaurării înainte de lansare și dovada exportului înainte să elibereze slotul. Endpointul intern emite credențiale temporare legate de sesiune și GPU. Testele folosesc un launcher simulat. Rămân launcherul real și proba cu salvări GTA pe sloturi fizice diferite. |
+| Game-Only și autentificare oficială | Traseul privat GOLDEN verifică procesul, HWND-ul, focusul și hash-ul DLL înainte de pornire. Patch-ul GStreamer elimină fallback-ul spre desktop la eșecul WGC. Rămân buildul MSVC al DLL-ului, testele de focus/crash și fluxurile Steam/Rockstar pe conturi separate. Captura DDx rămâne în pilotul administrativ. |
 | Conectivitate | Sunshine direct a fost validat în fixture privat. Integrarea trebuie să aprobe endpointuri per lease, cu revocare și TURN expirabil, fără IP fix în produs. |
-| Produs și contorizare | Păstrează conturile, tarifele, contabilitatea și facturile. Leagă prima stare utilizabilă de backend și construiește playerul de client după ce workerul oferă stări efective. |
+| Produs și contorizare | Catalogul cu alocare implicită, playerul de client și rezervările de 30–240 min au fost publicate. Rămâne conectarea primei stări Windows utilizabile la contorizarea autoritativă. |
 | QA comercial | Testele existente Flask și PostgreSQL pentru API și comerț au trecut pe o instanță izolată UTF-8. Probe de plăți și facturi simulate. Izolarea locală a fost verificată cu două overlay-uri QCOW2, fără două sesiuni GTA reale. |
 | Deployment | Înainte de publicare verifică restaurarea backup-ului într-o instanță separată, migrarea, revenirea la versiunea anterioară și testele cu două conturi normale. Canary privat numai pe sloturi calificate. |
 
@@ -42,3 +42,13 @@ Schimbările de inventar și stocare pot fi retrase prin revert de cod. Gardul l
 - Rig 2, `82:00.0`: driverul raportează Xid 79, iar placa nu răspunde la interogarea NVIDIA SMI specifică. Slotul este blocat în preflight-ul VFIO din cod, cu identitatea sa păstrată în topologie. Reluarea calificării cere o fereastră de service autorizată și o probă completă de sănătate PCIe și VFIO.
 
 Calea Windows pentru conturi obișnuite rămâne blocată la validarea Game-Only fail-closed și a sesiunilor independente de profilul QA. Nu există o probă cu două sesiuni Windows simultane, cu restaurarea salvărilor GTA reale sau cu audio și controller în fluxul final. Referința de performanță rămâne GOLDEN prin UDP direct, 1080p60, video-only. Acces comercial Windows GTA și capacitate validată comercial: zero.
+
+## Integrare și publicare
+
+- `1aa3e7b` și instalatorul dedicat pregătesc testul WGC cu HWND fix, fără desktop fallback. Patch-ul se aplică pe sursa GStreamer 1.28.9. PowerShell a parsat scripturile pe VM-ul QA, iar clasa C# a compilat și a respins un HWND nul. VM-ul nu expune un toolchain MSVC detectabil pentru buildul pluginului. Pachetul revizuit trebuie construit în mediu Windows cu MSVC și SDK, apoi instalat separat sub Program Files. În lipsa lui, profilul privat refuză pornirea. [Sursa GStreamer 1.28.9](https://github.com/GStreamer/gstreamer/blob/1.28.9/subprojects/gst-plugins-bad/sys/d3d11/gstd3d11screencapturesrc.cpp)
+- `f429f4a` adaugă o variantă privată cu Opus din arborele procesului GTA și o a doua pistă WebRTC. C# a compilat pe Windows, iar GStreamer a produs RTP Opus sintetic. Rămân negocierea și redarea cu GTA real plus validarea A/V. Sonda QA nu a găsit ViGEmBus, vJoy sau un driver Virtual Gamepad semnat instalat; controllerul rămâne nevalidat.
+- `08c68e3` și `a2b1e4f` integrează comportamentul de salvare în workerul Windows de staging și emiterea credențialelor. Testele folosesc PostgreSQL izolat sau launcher simulat. Spațiul disponibil raportat pe discul Rig 2 este sub rezerva cumulată pentru un nou overlay Windows de 80 GB. Un al doilea slot necesită stocare dedicată cu headroom verificat.
+- `5b80051` și `6fc6b41` exclud slotul defect din alocare, rezervări, revendicare worker și repornirea automată a minerului în cod. Sonda read-only a confirmat trei GPU-uri compute, un GPU VFIO și unul în carantină pe Rig 2. Suita izolată a verificat și concurența cu mentenanța. Aceste commituri nu sunt instalate pe agenții live.
+- `6c84ac0` propagă ceasul sintetic în definițiile Windows. XML-ul generat a trecut schema libvirt Relax NG. Cele 15 teste multi-VM au trecut cu spațiul liber simulat. Nu s-a pornit un guest nou.
+- Publicare live: catalog `70fb54d`, player `cf9abcd`, `7708ad3`, `e01bacd` și rezervări `be0d3da`. Chromium a verificat alegerea automată la 390 și 1440 px. Șase teste izolate au trecut pe copia publicată, inclusiv accesul, revocarea, portofelul și rezervarea idempotentă. Domeniul și catalogul au răspuns 200, iar pilotul și sesiunea anonimă 401. Publicarea a reîncărcat doar workerii HTTP ai domeniului, fără migrare.
+- Rollback live: restaurează întâi fișierele corespunzătoare din `../private-cloud-gaming/runtime/player-booking-e01bacd.KM6jjkv4/original`, apoi din `../private-cloud-gaming/runtime/catalog-70fb54d.wBpXOLMi/original` dacă se retrage și catalogul. Revino prin HUP controlat al masterului Gunicorn din `cloudgaming-domain-origin`. Backup-urile de fișiere și revenirea byte-for-byte au fost verificate la publicare.

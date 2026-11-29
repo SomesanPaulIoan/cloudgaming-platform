@@ -68,7 +68,7 @@ if ($GameOnlyWindow) {
     }
     # The stock plugin can try DXGI when creation of the WGC capture fails.
     # The private deployment directory must be writable only by administrators.
-    $privatePlugin = Join-Path $env:ProgramData 'CloudGamingV2\GameOnly'
+    $privatePlugin = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'CloudGaming Game-Only Capture'
     $plugin = Join-Path $privatePlugin 'gstd3d11.dll'
     $manifest = Join-Path $privatePlugin 'gstd3d11.sha256'
     if (!(Test-Path -LiteralPath $plugin -PathType Leaf) -or
@@ -80,6 +80,9 @@ if ($GameOnlyWindow) {
         (Get-FileHash -LiteralPath $plugin -Algorithm SHA256).Hash -ne $expectedPluginHash) {
         throw 'Game-Only capture plugin checksum mismatch.'
     }
+    $gstreamerRoot = [Environment]::GetEnvironmentVariable('GSTREAMER_1_0_ROOT_MSVC_X86_64', 'Machine')
+    if (!$gstreamerRoot) { throw 'The trusted GStreamer installation is unavailable.' }
+    $env:GSTREAMER_1_0_ROOT_MSVC_X86_64 = $gstreamerRoot
     $env:GST_PLUGIN_PATH_1_0 = $privatePlugin
     $gstInspect = Join-Path $env:GSTREAMER_1_0_ROOT_MSVC_X86_64 'bin\gst-inspect-1.0.exe'
     $capturePlugin = & $gstInspect d3d11screencapturesrc
