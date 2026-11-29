@@ -1,4 +1,4 @@
-"""Measure the interactive QA display without changing its mode."""
+"""Measure the interactive QA display or activate a staged MttVDD output."""
 import argparse
 from base64 import b64encode
 from contextlib import closing
@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 from runpy import run_path
 import re
+import subprocess
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = r"C:\ProgramData\CloudGamingV2-Pattern\QA-RefreshProbe.ps1"
@@ -46,13 +47,29 @@ try {{
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--display", help="Explicit Windows display name in a multi-output QA test")
-    display = parser.parse_args().display
+    target = parser.add_mutually_exclusive_group()
+    target.add_argument("--display", help="Explicit Windows display name in a multi-output QA test")
+    target.add_argument("--activate-mtt", action="store_true",
+                        help="Attach the already staged MttVDD on the isolated test seat")
+    parser.add_argument("--mtt-primary", action="store_true",
+                        help="Also select the staged MttVDD as the temporary primary output")
+    args = parser.parse_args()
+    display = args.display
     if display and not re.fullmatch(r"DISPLAY[0-9]{1,3}", display):
         parser.error("Expected DISPLAY followed by one to three digits")
+    if args.mtt_primary and not args.activate_mtt:
+        parser.error("--mtt-primary requires --activate-mtt")
     command = COMMAND
     if display:
         command = COMMAND.replace("+ $script + '\"'", f"+ $script + '\" -DisplayName {display}'")
+    if args.activate_mtt:
+        supervisor = subprocess.run(
+            ["systemctl", "is-active", "--quiet", "pcg-private-gta-pilot"], timeout=5,
+        )
+        if supervisor.returncode != 3:
+            parser.error("MttVDD activation requires the private pilot supervisor to be stopped")
+        options = "-ActivateMtt" + (" -MttPrimary" if args.mtt_primary else "")
+        command = COMMAND.replace("+ $script + '\"'", f"+ $script + '\" {options}'")
     guest = run_path(str(ROOT / "scripts/windows-seat-probe.py"))
     with closing(guest["channel"]()) as channel:
         io = next(channel)
@@ -77,6 +94,11 @@ def main():
             receipt = json.loads(output)
             if "error" in receipt:
                 raise RuntimeError(receipt["error"])
+            if args.activate_mtt and (
+                receipt["mode"] != "1920x1080" or receipt["current_hz"] != 120
+                or not 110 <= receipt["dxgi_vblank_hz"] <= 125
+            ):
+                raise RuntimeError(f"MttVDD did not deliver the expected 1080p120: {receipt}")
             print(output)
         finally:
             powershell(f"Remove-Item -LiteralPath '{SCRIPT}' -ErrorAction SilentlyContinue")

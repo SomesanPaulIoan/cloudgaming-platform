@@ -260,3 +260,25 @@ Preflightul reutilizabil încearcă mai întâi camera în scena curentă. Dacă
 Tamponul audio a avut 199,57 ms în profilul normal și 208,61 ms cu ieșiri separate. În ambele cazuri, `jitterBufferMinimumDelay` și `jitterBufferTargetDelay` au avut 120 ms. La revizia WebRTC fixată de Chrome 158.0.8127.38, valoarea minimă provine din `UnlimitedTargetLevelMs`, iar `DelayManager::Update` folosește distribuția întârzierilor de sosire și reordonarea. Separarea ieșirilor nu a redus acest prag. Sunshine nativ trimite Opus din coada GameStream cu timestamp incrementat în milisecunde și FEC audio. Fork-ul WebRTC folosește aceeași cale de captură, timestamp la 48 kHz, SRTP și NetEQ în Chrome. Testul următor trebuie să izoleze livrarea grupată și distribuția sosirilor Opus înainte de a atribui întregul tampon unui singur factor. [NetEQ din Chrome 158](https://webrtc.googlesource.com/src/+/fb1c41a93d92d4188f068f437d80ef2c4b50c3a9/modules/audio_coding/neteq/decision_logic.cc)
 
 Pentru proba Moonlight nativă, routerul trebuie să redirecționeze temporar către `192.168.1.136`, cu porturile externe egale cu cele interne și sursa limitată la IPv4-ul public verificat al MacBook-ului. Cu portul de bază QA `48089`, lista este TCP `48084,48089,48110` și UDP `48098,48099,48100,48102,48110`. Portul administrativ `48090` rămâne local. [Porturi Moonlight](https://github.com/moonlight-stream/moonlight-docs/wiki/Setup-Guide#manual-port-forwarding-advanced)
+
+### Referința WAN și pregătirea variantei 120 Hz
+
+Profilul [SUNSHINE WAN BASELINE](WINDOWS_PILOT_SUNSHINE_WAN_BASELINE.md) este fixat de tagul Git `sunshine-wan-baseline`. Binarul Windows, configurația și rezultatele calificate sunt descrise în profil. Analizorul de receptori verifică preflightul și scade contorii de la începutul ferestrei de gameplay.
+
+După restartul VM-ului, Windows vedea monitorul MttVDD ca dispozitiv PnP, dar nu îl atașa desktopului. `DisplaySwitch /extend` a păstrat numai Titan. Identificarea dispozitivului `MTT1337` prin `EnumDisplayDevices` și atașarea explicită a modului au activat 1920×1080 pe `DISPLAY6`. DXGI a măsurat **120,02 Hz**. Lansarea oficială Steam a produs un proces GTA, însă mutarea ferestrei pe MttVDD după lansare a eșuat la `SetWindowPos`. Probele B și C s-au oprit înainte de stream. Am retras exact nodul și pachetul MttVDD, iar noua probă a găsit Titan la **60,00 Hz DXGI**. Varianta următoare a fost pregătită pentru a stabili MttVDD ca principal înaintea lansării. Oprirea grațioasă a GTA nu a reușit înaintea celei de-a doua instalări. Am păstrat sesiunea VM fără oprire forțată. Argumentul `--activate-mtt` rămâne explicit pentru proba QA cu driverul deja pregătit și supervisorul oprit.
+
+La 10 Mbps solicitați, proba de control WAN a avut **89,40 / 160,50 / 179,80 ms P50 / P95 / P99** pe 40/40 reacții, cu 0/8 intervale martor pozitive. Au fost 59,42 FPS decodate, 59,44 cadre/s predate pentru compoziție și două freeze-uri în 40,22 s. Pentru aceleași cadre, comandă → recepție completă a avut 73,85 / 146,30 ms P50 / P95, recepție → predare 2,50 / 4,10 ms și predare → afișare estimată 12,60 / 18,70 ms. Cel mai lent cadru a fost primit complet după 157,60 ms și estimat pentru afișare la 179,80 ms. Intervalele rAF pe MacBook au avut mediana 8,30 ms, fără confirmare optică. Trasa localizează cea mai mare parte a latenței înainte de decodare, dar încă reunește transportul inputului, reacția jocului și transportul video.
+
+În captura fizică WAN, toate cele 472 de pachete video inspectate au avut extensia de playout, ID 6, valoare `000000` pentru intervalul 0–0 ms. Nu există motiv pentru a repeta setarea aceleiași valori. Chrome folosește deadline-urile interne în `RenderUsingAlgorithm`. Moonlight Qt are o coadă proprie prin `Pacer::submitFrame` și aruncă surplusul din coada de randare după decodare. Acest control nu este disponibil direct unui element video standard. [Chromium pentru buildul Mac](https://chromium.googlesource.com/chromium/src/+/158.0.8127.38/third_party/blink/renderer/modules/mediastream/web_media_player_ms_compositor.cc) · [Moonlight Qt 6.2.0](https://github.com/moonlight-stream/moonlight-qt/blob/v6.2.0/app/streaming/video/ffmpeg-renderers/pacer/pacer.cpp)
+
+| 1080p60 · UDP direct · macOS Chrome vizibil | Control | Bitrate mai mare | Revenire la control |
+|---|---:|---:|---:|
+| Bitrate solicitat | 10 Mbps | 15 Mbps | 10 Mbps |
+| Trafic primit pe perechea ICE | 6,79 Mbps | 10,75 Mbps | 6,75 Mbps |
+| Comandă → afișare estimată P50 | 89,40 ms | 86,80 ms | 87,90 ms |
+| P95 | 160,50 ms | 165,70 ms | 176,30 ms |
+| P99 | 179,80 ms | 184,30 ms | 191,00 ms |
+| Cadre predate pentru compoziție/s | 59,44 | 59,75 | 59,62 |
+| Freeze-uri în fereastra de gameplay | 2 | 0 | 0 |
+
+Fiecare probă a avut 40/40 reacții, opt intervale martor negative și aproximativ 40,2 s de gameplay după preflight. Varianta de 15 Mbps este în intervalul de variație observat la 10 Mbps pentru latență. Nu a fost promovată. Traficul măsurat include fluxurile perechii ICE și nu este o măsurare a calității imaginii.

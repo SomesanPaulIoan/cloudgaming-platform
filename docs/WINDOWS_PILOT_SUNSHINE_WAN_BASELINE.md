@@ -13,9 +13,11 @@ Referința pentru Sunshine-WebRTC pe MacBook este 1080p60 prin UDP direct. GOLDE
 | Receptor | Chrome standard vizibil 158.0.8127.38, macOS 26.5, profil QA separat, Wi-Fi Vodafone, player `<video>` standard |
 | Calificare | Mișcarea camerei confirmată în imagine, patru intervale martor curate, revenire din pauză după pornirea fluxului dacă este necesar. Proba a doua confirmă și reacția la `W`. |
 
-| Probă | Durată | Reacții | P50 / P95 / P99 | FPS decodate | Freeze-uri |
+| Probă | Durată | Reacții | P50 / P95 / P99 | FPS decodate | Freeze-uri de la pornirea fluxului |
 |---|---:|---:|---:|---:|---:|
 | A1 | 40,19 s | 40/40 | 90,90 / 162,90 / 272,90 ms | 59,77 | 2 |
 | A2 | 40,20 s | 40/40 | 91,85 / 166,30 / 192,10 ms | 59,64 | 2 |
 
 Timpul începe la comanda DataChannel din browser și se încheie la momentul estimat de Chrome pentru prezentarea cadrului de reacție. P99 este maximul fiecărui eșantion de 40. Intervalele martor sunt 0/8 în ambele probe. La reluare, verifică aceeași scenă, aceeași rută și același pin de build înainte de a schimba un singur factor. Raportează FPS decodate, cadre predate pentru compoziție și callbackuri RTP distincte separat. Pentru 120 FPS măsoară DXGI la sursă înainte de a porni cronometrarea. Rezultatele anterioare și limitările sunt în [jurnalul de evaluare](WINDOWS_PILOT_SUNSHINE_EVALUATION.md).
+
+`scripts/qa-sunshine-wan-summary.py` poate recalcula statisticile dintr-un jurnal `RESULT` al receptorului QA. Cere un preflight reușit, cel puțin 30 de reacții, intervale martor curate și același tip de rută ICE pe durata eșantionării. Freeze-urile din ieșirea sa sunt calculate între primul și ultimul eșantion de gameplay, câte unul pentru fiecare probă de referință.
