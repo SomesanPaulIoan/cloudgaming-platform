@@ -1,5 +1,18 @@
 const pane = document.querySelector('.gaming');
 const id = pane.dataset.session;
+const enhanced = pane.dataset.enhanced === '1';
+const canViewDiagnostics = !enhanced || pane.dataset.diagnostics === '1';
+const stageCancel = document.getElementById('stage-cancel');
+const stageEnter = document.getElementById('stage-enter');
+const enhancedStages = {
+  REQUESTED: ['Pregătim sesiunea ta…', 'Solicitarea ta a fost înregistrată.'],
+  ALLOCATING: ['Îți alocăm un sistem de gaming…', 'Verificăm disponibilitatea pentru sesiunea ta.'],
+  STOPPING_MINER: ['Pregătim sistemul alocat…', 'Resursele vor fi disponibile imediat ce sunt eliberate.'],
+  PREPARING_GPU: ['Pregătim sistemul alocat…', 'Verificăm resursele pentru joc.'],
+  BOOTING_VM: ['Pornim sistemul de gaming…', 'Pregătirea poate dura câteva minute.'],
+  PREPARING_STREAM: ['Pregătim conexiunea…', 'Verificăm dacă sesiunea se poate deschide în browser.'],
+  READY: ['Sesiunea este pregătită', 'Apasă pentru a deschide sesiunea.'],
+};
 const fullscreenSettings = document.getElementById('fullscreen-settings');
 const fullscreenStopDialog = document.getElementById('fullscreen-stop-dialog');
 const player = document.getElementById('player');
@@ -470,6 +483,7 @@ function renderWarning(remaining, booked) {
 }
 
 function renderHistory(session) {
+  if (!stageHistory || !stageEvents) return;
   const events = session.events || [];
   const readyIndex = events.findIndex(event => event.state === 'READY');
   const startup = readyIndex === -1 ? events : events.slice(0, readyIndex + 1);
@@ -605,7 +619,8 @@ function closePlayer() {
 
 function render(session) {
   const state = locallyClosed && usableSession(session.state) ? 'STOPPING' : session.state;
-  const [title, description, step] = sessionStages[state] || ['Verificăm sesiunea…', 'Așteptăm răspunsul agentului.', null];
+  const [defaultTitle, defaultDescription, step] = sessionStages[state] || ['Verificăm sesiunea…', 'Așteptăm starea sesiunii.', null];
+  const [title, description] = (enhanced && enhancedStages[state]) || [defaultTitle, defaultDescription];
   status.textContent = title;
   document.getElementById('stage-title').textContent = title;
   const failure = (session.events || []).findLast(event => event.state === 'STARTUP_FAILURE');
@@ -647,10 +662,18 @@ function render(session) {
     ? state === 'DISCONNECTED' ? 'Reia desktopul' : 'Deschide calculatorul'
     : 'Reconectează desktopul';
   connect.disabled = locallyClosed || opening || !usableSession(state) || Boolean(session.booking_not_started);
+  if (stageEnter) {
+    stageEnter.hidden = !usableSession(state) || Boolean(session.booking_not_started);
+    stageEnter.disabled = connect.disabled;
+  }
   if (session.booking_not_started) {
     document.getElementById('stage-description').textContent = 'Conectarea se deschide la începutul intervalului rezervat.';
   }
   stop.disabled = locallyClosed || terminalSession(state) || ['STOPPING', 'CLEANING'].includes(state);
+  if (stageCancel) {
+    stageCancel.hidden = usableSession(state) || stop.disabled;
+    stageCancel.disabled = stop.disabled;
+  }
   updateClock();
 }
 
@@ -765,7 +788,7 @@ for (const button of packageButtons) {
 connect.addEventListener('click', async () => {
   showError();
   // Fullscreen must be requested before awaiting the session ticket.
-  if (fullscreenSettings && viewport.hidden && document.fullscreenEnabled && !document.fullscreenElement) {
+  if ((fullscreenSettings || enhanced) && viewport.hidden && document.fullscreenEnabled && !document.fullscreenElement) {
     pane.requestFullscreen({navigationUI: 'hide'}).catch(() => {});
   }
   opening = true;
@@ -804,7 +827,7 @@ connect.addEventListener('click', async () => {
     form.append(ticket);
     document.body.append(form);
     viewport.hidden = false;
-    qualityToggle.hidden = streamOrigin !== window.location.origin;
+    qualityToggle.hidden = !canViewDiagnostics || streamOrigin !== window.location.origin;
     stage.hidden = true;
     form.submit();
     form.remove();
@@ -821,6 +844,7 @@ connect.addEventListener('click', async () => {
     if (currentSession && !pollFailed) render(currentSession);
   }
 });
+stageEnter?.addEventListener('click', () => connect.click());
 gameMode.addEventListener('click', () => {
   showError();
   // Enter on the user's click so Chrome can grant pointer and fullscreen lock.
@@ -849,6 +873,7 @@ fullscreen.addEventListener('click', async () => {
 async function stopSession() {
   locallyClosed = true;
   stop.disabled = true;
+  if (stageCancel) stageCancel.disabled = true;
   try {
     await api('/stop', true);
     closePlayer();
@@ -859,6 +884,9 @@ async function stopSession() {
     showError(error.message);
   }
 }
+stageCancel?.addEventListener('click', () => {
+  if (!stageCancel.disabled && window.confirm('Anulezi pregătirea sesiunii?')) void stopSession();
+});
 stop.addEventListener('click', () => {
   if (fullscreenStopDialog) {
     releaseFullscreenPointer();

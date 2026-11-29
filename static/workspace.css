@@ -256,3 +256,25 @@
 .fullscreen-settings summary { cursor: pointer; padding: .5rem .75rem; }
 .fullscreen-settings .button { display: block; margin: .35rem; }
 .gaming-fullscreen-qa:fullscreen .session-stage:not([hidden]) { display: grid; }
+
+.workspace .session-stage-enhanced {
+  min-height: min(72vh, 44rem);
+  background:
+    linear-gradient(105deg, rgba(7, 12, 22, .98) 15%, rgba(7, 12, 22, .76) 60%, rgba(7, 12, 22, .35)),
+    #080c14 url('/static/art/cloudgaming-hero.webp') center / cover no-repeat;
+  justify-items: start;
+  padding: clamp(1rem, 6vw, 6rem);
+}
+.workspace .session-stage-enhanced .stage-card {
+  max-width: 36rem;
+  background: rgba(12, 19, 32, .9);
+  border: 1px solid rgba(132, 171, 224, .35);
+}
+.stage-brand { display: block; border-radius: .65rem; }
+.stage-game { margin: .85rem 0 0; color: #c1d7ff; font-weight: 650; }
+.stage-cancel { margin-top: 1rem; }
+@media (max-width: 600px) {
+  .workspace .session-stage-enhanced { justify-items: center; }
+}
+.gaming[data-enhanced="1"]:has(.session-stage:not([hidden])) .gaming-tools #connect { display: none; }
+.gaming[data-enhanced="1"]:fullscreen .session-stage-enhanced:not([hidden]) { display: grid; }

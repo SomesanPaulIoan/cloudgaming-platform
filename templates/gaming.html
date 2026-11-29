@@ -7,12 +7,12 @@
 <meta name="robots" content="noindex">
 <link rel="icon" href="/static/art/cloudgaming.png" type="image/png">
 <link rel="stylesheet" href="/static/main.css?v=performance-1">
-<link rel="stylesheet" href="/static/workspace.css?v=fullscreen-qa-1">
+<link rel="stylesheet" href="/static/workspace.css?v=gta-stage-1">
 <script defer src="/static/session-state.js"></script>
-<script defer src="/static/gaming.js?v=route-qa-2"></script>
+<script defer src="/static/gaming.js?v=gta-stage-1"></script>
 </head>
 <body class="workspace session-page">
-<main class="gaming{% if qa_fullscreen %} gaming-fullscreen-qa{% endif %}" data-session="{{ session_id }}" data-qa-compare="{{ qa_compare }}" data-gpu-model="{{ model }}">
+<main class="gaming{% if qa_fullscreen %} gaming-fullscreen-qa{% endif %}" data-session="{{ session_id }}" data-enhanced="{{ '1' if enhanced else '0' }}" data-diagnostics="{{ '1' if session_diagnostics else '0' }}" data-qa-compare="{{ qa_compare }}" data-gpu-model="{{ model }}">
   <header class="gaming-tools">
     <div class="session-label"><a class="back" href="/cont#jocuri">← Biblioteca de jocuri</a><strong>Sesiune de joc · {{ model | replace("NVIDIA GeForce ", "") | replace("RTX 4080 SUPER", "RTX 4080") }}</strong></div>
     <span class="badge" id="status" role="status">Verificăm sesiunea…</span>
@@ -74,23 +74,34 @@
   <p class="game-alert">Această sesiune se deschide prin <a href="{{ pilot_private_url }}">dashboardul privat Tailscale</a>. Autentifică-te mai întâi acolo.</p>
   {% endif %}
   <p id="game-alert" class="game-alert" role="alert" hidden></p>
-  <section class="session-stage" id="session-stage">
+  <section class="session-stage{% if enhanced %} session-stage-enhanced{% endif %}" id="session-stage">
     <div class="surface stage-card">
+      {% if enhanced %}
+      <img class="stage-brand" src="/static/art/cloudgaming.png" alt="CloudGaming.ro" width="40" height="40">
+      <p class="stage-game">GTA V Enhanced</p>
+      {% else %}
       <p class="eyebrow">Calculatorul tău</p>
+      {% endif %}
       <h1 id="stage-title">Verificăm sesiunea…</h1>
-      <p class="muted" id="stage-description">Preluăm ultima stare de la agent.</p>
+      <p class="muted" id="stage-description">Preluăm starea sesiunii.</p>
       <p class="stage-clock" id="stage-clock"></p>
       <ol class="stage-steps" id="stage-steps" aria-label="Etapele pornirii" hidden>
         <li>Rezervarea calculatorului</li>
         <li>Pregătirea plăcii video</li>
-        <li>Pregătirea stocării și pornirea Ubuntu</li>
-        <li>Verificarea streamingului</li>
-        <li>Desktop disponibil</li>
+        <li>{{ 'Pregătirea sistemului' if enhanced else 'Pregătirea stocării și pornirea Ubuntu' }}</li>
+        <li>{{ 'Pregătirea conexiunii' if enhanced else 'Verificarea streamingului' }}</li>
+        <li>{{ 'Conexiune disponibilă' if enhanced else 'Desktop disponibil' }}</li>
       </ol>
+      {% if not enhanced or session_diagnostics %}
       <details id="stage-history" hidden>
         <summary>Timpii de pornire</summary>
         <ul id="stage-events"></ul>
       </details>
+      {% endif %}
+      {% if enhanced %}
+      <button class="button button-quiet stage-cancel" id="stage-cancel" type="button" hidden>Anulează sesiunea</button>
+      <button class="button button-primary stage-cancel" id="stage-enter" type="button" hidden>Intră în sesiune</button>
+      {% endif %}
     </div>
   </section>
   <div class="stream-viewport" id="stream-viewport" hidden>
