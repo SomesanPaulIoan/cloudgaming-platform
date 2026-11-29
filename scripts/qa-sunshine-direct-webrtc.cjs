@@ -16,6 +16,7 @@ const disableMdns = process.env.PCG_QA_MDNS !== '0';
 const revoke = process.env.PCG_QA_REVOKE === '1';
 const original = process.env.PCG_QA_ORIGINAL === '1';
 const diagnostics = process.env.PCG_QA_DIAGNOSTICS === '1';
+const traceSender = process.env.PCG_QA_SENDER_TRACE === '1';
 const fps = Number(process.env.PCG_QA_FPS || 60);
 
 async function consumeMarker(directory, name) {
@@ -214,16 +215,19 @@ async function main() {
       await page.close();
       return;
     }
-    await page.evaluate(() => {
+    await page.evaluate(trace => {
       const video = document.querySelector('#video');
       let previousTimestamp;
       window.qaDistinctRtpFrames = 0;
       window.qaVideoFrameTiming = null;
+      window.qaRtpPresentation = trace ? [] : null;
       let priorPresentation;
       const count = (_, frame) => {
         if (Number.isInteger(frame.rtpTimestamp) && frame.rtpTimestamp !== previousTimestamp) {
           ++window.qaDistinctRtpFrames;
           previousTimestamp = frame.rtpTimestamp;
+          if (window.qaVideoFrameTiming && trace && window.qaRtpPresentation.length < 5000)
+            window.qaRtpPresentation.push([frame.rtpTimestamp, frame.expectedDisplayTime, frame.receiveTime]);
         }
         const timing = window.qaVideoFrameTiming;
         if (timing) {
@@ -241,7 +245,7 @@ async function main() {
         video.requestVideoFrameCallback(count);
       };
       video.requestVideoFrameCallback(count);
-    });
+    }, traceSender);
     await page.locator('#video').click();
     await page.waitForFunction(() => document.fullscreenElement && document.pointerLockElement &&
       innerWidth === 1920 && innerHeight === 1080);
@@ -341,11 +345,19 @@ async function main() {
     const reactions = stdout.trim().split('\n').map(JSON.parse);
     const timing = await page.evaluate(() => window.qaVideoFrameTiming);
     const pointers = await page.evaluate(() => window.qaPointerArrivals);
+    const presentation = traceSender ? await page.evaluate(() => window.qaRtpPresentation) : [];
     for (const reaction of reactions) {
       if (!reaction.command) continue;
       const start = reaction.startNs / 1e6 - clock.offsetMs;
       const arrival = pointers.find(at => at >= start - clock.uncertaintyMs && at < start + 400);
       if (arrival !== undefined) reaction.browserPointerMs = arrival - start;
+      if (traceSender && reaction.onsetMs !== null) {
+        const sampledAt = start + reaction.onsetMs;
+        reaction.presentationCandidates = presentation
+          .filter(([, display]) => Math.abs(display - sampledAt) <= 20)
+          .map(([rtp, display, receive]) => ({rtp, displayMs: display - start,
+            receiveMs: Number.isFinite(receive) ? receive - start : null}));
+      }
     }
     await fs.writeFile(path.join(directory, 'sunshine-direct.json'), JSON.stringify({
       before, after, reactions, timing, browserClockUncertaintyMs: clock.uncertaintyMs,

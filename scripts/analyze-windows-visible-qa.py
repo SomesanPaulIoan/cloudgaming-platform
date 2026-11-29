@@ -14,29 +14,37 @@ def distribution(values):
             "p95": round(ordered[ceil(0.95 * len(ordered)) - 1], 2)}
 
 
-def sender_phases(lines):
-    boundaries = {
-        "capture_to_nvenc": ("capture_us", "nvenc_begin_us"),
-        "nvenc": ("nvenc_begin_us", "nvenc_end_us"),
-        "encoded_queue": ("enqueue_us", "dequeue_us"),
-        "packetize": ("packetize_begin_us", "packetize_end_us"),
-        "paced_transport_handoff": ("packetize_end_us", "handoff_return_us"),
-    }
-    groups = {}
+SENDER_BOUNDARIES = {
+    "capture_to_nvenc": ("capture_us", "nvenc_begin_us"),
+    "nvenc": ("nvenc_begin_us", "nvenc_end_us"),
+    "encoded_queue": ("enqueue_us", "dequeue_us"),
+    "packetize": ("packetize_begin_us", "packetize_end_us"),
+    "paced_transport_handoff": ("packetize_end_us", "handoff_return_us"),
+}
+
+
+def sender_frames(lines):
     for line in lines:
         _, marker, columns = line.partition("PCG_QA_WEBRTC_FRAME ")
-        if not marker:
-            continue
-        fields = dict(value.split("=", 1) for value in columns.split())
-        group = groups.setdefault(fields["session"], {"idr": [], "inter": []})
-        group["idr" if int(fields["idr"]) else "inter"].append(fields)
+        if marker:
+            columns = dict(column.split("=", 1) for column in columns.split())
+            columns["idr"] = {"true": "1", "false": "0"}.get(columns["idr"], columns["idr"])
+            yield {key: int(value) for key, value in columns.items()}
 
-    def phase(rows, start, end):
-        return distribution((int(row[end]) - int(row[start])) / 1000 for row in rows
-                            if 0 < int(row[start]) <= int(row[end]))
 
-    return {session: {frame_type: {name: phase(rows, *bounds)
-                                   for name, bounds in boundaries.items()}
+def sender_frame_phases(row):
+    return {name: (row[end] - row[start]) / 1000 for name, (start, end) in SENDER_BOUNDARIES.items()
+            if 0 < row[start] <= row[end]}
+
+
+def sender_phases(frames):
+    groups = {}
+    for frame in frames:
+        group = groups.setdefault(frame["session"], {"idr": [], "inter": []})
+        group["idr" if frame["idr"] else "inter"].append(sender_frame_phases(frame))
+
+    return {session: {frame_type: {name: distribution(row[name] for row in rows if name in row)
+                                   for name in SENDER_BOUNDARIES}
                       for frame_type, rows in group.items()}
             for session, group in groups.items()}
 
@@ -150,9 +158,11 @@ def main():
     if (args.receipt / "native-motion.jsonl").exists():
         lines = (args.receipt / "native-motion.jsonl").read_text().splitlines()
         output["native_reaction_ms"] = reactions([json.loads(line) for line in lines])
+    trace_frames = []
     if (args.receipt / "sunshine-frame-trace.log").exists():
         with (args.receipt / "sunshine-frame-trace.log").open() as trace:
-            output["sunshine_sender_phases_ms"] = sender_phases(trace)
+            trace_frames = list(sender_frames(trace))
+        output["sunshine_sender_phases_ms"] = sender_phases(trace_frames)
     if (args.receipt / "startup.json").exists():
         output["direct_startup"] = read("startup.json")
     if (args.receipt / "revocation.json").exists():
@@ -180,6 +190,17 @@ def main():
                                            "input_to_x11_ms": round(row["onsetMs"], 2)}
                                           for row in outliers],
                 }
+                if trace_frames and len({row["session"] for row in trace_frames}) == 1:
+                    by_timestamp = {frame["rtp"]: frame for frame in trace_frames}
+                    output[key]["slow_reaction_frame_candidates"] = [
+                        {"trial": row["trial"], "x11_reaction_ms": row["onsetMs"], "frames": [
+                            {**candidate, "sender_ms": {
+                                stage: round(ms, 2)
+                                for stage, ms in sender_frame_phases(by_timestamp[candidate["rtp"]]).items()
+                            }} for candidate in row.get("presentationCandidates", ())
+                            if candidate["rtp"] in by_timestamp
+                        ]} for row in outliers
+                    ]
     for filename, key in (("moonlight-web-stability.json", "moonlight_web_stability"),
                           ("sunshine-direct-stability.json", "sunshine_direct_stability")):
         if not (args.receipt / filename).exists():
