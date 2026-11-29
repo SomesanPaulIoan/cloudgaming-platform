@@ -171,6 +171,10 @@ def main():
                           ("sunshine-direct.json", "sunshine_direct")):
         if (args.receipt / filename).exists():
             trial = read(filename)
+            if key == "sunshine_direct" and trace_frames and "observedRtpTimestamps" in trial:
+                observed = set(trial["observedRtpTimestamps"])
+                matched = [frame for frame in trace_frames if frame["rtp"] in observed]
+                output["sunshine_sender_gameplay_phases_ms"] = sender_phases(matched)
             output[key] = {"reaction_ms": reactions(trial["reactions"]),
                            **moonlight_media(trial["before"], trial["after"])}
             if "route" in trial["after"]:

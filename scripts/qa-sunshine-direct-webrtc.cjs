@@ -361,6 +361,7 @@ async function main() {
     }
     await fs.writeFile(path.join(directory, 'sunshine-direct.json'), JSON.stringify({
       before, after, reactions, timing, browserClockUncertaintyMs: clock.uncertaintyMs,
+      observedRtpTimestamps: traceSender ? presentation.map(([rtp]) => rtp) : undefined,
     }));
     if (long) {
       const started = performance.now();
