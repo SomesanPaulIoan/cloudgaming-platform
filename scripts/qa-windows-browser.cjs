@@ -1,0 +1,146 @@
+'use strict';
+
+// Run on the scoped LAN receiver with Playwright installed.
+const fs = require('node:fs/promises');
+const path = require('node:path');
+const {chromium} = require('playwright');
+const {performance} = require('node:perf_hooks');
+
+async function consume(file) {
+  try {
+    await fs.unlink(file);
+    return true;
+  } catch (error) {
+    if (error.code !== 'ENOENT') throw error;
+    return false;
+  }
+}
+
+async function main() {
+  const [authFile, output, mode] = process.argv.slice(2);
+  if (!authFile || !output || !['latency', 'buffer-ab', 'stability'].includes(mode))
+    throw new Error('Usage: node qa-windows-browser.cjs AUTH_JSON NEW_OUTPUT_DIRECTORY latency|buffer-ab|stability');
+  const {origin, token, cookie} = JSON.parse(await fs.readFile(authFile, 'utf8'));
+  const url = new URL(origin);
+  if (url.protocol !== 'https:' || !/^192\.168\.1\.\d{1,3}$/.test(url.hostname) || url.port !== '18456')
+    throw new Error('Expected the isolated LAN QA origin');
+  await fs.mkdir(output, {mode: 0o700});
+  const scene = path.join(output, 'scene.png');
+  const browser = await chromium.launch({
+    headless: true, executablePath: process.env.PCG_CHROME,
+    args: ['--disable-features=WebRtcHideLocalIpsWithMdns'],
+  });
+  try {
+    const context = await browser.newContext({ignoreHTTPSErrors: true});
+    await context.addCookies([{name: cookie, value: token, url: origin, secure: true}]);
+    const page = await context.newPage();
+    page.on('dialog', dialog => dialog.accept());
+    const response = await page.goto(new URL('/qa/windows-pilot', origin).href);
+    if (response.status() !== 200) throw new Error('QA authorization failed');
+    const video = page.locator('#pilot-video');
+    const screenshot = file => video.screenshot({path: file});
+    const ready = async () => {
+      if (!await page.evaluate(() => Boolean(document.pointerLockElement)))
+        await page.locator('#pilot-input').click({timeout: 15000});
+      await page.waitForFunction(() => document.pointerLockElement === document.querySelector('#pilot-video') &&
+        controlChannel?.readyState === 'open' && inputArmed, undefined, {timeout: 15000});
+    };
+    let measured = false;
+    try {
+      await page.locator('#pilot-media-profile').selectOption('golden-performance');
+      const click = performance.now();
+      await page.locator('#pilot-reconnect').click();
+      await page.waitForFunction(() => document.querySelector('#pilot-video').videoWidth > 0, undefined, {timeout: 230000});
+      await fs.writeFile(path.join(output, 'startup.json'), JSON.stringify({
+        firstFrameMs: performance.now() - click, browserVersion: browser.version(), mode,
+        profile: 'golden-performance',
+      }));
+      const deadline = performance.now() + 180000;
+      let qualified = false;
+      while (performance.now() < deadline) {
+        await screenshot(scene);
+        if (await consume(path.join(output, 'unpause'))) {
+          await ready();
+          await page.keyboard.press('Backspace', {delay: 260});
+        }
+        if (await consume(path.join(output, 'begin'))) {
+          qualified = true;
+          break;
+        }
+        await page.waitForTimeout(1200);
+      }
+      if (!qualified) throw new Error('Story Mode scene was not confirmed');
+      await ready();
+      await screenshot(path.join(output, 'gameplay-start.png'));
+      if (mode !== 'stability') {
+        await page.evaluate(() => { document.querySelector('#pilot-diagnostics').open = true; });
+        const phases = mode === 'buffer-ab'
+          ? [['auto-a', null], ['zero', 0], ['auto-b', null]]
+          : [['browser', null]];
+        for (const [name, target] of phases) {
+          if (mode === 'buffer-ab') {
+            await page.evaluate(target => {
+              const receiver = peer.getReceivers().find(r => r.track.kind === 'video');
+              if (!receiver || !('jitterBufferTarget' in receiver))
+                throw new Error('Chrome does not expose jitterBufferTarget');
+              receiver.jitterBufferTarget = target;
+            }, target);
+          }
+          await page.waitForTimeout(1800);
+          const start = await page.evaluate(() => performance.now());
+          for (let i = 0; i < 24; i++) {
+            await page.evaluate(dx => document.dispatchEvent(new MouseEvent('mousemove', {
+              bubbles: true, movementX: dx, movementY: 0,
+            })), i % 2 ? -180 : 180);
+            await page.waitForTimeout(430);
+          }
+          const receipt = await page.evaluate(start => ({
+            frames: frameSamples.filter(f => f.expectedDisplayAtMs >= start),
+            inputHttp: inputSamples.filter(x => x.motion && x.eventAt >= start),
+            clocks: clockSamples,
+          }), start);
+          await fs.writeFile(path.join(output, name + '.json'), JSON.stringify(receipt));
+        }
+      } else {
+        const sample = () => page.evaluate(async () => {
+          const v = document.querySelector('#pilot-video');
+          const quality = v.getVideoPlaybackQuality();
+          const rtc = [...(await peer.getStats()).values()].find(x => x.type === 'inbound-rtp' && x.kind === 'video');
+          return {atMs: performance.now(), decoded: rtc.framesDecoded, freezes: rtc.freezeCount,
+            presented: quality.totalVideoFrames - quality.droppedVideoFrames};
+        });
+        const series = [await sample()];
+        for (let i = 0; i < 120; i++) {
+          const end = performance.now() + 5000;
+          for (let k = 0; performance.now() < end; k++) {
+            await page.mouse.move(640 + ((i + k) % 2 ? 180 : -180), 380);
+            await page.waitForTimeout(400);
+          }
+          series.push(await sample());
+          if ((i + 1) % 12 === 0) {
+            await screenshot(path.join(output, `gameplay-${i + 1}.png`));
+            console.log(`Recorded ${i + 1} gameplay windows`);
+          }
+        }
+        await fs.writeFile(path.join(output, 'stability.json'), JSON.stringify(series));
+      }
+      await screenshot(path.join(output, 'gameplay-end.png'));
+      measured = true;
+    } finally {
+      try {
+        await page.evaluate(() => document.exitPointerLock());
+        const returned = page.waitForResponse(r => new URL(r.url()).pathname === '/qa/catalog', {timeout: 30000})
+          .then(r => r.ok(), () => false);
+        await page.locator('#pilot-end').click({timeout: 10000});
+        if (!await returned) throw new Error('The pilot did not confirm return to catalog');
+      } catch (error) {
+        if (measured) throw error;
+        console.error(`Could not release the test browser lease: ${error.message}`);
+      }
+    }
+  } finally {
+    await browser.close();
+  }
+}
+
+main().catch(error => { console.error(error.message); process.exitCode = 1; });

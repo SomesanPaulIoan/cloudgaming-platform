@@ -1,0 +1,75 @@
+{
+  "commit": "a81138bd2037a95eb93a6af5b526bfb56c2df009",
+  "receiver": "Rig 1 Chrome 158.0.8127.88 headless",
+  "scene": "GTA V Enhanced Story Mode prologue",
+  "profile": "golden-performance",
+  "reaction_correlation": {
+    "commands": 24,
+    "windows_receipts": 24,
+    "accepted_commands": 24,
+    "matched_local_frames": 24,
+    "matched_presentations": 17
+  },
+  "first_presented_reaction_latency": {
+    "samples": 24,
+    "p50_ms": 105.0,
+    "p95_ms": 112.3,
+    "p99_ms": 115.4,
+    "p100_ms": 137.9
+  },
+  "exact_visible_latency": {
+    "samples": 17,
+    "p50_ms": 97.7,
+    "p95_ms": 115.4,
+    "p99_ms": 115.4,
+    "p100_ms": 137.9
+  },
+  "repeat_auto": [
+    {
+      "reaction_correlation": {
+        "commands": 24,
+        "windows_receipts": 24,
+        "accepted_commands": 24,
+        "matched_local_frames": 24,
+        "matched_presentations": 12
+      },
+      "first_presented_reaction_latency": {
+        "samples": 24,
+        "p50_ms": 101.6,
+        "p95_ms": 127.9,
+        "p99_ms": 131.1,
+        "p100_ms": 131.6
+      },
+      "exact_visible_latency": {
+        "samples": 12,
+        "p50_ms": 96.4,
+        "p95_ms": 118.4,
+        "p99_ms": 118.4,
+        "p100_ms": 127.9
+      }
+    },
+    {
+      "reaction_correlation": {
+        "commands": 24,
+        "windows_receipts": 24,
+        "accepted_commands": 24,
+        "matched_local_frames": 24,
+        "matched_presentations": 13
+      },
+      "first_presented_reaction_latency": {
+        "samples": 24,
+        "p50_ms": 106.8,
+        "p95_ms": 129.9,
+        "p99_ms": 130.5,
+        "p100_ms": 133.9
+      },
+      "exact_visible_latency": {
+        "samples": 13,
+        "p50_ms": 105.2,
+        "p95_ms": 116.5,
+        "p99_ms": 116.5,
+        "p100_ms": 133.9
+      }
+    }
+  ]
+}
