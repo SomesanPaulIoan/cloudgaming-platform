@@ -156,16 +156,21 @@ class SeatStorage:
                 stage.rmdir()
                 raise
 
-    def prepare(self, slot, session, system, games):
+    def prepare(self, slot, session, system, games, *, user=None):
         if not re.fullmatch(r"0[1-5]", slot):
             raise ValueError("Invalid slot")
         session = str(UUID(str(session)))
+        user = str(UUID(str(user))) if user is not None else None
         releases = {"system": system, "games": games}
         with self.locked():
             seat = self.directory("seats", slot)
             target = seat / session
             bases = {kind: self.release_path(kind, version) for kind, version in releases.items()}
+            if target.is_symlink():
+                raise ValueError("Unexpected session directory")
             if target.exists():
+                if self._profile_owner(target) != user:
+                    raise ValueError("Existing seat is pinned to a different profile")
                 for kind, base in bases.items():
                     image = target / f"{kind}-overlay.qcow2"
                     if info(image).get("full-backing-filename") != str(base):
@@ -173,6 +178,13 @@ class SeatStorage:
                 return target
             if any(seat.iterdir()):
                 raise RuntimeError("Slot has retained session data or an unfinished preparation")
+            if user is not None:
+                for other_slot in (self.root / "seats").iterdir():
+                    if other_slot.is_symlink() or not other_slot.is_dir():
+                        raise ValueError("Unexpected seat directory")
+                    if any(self._profile_owner(run) == user for run in other_slot.iterdir()):
+                        raise RuntimeError("The profile is already assigned to another session")
+                self.profile(user)
             maximum = 0
             for base in bases.values():
                 metadata = info(base)
@@ -183,6 +195,8 @@ class SeatStorage:
                 raise RuntimeError("Insufficient space for worst-case overlay growth")
             pending = self.directory("seats", slot, ".preparing")
             try:
+                if user is not None:
+                    (pending / "profile-id").write_text(user + "\n", encoding="ascii")
                 for kind, base in bases.items():
                     qemu("create", "-f", "qcow2", "-F", "qcow2", "-b", base,
                          pending / f"{kind}-overlay.qcow2")
@@ -192,6 +206,19 @@ class SeatStorage:
                     shutil.rmtree(pending)
             return target
 
+    @staticmethod
+    def _profile_owner(session):
+        if session.is_symlink() or not session.is_dir():
+            raise ValueError("Unexpected session directory")
+        owner = session / "profile-id"
+        if owner.is_symlink():
+            raise ValueError("Unexpected profile identifier")
+        if not owner.exists():
+            return None
+        if not owner.is_file() or owner.stat().st_size != 37:
+            raise ValueError("Invalid profile identifier")
+        return str(UUID(owner.read_text(encoding="ascii").strip()))
+
     def reset_after_cleanup(self, slot, session, *, cleanup_verified):
         """Called by the lease owner only after confirmed VM stop and private-save export."""
         if cleanup_verified is not True or not re.fullmatch(r"0[1-5]", slot):
@@ -199,12 +226,17 @@ class SeatStorage:
         session = str(UUID(str(session)))
         with self.locked():
             path = self.root / "seats" / slot / session
+            if path.parent.is_symlink() or path.is_symlink():
+                raise ValueError("Unexpected seat contents")
             if not path.exists():
                 return
-            if path.is_symlink() or {p.name for p in path.iterdir()} - {
-                    "system-overlay.qcow2", "games-overlay.qcow2"}:
+            if {p.name for p in path.iterdir()} - {
+                    "system-overlay.qcow2", "games-overlay.qcow2", "profile-id"}:
                 raise ValueError("Unexpected seat contents")
-            for image in path.iterdir():
+            self._profile_owner(path)
+            for image in path.glob("*-overlay.qcow2"):
+                if image.is_symlink() or not image.is_file():
+                    raise ValueError("Unexpected seat image")
                 # A query without force-share fails while QEMU holds a writer lock.
                 qemu("info", "--output=json", image)
             shutil.rmtree(path)
@@ -220,6 +252,7 @@ def main():
     prepare = commands.add_parser("prepare")
     for name in ("slot", "session", "system", "games"):
         prepare.add_argument(name)
+    prepare.add_argument("--user", type=UUID)
     commands.add_parser("report")
     update = commands.add_parser("stage_games_update")
     update.add_argument("version")

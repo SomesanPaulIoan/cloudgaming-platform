@@ -77,3 +77,35 @@ class WindowsSeatStorageTest(unittest.TestCase):
         self.io(replacement / "games-overlay.qcow2", "read -P 0x44 0 4k")
         self.io(second / "games-overlay.qcow2", "read -P 0x33 0 4k")
         self.assertEqual(save.read_bytes(), b"private save")
+
+    def test_profile_follows_user_between_slots_and_is_fenced_until_cleanup(self):
+        user, other_user = uuid4(), uuid4()
+        first, second = uuid4(), uuid4()
+        private_save = self.storage.profile(user) / "save.dat"
+        private_save.write_bytes(b"user A progress")
+
+        def prepare(slot, session):
+            try:
+                return self.storage.prepare(slot, session, "base", "v1", user=user)
+            except RuntimeError as error:
+                self.assertIn("already assigned", str(error))
+                return None
+
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            paths = list(pool.map(lambda args: prepare(*args), [("01", first), ("02", second)]))
+        self.assertEqual(sum(path is not None for path in paths), 1)
+        selected = 0 if paths[0] is not None else 1
+        slot, session = [("01", first), ("02", second)][selected]
+        next_slot = ["02", "01"][selected]
+        self.assertEqual(prepare(slot, session), paths[selected])
+        with self.assertRaisesRegex(ValueError, "different profile"):
+            self.storage.prepare(slot, session, "base", "v1", user=other_user)
+        with self.assertRaises(ValueError):
+            self.storage.reset_after_cleanup(slot, session, cleanup_verified=False)
+        self.assertIsNone(prepare(next_slot, uuid4()))
+
+        self.storage.reset_after_cleanup(slot, session, cleanup_verified=True)
+        self.assertIsNotNone(prepare(next_slot, uuid4()))
+        self.storage.prepare(slot, uuid4(), "base", "v1", user=other_user)
+        self.assertFalse((self.storage.profile(other_user) / private_save.name).exists())
+        self.assertEqual(private_save.read_bytes(), b"user A progress")
