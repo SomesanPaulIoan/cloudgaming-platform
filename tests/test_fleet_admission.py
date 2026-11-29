@@ -1,5 +1,8 @@
 """PostgreSQL tests for fleet admission. Physical launch is tested independently."""
 import os
+from pathlib import Path
+import subprocess
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 from uuid import uuid4
@@ -9,12 +12,30 @@ from psycopg.rows import dict_row
 
 from app import gpu_inventory
 from browser_sessions import catalog_capacity, reserve
+from inventory import sample
 from scheduling import eligible, pearl_restart_allowed
 from scripts.browser_worker_db import perform_on_device
 from staging_topology import RIG_SLOTS, session_subnet
 
 
 class FleetIdentityTests(unittest.TestCase):
+    def test_inventory_keeps_quarantine_visible_when_telemetry_times_out(self):
+        with TemporaryDirectory() as directory:
+            sysfs = Path(directory)
+            quarantined = sysfs / "0000:82:00.0"
+            quarantined.mkdir()
+            (quarantined / "vendor").write_text("0x10de\n")
+            (quarantined / "class").write_text("0x030000\n")
+            with patch("inventory.os.uname") as uname, patch("inventory.subprocess.run") as run:
+                uname.return_value.nodename = "paul-ioan-somesan-rig-ai-2"
+                run.side_effect = subprocess.TimeoutExpired("nvidia-smi", 5)
+                result = sample(sysfs, sysfs=sysfs)
+            self.assertTrue(result["online"])
+            self.assertFalse(result["telemetry_complete"])
+            self.assertEqual(result["unobserved_gpus"], [{
+                "bdf": quarantined.name, "driver": None, "state": "QUARANTINED", "eligible": False,
+            }])
+
     def test_launch_scope_does_not_claim_quarantined_rig(self):
         from unittest.mock import Mock
         from browser_sessions import candidate_sql
