@@ -224,3 +224,11 @@ Runda separată de 634,99 s a parcurs 120 ferestre cu mișcare de cameră în pr
 - [ ] Califică un A/B Windows pe `hv-ipi`, apoi `hv-vapic`, cu markerii Windows, FPS/pacing și contoare KVM în aceeași scenă. Păstrează `hv-tlbflush` și `hv-stimer-direct` pentru probe individuale.
 - [ ] Testează senderul direct cu audio Opus, MSID separat și element audio distinct în Chrome. Verifică energie audio, buffer, diferența față de video și sesiune lungă înainte de integrare.
 - [ ] Testează lansarea directă a probei într-un seat încălzit, cu verificarea de proces, semnătură și GPU în Windows păstrată și lansarea normală drept fallback. Măsoară separat costurile din Task Scheduler și GStreamer.
+
+### Audio direct cu grup separat
+
+Am prototipat H.264 și Opus pe același transport WebRTC autentificat. Senderul declară un MediaStream ID distinct pentru audio și Chrome redă pista într-un element audio separat. Prima tentativă a confirmat că semnalizarea respinge corect o ofertă audio sub profilul GOLDEN video-only. Proba a rulat apoi cu profilul QA `separate`, care permite audio și păstrează verificarea endpointului UDP.
+
+În fereastra de 10,62 s cu 24 de gesturi în prolog, Chrome a redat elementul audio activ și nemutat. A recepționat 531 pachete Opus, a raportat energie decodată nenulă și zero eșantioane mascate. Bufferul efectiv a măsurat 50,28 ms în medie pe eșantion audio și 16,32 ms în medie pe cadru video. Timestamp-ul WASAPI a fost cu 20,0 ms în urma ceasului pipeline-ului la P50 și P95, pe 2.140 de buffere Windows. Predarea video estimată a avut 46,4/61,4 ms după recepția completă. Input → prima reacție prezentată estimativ a măsurat **101,8/118,6 ms**, cu 24/24 reacții asociate și zece potriviri de prim cadru exact. Video a rămas la 59,89 FPS decodate și zero freeze-uri în această fereastră. Lipsesc detecția fizică a sunetului, skew-ul audio-video pe același eveniment și o probă lungă. Rezultatul susține o comparație cu direct audio în același grup de sincronizare, păstrând restul identic.
+
+Trasa senderului din ultima parte a probei lungi de playout 0–20 ms a rămas la 60,01/s la selecție și intrare NVENC și 60,00/s la ieșire NVENC și pacer. Regresia prezentării estimate a coexistat cu cadența stabilă înainte de browser.

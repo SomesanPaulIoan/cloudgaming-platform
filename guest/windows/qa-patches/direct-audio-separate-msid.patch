@@ -1,0 +1,281 @@
+diff --git a/guest/windows/PilotGst.cs b/guest/windows/PilotGst.cs
+index 681118e..8196d50 100644
+--- a/guest/windows/PilotGst.cs
++++ b/guest/windows/PilotGst.cs
+@@ -125,6 +125,7 @@ public sealed class PilotGst : IDisposable
+     readonly AuxSender onDirectAux;
+     IntPtr directPacer;
+     bool directSender;
++    bool directAudio;
+     const string TwccUri = "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01";
+
+     [StructLayout(LayoutKind.Sequential)]
+@@ -240,6 +241,7 @@ public sealed class PilotGst : IDisposable
+         if (error != IntPtr.Zero) throw new InvalidOperationException(TakeError(error));
+         if (pipeline == IntPtr.Zero) throw new InvalidOperationException("GStreamer pipeline unavailable.");
+         directSender = description.Contains("name=direct_sender ");
++        directAudio = lan && directSender && description.Contains("name=direct_audio_pay ");
+         // A 24-command diagnostic spans longer than the default trace ring.
+         if ((lan || directSender) && requestedFecPercent == 10) frameTraceCapacity = 65536;
+         bool directStun = directSender && description.Contains("stun-server=stun://31.97.46.227:27049 ");
+@@ -316,16 +318,29 @@ public sealed class PilotGst : IDisposable
+             }
+             finally { g_object_unref(transceiver); }
+
+-            IntPtr extension = gst_rtp_header_extension_create_from_uri(TwccUri);
+-            if (extension == IntPtr.Zero)
+-                throw new InvalidOperationException("Transport-wide congestion feedback is required.");
+-            try
++            AddTwccExtension(pay);
++            AttachRtpPads("video_0", pay);
++            IntPtr audioPay = gst_bin_get_by_name(pipeline, "direct_audio_pay");
++            if (audioPay != IntPtr.Zero)
+             {
+-                gst_rtp_header_extension_set_id(extension, 1);
+-                AddExtension(pay, "add-extension", extension);
++                try
++                {
++                    IntPtr audioPad = gst_element_get_static_pad(peer, "sink_1");
++                    if (audioPad == IntPtr.Zero)
++                        throw new InvalidOperationException("Direct audio pad is missing.");
++                    try { SetStringProperty(audioPad, "msid", "pcg-qa-separate-audio", IntPtr.Zero); }
++                    finally { g_object_unref(audioPad); }
++                    IntPtr audioTransceiver;
++                    GetIndexedObject(peer, "get-transceiver", 1, out audioTransceiver);
++                    if (audioTransceiver == IntPtr.Zero)
++                        throw new InvalidOperationException("Direct audio transceiver is missing.");
++                    try { SetIntProperty(audioTransceiver, "direction", 2, IntPtr.Zero); }
++                    finally { g_object_unref(audioTransceiver); }
++                    AddTwccExtension(audioPay);
++                    AttachRtpPads("audio_0", audioPay);
++                }
++                finally { g_object_unref(audioPay); }
+             }
+-            finally { g_object_unref(extension); }
+-            AttachRtpPads("video_0", pay);
+         }
+         finally
+         {
+@@ -334,6 +349,19 @@ public sealed class PilotGst : IDisposable
+         }
+     }
+
++    static void AddTwccExtension(IntPtr payloader)
++    {
++        IntPtr extension = gst_rtp_header_extension_create_from_uri(TwccUri);
++        if (extension == IntPtr.Zero)
++            throw new InvalidOperationException("Transport-wide congestion feedback is required.");
++        try
++        {
++            gst_rtp_header_extension_set_id(extension, 1);
++            AddExtension(payloader, "add-extension", extension);
++        }
++        finally { g_object_unref(extension); }
++    }
++
+     static void RequirePromise(IntPtr promise)
+     {
+         if (gst_promise_wait(promise) != 2)
+@@ -354,24 +382,31 @@ public sealed class PilotGst : IDisposable
+         finally { gst_mini_object_unref(promise); }
+     }
+
++    void RequireDirectCaps(IntPtr peer, string name)
++    {
++        IntPtr pad = gst_element_get_static_pad(peer, name);
++        if (pad == IntPtr.Zero)
++            throw new InvalidOperationException("Direct sender pad is missing: " + name);
++        try
++        {
++            WaitForDirectCondition(delegate
++            {
++                IntPtr caps = gst_pad_get_current_caps(pad);
++                if (caps == IntPtr.Zero) return false;
++                gst_mini_object_unref(caps);
++                return true;
++            }, name + " caps");
++        }
++        finally { g_object_unref(pad); }
++    }
++
+     void NegotiateDirect()
+     {
+         IntPtr peer = gst_bin_get_by_name(pipeline, "direct_sender");
+         try
+         {
+-            IntPtr pad = gst_element_get_static_pad(peer, "sink_0");
+-            if (pad == IntPtr.Zero) throw new InvalidOperationException("Direct sender video pad is missing.");
+-            try
+-            {
+-                WaitForDirectCondition(delegate
+-                {
+-                    IntPtr caps = gst_pad_get_current_caps(pad);
+-                    if (caps == IntPtr.Zero) return false;
+-                    gst_mini_object_unref(caps);
+-                    return true;
+-                }, "video caps");
+-            }
+-            finally { g_object_unref(pad); }
++            RequireDirectCaps(peer, "sink_0");
++            if (directAudio) RequireDirectCaps(peer, "sink_1");
+             AddConsumer(IntPtr.Zero, IntPtr.Zero, peer, IntPtr.Zero);
+             if (channel == IntPtr.Zero || controlChannel == IntPtr.Zero)
+                 throw new InvalidOperationException("Direct sender could not create both input channels.");
+@@ -408,6 +443,8 @@ public sealed class PilotGst : IDisposable
+
+             if (!offer.Contains(TwccUri) || !offer.Contains("transport-cc") || !offer.Contains("a=candidate:"))
+                 throw new InvalidOperationException("Direct SDP lacks ICE or congestion feedback.");
++            if (directAudio && (!offer.Contains("m=audio ") || !offer.Contains("pcg-qa-separate-audio")))
++                throw new InvalidOperationException("The direct audio offer lacks its media stream ID.");
+             string answer = ExchangeDirectOffer(offer);
+             // Chrome may reuse the offered extmap while omitting unsupported feedback formats.
+             if (!answer.Contains(TwccUri) || !answer.Contains("transport-cc"))
+diff --git a/guest/windows/Test-QAWebRtc.ps1 b/guest/windows/Test-QAWebRtc.ps1
+index b5b2189..733d3c6 100644
+--- a/guest/windows/Test-QAWebRtc.ps1
++++ b/guest/windows/Test-QAWebRtc.ps1
+@@ -218,10 +218,18 @@ $pipeline += $source + $traceSelected + @(
+     'encoded.','!','queue','max-size-buffers=2','max-size-time=0','max-size-bytes=0','leaky=downstream','!',
+     'fpsdisplaysink','name=encode_rate','video-sink=fakesink','text-overlay=false','sync=false','fps-update-interval=1000',
+     'encoded.') + $handoff
+-if (!$PilotVideoOnly) {
++$directAudio = $PilotLan -and $PilotDirectSender
++if (!$PilotVideoOnly -or $directAudio) {
+     $opus = @('opusenc')
+     if ($PilotOpus10ms) { $opus += 'frame-size=10' }
+-    $pipeline += $audio + $traceAudioSource + @('!','audioconvert','!','audioresample','!') + $opus + $traceAudio + @('!','sender.audio_0')
++    $audioTransport = if ($directAudio) {
++        @('!','rtpopuspay','name=direct_audio_pay','pt=111',
++            '!','application/x-rtp,media=audio,encoding-name=OPUS,clock-rate=48000,payload=111,rtcp-fb-transport-cc=(boolean)true',
++            '!','direct_sender.sink_1')
++    } else { @('!','sender.audio_0') }
++    $audioFormat = @('!','audioconvert','!','audioresample','!')
++    if ($directAudio) { $audioFormat += @('audio/x-raw,rate=48000','!') }
++    $pipeline += $audio + $traceAudioSource + $audioFormat + $opus + $traceAudio + $audioTransport
+ }
+ if ($PilotTrace) {
+     $pipeline += @('captured.','!','queue','max-size-buffers=2','max-size-time=0','max-size-bytes=0','leaky=downstream',
+diff --git a/scripts/qa-windows-lan-origin.py b/scripts/qa-windows-lan-origin.py
+index 942596e..7063f37 100644
+--- a/scripts/qa-windows-lan-origin.py
++++ b/scripts/qa-windows-lan-origin.py
+@@ -85,7 +85,7 @@ def launch_bridge(response):
+         return response
+     if child is not None and child.poll() is not None:
+         child = None
+-    if (request.json.get('action') != 'start' or request.json.get('media_profile') != 'golden-performance'
++    if (request.json.get('action') != 'start' or request.json.get('media_profile') != 'separate'
+             or child is not None):
+         return response
+     data=response.get_json()
+diff --git a/scripts/windows-pilot-bridge.py b/scripts/windows-pilot-bridge.py
+index 46d63f5..e6edb06 100644
+--- a/scripts/windows-pilot-bridge.py
++++ b/scripts/windows-pilot-bridge.py
+@@ -94,6 +94,7 @@ def main():
+         parser.error("The requested signaling generation is inactive.")
+     profile = current["media_profile"]
+     golden = profile == GOLDEN_PROFILE
++    direct_audio_qa = args.lan and profile == "separate"
+     if golden:
+         if not args.lan and os.environ.get("PCG_V2_WINDOWS_PILOT_STUN_SENDER") != "1":
+             parser.error("Golden Performance WAN requires sender STUN.")
+@@ -139,7 +140,7 @@ def main():
+                             command.append("--pilot-lan")
+                         if trace:
+                             command.append("--pilot-trace")
+-                            if golden:
++                            if golden or direct_audio_qa:
+                                 command.extend(("--pilot-video-only", "--pilot-direct-sender",
+                                                 "--pilot-video-kbps", "5000", "--pilot-fec-percent", "10"))
+                             elif profile == "video-only":
+@@ -159,7 +160,7 @@ def main():
+                                     command.append("--pilot-gcc-follow")
+                             if profile == "audio-10ms":
+                                 command.append("--pilot-opus-10ms")
+-                            if not golden and (profiled or os.environ.get("PCG_V2_WINDOWS_PILOT_WHIP_VIDEO_UNSYNCED") == "1"):
++                            if not (golden or direct_audio_qa) and (profiled or os.environ.get("PCG_V2_WINDOWS_PILOT_WHIP_VIDEO_UNSYNCED") == "1"):
+                                 command.append("--pilot-whip-video-unsynced")
+                         if os.environ.get("PCG_V2_WINDOWS_PILOT_DXGI") == "1":
+                             command.append("--pilot-dxgi")
+diff --git a/static/v2-windows-pilot.js b/static/v2-windows-pilot.js
+index 2de4ef2..8698c01 100644
+--- a/static/v2-windows-pilot.js
++++ b/static/v2-windows-pilot.js
+@@ -23,6 +23,9 @@ const buffer = document.querySelector('#pilot-buffer');
+ const route = document.querySelector('#pilot-route');
+ const mediaProfile = document.querySelector('#pilot-media-profile');
+ const audioButton = document.querySelector('#pilot-audio');
++const separateAudioElement = new Audio();
++separateAudioElement.autoplay = true;
++separateAudioElement.muted = true;
+ const inputButton = document.querySelector('#pilot-input');
+ const diagnostics = document.querySelector('#pilot-diagnostics');
+ const statsOutput = document.querySelector('#pilot-stats');
+@@ -324,6 +327,8 @@ async function connect() {
+       if (dataChannelInput) await new Promise(resolve => setTimeout(resolve, 850));
+       peer?.close();
+       video.srcObject = null;
++      separateAudioElement.srcObject = null;
++      separateAudioElement.muted = true;
+     }
+     status.textContent = 'Așteptăm oferta media de la Windows.';
+     audioButton.disabled = true;
+@@ -402,10 +407,17 @@ async function connect() {
+     priorFrame = latestPresentation = undefined;
+     const media = new MediaStream();
+     peer.ontrack = event => {
++      if (event.track.kind === 'audio' &&
++          event.streams.some(stream => stream.id === 'pcg-qa-separate-audio') &&
++          negotiatedProfile === 'separate') {
++        separateAudioElement.srcObject = new MediaStream([event.track]);
++        audioButton.disabled = false;
++        return;
++      }
+       applyBuffer();
+       media.addTrack(event.track);
+       video.srcObject = media;
+-      audioButton.disabled = media.getAudioTracks().length === 0;
++      audioButton.disabled = !separateAudioElement.srcObject && media.getAudioTracks().length === 0;
+     };
+     peer.onconnectionstatechange = () => {
+       if (peer !== connection || ended) return;
+@@ -416,7 +428,7 @@ async function connect() {
+         reconnect.disabled = false;
+       }
+     };
+-    await peer.setRemoteDescription({type: 'offer', sdp: negotiatedProfile === 'separate' ? separateAudio(offer) : offer});
++    await peer.setRemoteDescription({type: 'offer', sdp: negotiatedProfile === 'separate' && !offer.includes('msid:pcg-qa-separate-audio ') ? separateAudio(offer) : offer});
+     await peer.setLocalDescription(await peer.createAnswer());
+     const sdp = await gather(peer, expectedPeer, relayed);
+     if (!ended) {
+@@ -438,6 +450,8 @@ async function connect() {
+         peer?.close();
+         peer = undefined;
+         video.srcObject = null;
++        separateAudioElement.srcObject = null;
++        separateAudioElement.muted = true;
+         session = null;
+       }
+       status.textContent = error.message;
+@@ -466,8 +480,9 @@ document.querySelector('#pilot-fullscreen').addEventListener('click', () => {
+   operation.catch(() => { status.textContent = 'Fullscreen este indisponibil.'; });
+ });
+ document.querySelector('#pilot-audio').addEventListener('click', () => {
+-  video.muted = !video.muted;
+-  video.play().catch(() => { status.textContent = 'Redarea sunetului a fost blocată.'; });
++  const output = separateAudioElement.srcObject ? separateAudioElement : video;
++  output.muted = !output.muted;
++  output.play().catch(() => { status.textContent = 'Redarea sunetului a fost blocată.'; });
+ });
+ end.addEventListener('click', async () => {
+   if (!session || !confirm('Închei sesiunea GTA?')) return;
+@@ -478,6 +493,8 @@ end.addEventListener('click', async () => {
+     await signal('revoke');
+     if (dataChannelInput) await waitForSenderRelease();
+     ended = true;
++    separateAudioElement.srcObject = null;
++    separateAudioElement.muted = true;
+     peer?.close();
+     location.assign('/qa/catalog');
+   } catch (error) {

@@ -27,7 +27,7 @@ def browser_playout(receipt):
     delta = {field: after["rtc"][field] - value for field, value in before["rtc"].items()
              if field in after["rtc"]}
     emitted = delta.get("jitterBufferEmittedCount", 0)
-    return {
+    result = {
         "offer": after["offer"],
         "answer": after["answer"],
         "elapsed_seconds": round(elapsed, 3),
@@ -47,6 +47,21 @@ def browser_playout(receipt):
             if sample.get("displayGapMs") is not None
         ),
     }
+    if "audio" in before and "audio" in after:
+        audio = {field: after["audio"][field] - value for field, value in before["audio"].items()
+                 if field in after["audio"]}
+        samples = audio.get("jitterBufferEmittedCount", 0)
+        result["audio"] = {
+            "packets": audio.get("packetsReceived"),
+            "jitter_buffer_ms_per_sample": (
+                round(1000 * audio["jitterBufferDelay"] / samples, 2) if samples > 0 else None
+            ),
+            "audio_energy": audio.get("totalAudioEnergy"),
+            "concealed_samples": audio.get("concealedSamples"),
+            "element_seconds": round(after["audioOutput"]["currentTime"] -
+                                     before["audioOutput"]["currentTime"], 3),
+        }
+    return result
 
 
 def read_trace(path):
