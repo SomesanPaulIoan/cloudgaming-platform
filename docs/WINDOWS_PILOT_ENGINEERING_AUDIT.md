@@ -241,8 +241,32 @@ O cale suplimentară pentru controller este vJoy 2.2.2.0 de la Brunner, încă d
 
 ### Recuperarea display-ului după repornire
 
-Simptomul display-ului a reapărut și după revenirea la opțiunile GOLDEN. Astfel, proba de boot nu permite atribuirea lui lui `hv-ipi`. Taskul `WindowsDisplayQA` rămăsese în starea Running deși utilitarul semnat și verificat prin hash raporta monitorul deconectat. Repornirea punctuală a taskului a schimbat statusul la `Monitor: connected. Mode: 1920 x 1080 at 60 Hz.`
+Simptomul display-ului a reapărut și după revenirea la opțiunile GOLDEN. Astfel, proba de boot nu permite atribuirea lui lui `hv-ipi`. Taskul `WindowsDisplayQA` rămăsese în starea Running deși utilitarul verificat prin hash raporta monitorul deconectat. Repornirea punctuală a taskului a schimbat statusul la `Monitor: connected. Mode: 1920 x 1080 at 60 Hz.`
 
 Am adăugat această recuperare în pregătirea seat-ului. Ea se aplică dacă adaptorul este gata, monitorul apare deconectat și rulează taskul verificat, înainte de pornirea GTA. Scriptul oprește taskul, închide cel mult un helper de conectare rămas la calea verificată, repornește taskul și păstrează verificarea rezoluției și a ratei de refresh. Dispozitivele celorlalte seat-uri și argumentele GOLDEN rămân separate de această recuperare.
 
 Programul vJoy upstream descărcat include un certificat EV în numele Brunner Elektronik AG, emis de Entrust și timestamp Sectigo. Driverul trebuie încă verificat prin politica Authenticode a guestului și validat cu Steam Input în GTA. Instalatorul a rămas în zona temporară de QA.
+
+### Pornire caldă și disponibilitatea cadrelor decodate
+
+Proba `warm-first-dispatch` trimite direct taskul de media pe ruta QA LAN. Verificările din Windows pentru proces, semnătură, sesiune și adaptor rămân active. Dacă prima încercare se închide fără ofertă, bridge-ul revine la verificarea și lansarea normală.
+
+Primul test a găsit un jurnal QA rămas deschis după întreruperea colectorului de trasă. Windows Restart Manager l-a atribuit serviciului QEMU Guest Agent. O repornire punctuală a agentului a eliberat fișierul, iar taskul temporar a fost eliminat. După recuperare, pornirea cu procesul GTA deja deschis a măsurat **22,17 s** până la prima imagine, în meniul GTA. Bridge-ul a trimis proba la 21 ms, stagingul QGA a durat 59 ms, oferta a apărut la 20,96 s și media a fost autorizată la 21,70 s. Referința caldă a fost 23,63 s într-o altă sesiune. Câștigul nu este repetat și ținta de 10 s rămâne deschisă.
+
+După intrarea în Story Mode din meniul normal, sonda `MediaStreamTrackProcessor` a văzut 624 timestamp-uri RTP distincte, 570 dintre ele potrivite cu callback-uri ale elementului video. Toate cele 24 de prime reacții locale au ajuns pe track-ul WebRTC decodat, la **84,3/103,6 ms** de la comandă. Elementul video a confirmat exact 20 dintre ele. Pe cadrele exacte confirmate, diferența dintre disponibilitatea pe track și afișarea estimată a fost **20,8/30,4 ms**. Pe toate cadrele pereche, diferența a fost aproximativ 26,0/38,6 ms. Timpii de disponibilitate de pe track stabilesc cât de devreme poate primi aplicația un cadru. Predarea la un renderer alternativ cere o măsurare proprie. [Timestamp-uri RTP în VideoFrame](https://groups.google.com/a/chromium.org/g/blink-dev/c/up4sP1psaJU/m/WC3_8mTcAwAJ)
+
+### Randare alternativă în Chrome standard
+
+Am folosit același track WebRTC și aceeași scenă pentru două încercări Canvas 2D. Clona are un singur cadru pending, eliberează fiecare `VideoFrame` și păstrează mouse-ul pe rutarea normală a playerului. Imaginile Canvas au confirmat Story Mode. Această probă măsoară revenirea din `drawImage` și asocierea ei cu timestamp-ul video, separat de afișarea fizică.
+
+| Metrică | Canvas la requestAnimationFrame | Canvas la livrarea cadrului |
+| --- | ---: | ---: |
+| Cadre distincte predate către Canvas pe secundă | 54,49 | 58,17 |
+| Disponibilitate pe track → submit Canvas, P50 / P95 | 14,4 / 16,1 ms | 11,7 / 12,3 ms |
+| Avans submit Canvas față de afișarea estimată a aceluiași RTP la video, P50 / P95 | 5,5 / 22,1 ms | 13,3 / 20,2 ms |
+| Număr cadre Canvas și video asociate | 523 | 573 |
+| Prima imagine în generația cu pornire caldă | 19,03 s | 25,22 s |
+
+Trimiterea imediată a păstrat toate cele 629 de cadre observate pe track în acea fereastră și a îmbunătățit acoperirea Canvas față de programarea la refresh. Chrome încă necesită aproximativ 12 ms între primirea cadrului în aplicație și revenirea din randarea Canvas 2D. Aceasta justifică o probă GPU cu `importExternalTexture` și măsurare de afișare comună cu Sunshine. Valorile Canvas sunt submit-uri software. Intervalul de 19,03–25,22 s între două porniri din gameplay confirmă variabilitatea și nu justifică promovarea lansării timpurii.
+
+Prin Canvas la livrare au fost asociate 24/24 reacții cu primul lor marker local. Timpul input → submit a fost **85,0/101,0 ms**. În aceeași generație, elementul video a confirmat 21 prime cadre exacte, iar prima reacție estimată la prezentare a avut 98,1/119,1 ms pe toate cele 24. Proba rulează în Chrome headless și cere validare în Chrome vizibil înainte de calificarea rendererului.

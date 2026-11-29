@@ -20,8 +20,11 @@ async function main() {
   const [authFile, output, mode] = process.argv.slice(2);
   const expectAudio = process.env.PCG_QA_EXPECT_AUDIO === '1';
   const profile = expectAudio ? 'separate' : 'golden-performance';
-  if (!authFile || !output || !['latency', 'buffer-ab', 'stability', 'track-tap'].includes(mode))
-    throw new Error('Usage: node qa-windows-browser.cjs AUTH_JSON NEW_OUTPUT_DIRECTORY latency|buffer-ab|stability|track-tap');
+  const immediateCanvas = mode === 'track-canvas-immediate';
+  const canvasTrial = immediateCanvas || mode === 'track-canvas';
+  const trackTrial = canvasTrial || mode === 'track-tap';
+  if (!authFile || !output || (!trackTrial && !['latency', 'buffer-ab', 'stability'].includes(mode)))
+    throw new Error('Usage: node qa-windows-browser.cjs AUTH_JSON NEW_OUTPUT_DIRECTORY latency|buffer-ab|stability|track-tap|track-canvas|track-canvas-immediate');
   const {origin, token, cookie} = JSON.parse(await fs.readFile(authFile, 'utf8'));
   const url = new URL(origin);
   if (url.protocol !== 'https:' || !/^192\.168\.1\.\d{1,3}$/.test(url.hostname) || url.port !== '18456')
@@ -83,30 +86,73 @@ async function main() {
       await screenshot(path.join(output, 'gameplay-start.png'));
       if (mode !== 'stability') {
         await page.evaluate(() => { document.querySelector('#pilot-diagnostics').open = true; });
-        if (mode === 'track-tap') {
-          await page.evaluate(() => {
+        if (trackTrial) {
+          await page.evaluate(({canvasTrial, immediateCanvas}) => {
             const received = peer.getReceivers().find(r => r.track.kind === 'video')?.track;
             if (!received || !('MediaStreamTrackProcessor' in window))
               throw new Error('This Chrome does not expose the received track processor');
             const track = received.clone();
             const reader = new MediaStreamTrackProcessor({track, maxBufferSize: 1}).readable.getReader();
             const frames = [];
-            window.qaTrackTap = {frames, close: async () => {
-              try { await reader.cancel(); } finally { track.stop(); }
+            const draws = [];
+            const canvas = canvasTrial ? document.createElement('canvas') : null;
+            const context = canvas?.getContext('2d', {alpha: false});
+            let pending, raf;
+            if (canvas) {
+              if (!context) throw new Error('Canvas renderer unavailable');
+              const rect = document.querySelector('#pilot-video').getBoundingClientRect();
+              canvas.id = 'qa-track-canvas';
+              canvas.width = 1920;
+              canvas.height = 1080;
+              Object.assign(canvas.style, {position: 'fixed', top: `${rect.top}px`, left: `${rect.left}px`,
+                width: `${rect.width}px`, height: `${rect.height}px`, objectFit: 'contain',
+                pointerEvents: 'none', zIndex: '80'});
+              document.body.append(canvas);
+            }
+            function draw() {
+              raf = undefined;
+              const {frame, rtp} = pending;
+              pending = undefined;
+              try {
+                context.drawImage(frame, 0, 0, canvas.width, canvas.height);
+                if (Number.isInteger(rtp)) record(draws, {rtp, atMs: performance.now()}, 900);
+              } catch (error) {
+                window.qaTrackTap.error = error.message;
+              } finally {
+                frame.close();
+              }
+            }
+            window.qaTrackTap = {frames, draws, close: async () => {
+              try {
+                await reader.cancel();
+              } finally {
+                track.stop();
+                if (raf !== undefined) cancelAnimationFrame(raf);
+                pending?.frame.close();
+                canvas?.remove();
+              }
             }};
             void (async () => {
               while (true) {
                 const {value, done} = await reader.read();
                 if (done) return;
+                let ownsFrame = true;
                 try {
                   const rtp = value.metadata().rtpTimestamp;
                   if (Number.isInteger(rtp)) record(frames, {rtp, atMs: performance.now()}, 900);
+                  if (canvas) {
+                    pending?.frame.close();
+                    pending = {frame: value, rtp};
+                    ownsFrame = false;
+                    if (immediateCanvas) draw();
+                    else raf ??= requestAnimationFrame(draw);
+                  }
                 } finally {
-                  value.close();
+                  if (ownsFrame) value.close();
                 }
               }
             })().catch(error => { window.qaTrackTap.error = error.message; });
-          });
+          }, {canvasTrial, immediateCanvas});
         }
         const phases = mode === 'buffer-ab'
           ? [['auto-a', null], ['zero', 0], ['auto-b', null]]
@@ -153,11 +199,15 @@ async function main() {
             inputHttp: inputSamples.filter(x => x.motion && x.eventAt >= start),
             clocks: clockSamples,
             trackTap: window.qaTrackTap?.frames.filter(frame => frame.atMs >= start),
+            trackDraw: window.qaTrackTap?.draws.filter(frame => frame.atMs >= start),
           }), start);
           receipt.playout = {before, after: await sample()};
           await fs.writeFile(path.join(output, name + '.json'), JSON.stringify(receipt));
         }
-        if (mode === 'track-tap') {
+        if (trackTrial) {
+          if (canvasTrial) {
+            await page.locator('#qa-track-canvas').screenshot({path: path.join(output, 'canvas.png')});
+          }
           await page.evaluate(async () => {
             await window.qaTrackTap.close();
             if (window.qaTrackTap.error || !window.qaTrackTap.frames.length)

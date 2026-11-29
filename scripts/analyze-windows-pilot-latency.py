@@ -571,6 +571,19 @@ def main():
                 if (value := row["decoded_track_to_expected_display_ms"]) is not None
             ),
         }
+    if browser.get("trackDraw"):
+        drawn = {sample["rtp"]: sample["atMs"] for sample in browser["trackDraw"]}
+        output["canvas_trial"] = {
+            "unique_submissions": len(drawn),
+            "event_to_exact_canvas_submission_ms": distribution(
+                drawn[frame["rtp"]] - frame["browser_event_ms"] for frame in exact
+                if frame["rtp"] in drawn and drawn[frame["rtp"]] >= frame["browser_send_ms"]
+            ),
+            "canvas_submission_to_video_expected_display_ms": distribution(
+                frame["expectedDisplayAtMs"] - drawn[marker] for marker, frame in by_rtp.items()
+                if marker in drawn
+            ),
+        }
     if args.relay:
         output["relay_forwarding"] = relay_delay(args.relay, by_rtp)
     motion = browser.get("motionFrames", [])
