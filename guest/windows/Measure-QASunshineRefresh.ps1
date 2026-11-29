@@ -1,4 +1,5 @@
 # Read-only probe for the dedicated interactive Sunshine QA console.
+param([ValidatePattern('^DISPLAY[0-9]{1,3}$')][string]$DisplayName)
 $ErrorActionPreference = 'Stop'
 if ($env:USERNAME -ne 'pcgqa' -or (Get-Process -Id $PID).SessionId -eq 0) { throw 'QA console only' }
 $receipt = Join-Path $env:TEMP 'pcg-refresh-probe.json'
@@ -73,6 +74,9 @@ public static class QaDisplay {
 }
 '@
 $screens = @([Windows.Forms.Screen]::AllScreens)
+if ($DisplayName) {
+    $screens = @($screens | Where-Object { $_.DeviceName.EndsWith('\' + $DisplayName) })
+}
 if ($screens.Count -ne 1) {
     throw ('Expected only the isolated QA output. Active outputs: ' + ($screens.DeviceName -join ', '))
 }

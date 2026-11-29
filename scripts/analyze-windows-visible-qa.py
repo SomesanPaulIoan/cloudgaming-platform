@@ -3,6 +3,7 @@ import argparse
 import json
 from math import ceil
 from pathlib import Path
+from runpy import run_path
 from statistics import median
 
 
@@ -47,6 +48,22 @@ def sender_phases(frames):
                                    for name in SENDER_BOUNDARIES}
                       for frame_type, rows in group.items()}
             for session, group in groups.items()}
+
+
+def sunshine_wire_timings(tx_path, rx_path, sender):
+    matcher = run_path(str(Path(__file__).with_name("qa-rtp-cadence-join.py")))
+    tx, _ = matcher["frame_packets"](tx_path, 42, 96)
+    rx, _ = matcher["frame_packets"](rx_path, 42, 96)
+    packet_counts = {frame["rtp"]: frame["packets"] for frame in sender}
+    complete = {rtp: row for rtp, row in matcher["match_frames"](tx, rx).items()
+                if len(tx[rtp]) == packet_counts.get(rtp)}
+    return {
+        "complete_frames": len(complete),
+        "sender_wire_span_ms": distribution((r["tx_last"] - r["tx_first"]) * 1000
+                                            for r in complete.values()),
+        "receiver_assembly_span_ms": distribution((r["rx_last"] - r["rx_first"]) * 1000
+                                                 for r in complete.values()),
+    }
 
 
 def audiovisual(rows):
@@ -163,6 +180,10 @@ def main():
         with (args.receipt / "sunshine-frame-trace.log").open() as trace:
             trace_frames = list(sender_frames(trace))
         output["sunshine_sender_phases_ms"] = sender_phases(trace_frames)
+        tx_path = args.receipt / "sunshine-rtp-tx.jsonl"
+        rx_path = args.receipt / "sunshine-rtp-rx.jsonl"
+        if tx_path.exists() and rx_path.exists() and len({frame["session"] for frame in trace_frames}) == 1:
+            output["sunshine_wire"] = sunshine_wire_timings(tx_path, rx_path, trace_frames)
     if (args.receipt / "startup.json").exists():
         output["direct_startup"] = read("startup.json")
     if (args.receipt / "revocation.json").exists():
@@ -175,6 +196,16 @@ def main():
                 observed = set(trial["observedRtpTimestamps"])
                 matched = [frame for frame in trace_frames if frame["rtp"] in observed]
                 output["sunshine_sender_gameplay_phases_ms"] = sender_phases(matched)
+                if len(matched) >= 2 and len({row["session"] for row in trace_frames}) == 1:
+                    begin = min(row["enqueue_us"] for row in matched)
+                    end = max(row["enqueue_us"] for row in matched)
+                    if end > begin:
+                        encoded = [row for row in trace_frames if begin <= row["enqueue_us"] <= end]
+                        captures = {row["capture_us"] for row in encoded if row["capture_us"] > 0}
+                        output["sunshine_sender_gameplay_cadence"] = {
+                            "encoded_fps": round((len(encoded) - 1) * 1e6 / (end - begin), 2),
+                            "distinct_capture_timestamp_fps": round(max(0, len(captures) - 1) * 1e6 / (end - begin), 2),
+                        }
             output[key] = {"reaction_ms": reactions(trial["reactions"]),
                            **moonlight_media(trial["before"], trial["after"])}
             if "route" in trial["after"]:

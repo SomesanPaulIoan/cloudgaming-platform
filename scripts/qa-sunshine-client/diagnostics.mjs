@@ -1,15 +1,39 @@
 // Local, opt-in metrics. Never retain SDP, addresses, input payloads or credentials.
+async function videoCapabilities() {
+  const codecs = globalThis.RTCRtpReceiver?.getCapabilities?.('video')?.codecs;
+  const capability = globalThis.navigator?.mediaCapabilities;
+  return Promise.all(['H264', 'H265', 'AV1'].flatMap(codec => [60, 120].map(async fps => {
+    const mime = 'video/' + codec;
+    const format = codecs?.find(entry => entry.mimeType.toLowerCase() === mime.toLowerCase());
+    const row = {codec, fps, rtpAdvertised: codecs ? Boolean(format) : null};
+    if (!format || !capability?.decodingInfo) return row;
+    try {
+      const parameters = format.sdpFmtpLine;
+      const {supported, smooth, powerEfficient} = await capability.decodingInfo({
+        type: 'webrtc',
+        video: {contentType: parameters ? mime + ';' + parameters : mime, width: 1920,
+          height: 1080, bitrate: 10000000, framerate: fps},
+      });
+      return {...row, supported, smooth, powerEfficient};
+    } catch {
+      return row;
+    }
+  })));
+}
+
 export function installDiagnostics(video, details, output, download, currentPeer) {
   const samples = [];
   const frames = [];
-  let timer, frameId, generation = 0;
+  const displayIntervalsMs = [];
+  let timer, frameId, refreshId, generation = 0;
   let nextFrame = 0;
+  let capabilities;
 
-  function frame(_, metadata) {
+  function frame(callbackTime, metadata) {
     const {captureTime, receiveTime, presentationTime, expectedDisplayTime, processingDuration,
-      rtpTimestamp} = metadata;
+      rtpTimestamp, presentedFrames} = metadata;
     frames[nextFrame] = {captureTime, receiveTime, presentationTime, expectedDisplayTime,
-      processingDuration, rtpTimestamp};
+      callbackTime, processingDuration, rtpTimestamp, presentedFrames};
     nextFrame = (nextFrame + 1) % 600;
     frameId = video.requestVideoFrameCallback(frame);
   }
@@ -56,17 +80,31 @@ export function installDiagnostics(video, details, output, download, currentPeer
     const epoch = ++generation;
     clearInterval(timer);
     if (frameId !== undefined) video.cancelVideoFrameCallback(frameId);
+    if (refreshId !== undefined) cancelAnimationFrame(refreshId);
     frameId = undefined;
+    refreshId = undefined;
     if (!details.open) return;
+    if (!capabilities) void videoCapabilities().then(result => { capabilities = result; }, () => {});
     void sample(epoch);
     timer = setInterval(() => { void sample(epoch); }, 1000);
     if (video.requestVideoFrameCallback) frameId = video.requestVideoFrameCallback(frame);
+    if (typeof requestAnimationFrame === 'function') {
+      displayIntervalsMs.length = 0;
+      let previous;
+      const sampleRefresh = at => {
+        if (previous !== undefined) displayIntervalsMs.push(at - previous);
+        previous = at;
+        refreshId = displayIntervalsMs.length < 120 ? requestAnimationFrame(sampleRefresh) : undefined;
+      };
+      refreshId = requestAnimationFrame(sampleRefresh);
+    }
   });
 
   download.addEventListener('click', () => {
     const orderedFrames = frames.length === 600
       ? frames.slice(nextFrame).concat(frames.slice(0, nextFrame)) : frames;
-    const payload = {schema: 1, engine: 'sunshine-webrtc-direct-qa', samples, frames: orderedFrames};
+    const payload = {schema: 1, engine: 'sunshine-webrtc-direct-qa', samples, frames: orderedFrames,
+      animationCallbackIntervalsMs: displayIntervalsMs, capabilities};
     const url = URL.createObjectURL(new Blob([JSON.stringify(payload)], {type: 'application/json'}));
     const link = document.createElement('a');
     link.href = url;

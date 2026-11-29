@@ -1,9 +1,11 @@
 """Measure the interactive QA display without changing its mode."""
+import argparse
 from base64 import b64encode
 from contextlib import closing
 import json
 from pathlib import Path
 from runpy import run_path
+import re
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = r"C:\ProgramData\CloudGamingV2-Pattern\QA-RefreshProbe.ps1"
@@ -43,6 +45,14 @@ try {{
 
 
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--display", help="Explicit Windows display name in a multi-output QA test")
+    display = parser.parse_args().display
+    if display and not re.fullmatch(r"DISPLAY[0-9]{1,3}", display):
+        parser.error("Expected DISPLAY followed by one to three digits")
+    command = COMMAND
+    if display:
+        command = COMMAND.replace("+ $script + '\"'", f"+ $script + '\" -DisplayName {display}'")
     guest = run_path(str(ROOT / "scripts/windows-seat-probe.py"))
     with closing(guest["channel"]()) as channel:
         io = next(channel)
@@ -63,7 +73,7 @@ def main():
         finally:
             call(io, "guest-file-close", {"handle": fd})
         try:
-            output = powershell(COMMAND).strip()
+            output = powershell(command).strip()
             receipt = json.loads(output)
             if "error" in receipt:
                 raise RuntimeError(receipt["error"])

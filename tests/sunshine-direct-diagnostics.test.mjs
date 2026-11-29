@@ -53,5 +53,7 @@ test('the opt-in download bounds frame history and omits peer identifiers', asyn
   assert.equal(result.frames.at(-1).rtpTimestamp, 609);
   assert.equal(result.samples[0].media.video.framesDecoded, 600);
   assert.equal(result.samples[0].route.protocol, 'udp');
+  assert.deepEqual(result.capabilities.map(row => [row.codec, row.fps]),
+    [['H264', 60], ['H264', 120], ['H265', 60], ['H265', 120], ['AV1', 60], ['AV1', 120]]);
   assert.doesNotMatch(serialized, /192\.0\.2|ssrc|CandidateId/);
 });

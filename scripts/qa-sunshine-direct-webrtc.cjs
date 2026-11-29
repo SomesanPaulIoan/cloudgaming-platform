@@ -222,7 +222,7 @@ async function main() {
       window.qaVideoFrameTiming = null;
       window.qaRtpPresentation = trace ? [] : null;
       let priorPresentation;
-      const count = (_, frame) => {
+      const count = (callbackTime, frame) => {
         if (Number.isInteger(frame.rtpTimestamp) && frame.rtpTimestamp !== previousTimestamp) {
           ++window.qaDistinctRtpFrames;
           previousTimestamp = frame.rtpTimestamp;
@@ -238,6 +238,8 @@ async function main() {
           record('receiveToDisplay', frame.expectedDisplayTime - frame.receiveTime);
           record('decode', 1000 * frame.processingDuration);
           record('submitToDisplay', frame.expectedDisplayTime - frame.presentationTime);
+          record('submitToCallback', callbackTime - frame.presentationTime);
+          record('callbackToExpectedDisplay', frame.expectedDisplayTime - callbackTime);
           if (priorPresentation !== undefined)
             record('frameCadence', frame.expectedDisplayTime - priorPresentation);
         }
@@ -321,7 +323,8 @@ async function main() {
     const before = await sample();
     await page.evaluate(() => {
       window.qaVideoFrameTiming = {
-        estimatedCaptureToReceive: [], receiveToDisplay: [], decode: [], submitToDisplay: [], frameCadence: [],
+        estimatedCaptureToReceive: [], receiveToDisplay: [], decode: [], submitToDisplay: [],
+        submitToCallback: [], callbackToExpectedDisplay: [], frameCadence: [],
       };
       window.qaPointerArrivals = [];
       document.addEventListener('pointermove', event => {
