@@ -63,7 +63,27 @@ try {
         Register-ScheduledTask -TaskName $displayTask -TaskPath $taskPath -Action $action -Trigger $trigger `
             -Settings $settings -User SYSTEM -RunLevel Highest -Force | Out-Null
     }
-    if ((Get-ScheduledTask -TaskName $displayTask -TaskPath $taskPath).State -ne 'Running') {
+    $task = Get-ScheduledTask -TaskName $displayTask -TaskPath $taskPath
+    if ($task.State -eq 'Running' -and
+            (& $control status | Out-String) -match 'Adapter: ready\. Monitor: disconnected\.') {
+        # A task launched during boot can stay Running after the driver drops its monitor.
+        # Restart only the verified QA task and its connect helper.
+        if ($task.Actions.Count -ne 1 -or $task.Actions.Arguments -notlike '*ConnectPersistentSeat.ps1*') {
+            throw 'Unexpected QA display task action.'
+        }
+        Stop-ScheduledTask -InputObject $task
+        for ($attempt = 0; $attempt -lt 10; $attempt++) {
+            $task = Get-ScheduledTask -TaskName $displayTask -TaskPath $taskPath
+            if ($task.State -ne 'Running') { break }
+            Start-Sleep -Milliseconds 200
+        }
+        if ($task.State -eq 'Running') { throw 'The disconnected QA display task did not stop.' }
+        $stale = @(Get-CimInstance Win32_Process -Filter "Name = 'DisplayControl.exe'" |
+            Where-Object { $_.ExecutablePath -eq $control -and $_.CommandLine -match '\sconnect\s*$' })
+        if ($stale.Count -gt 1) { throw 'More than one QA display connect helper remains.' }
+        if ($stale.Count -eq 1) { Stop-Process -Id $stale[0].ProcessId }
+    }
+    if ($task.State -ne 'Running') {
         Start-ScheduledTask -TaskName $displayTask -TaskPath $taskPath
         $startedDisplay = $true
     }
