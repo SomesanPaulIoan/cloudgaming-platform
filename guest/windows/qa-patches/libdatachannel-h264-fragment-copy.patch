@@ -1,0 +1,55 @@
+--- a/src/nalunit.cpp
++++ b/src/nalunit.cpp
+@@ -13,6 +13,7 @@
+ #include "impl/internals.hpp"
+ 
+ #include <cmath>
++#include <iterator>
+ 
+ namespace rtc {
+ 
+@@ -22,7 +23,8 @@
+ 	for (const auto &nalu : nalus) {
+ 		if (nalu.size() > maxFragmentSize) {
+ 			auto fragments = nalu.generateFragments(maxFragmentSize);
+-			result.insert(result.end(), fragments.begin(), fragments.end());
++			result.insert(result.end(), std::make_move_iterator(fragments.begin()),
++			              std::make_move_iterator(fragments.end()));
+ 		} else {
+ 			// TODO: check this
+ 			result.push_back(nalu);
+@@ -42,25 +44,26 @@
+ 	auto f = forbiddenBit();
+ 	uint8_t nri = this->nri() & 0x03;
+ 	uint8_t unitType = this->unitType() & 0x1F;
+-	auto payload = this->payload();
++	const auto payload = begin() + 1;
++	const auto payloadSize = size() - 1;
+ 	size_t offset = 0;
+ 	std::vector<NalUnitFragmentA> result;
+-	while (offset < payload.size()) {
+-		vector<byte> fragmentData;
++	while (offset < payloadSize) {
+ 		using FragmentType = NalUnitFragmentA::FragmentType;
+ 		FragmentType fragmentType;
+ 		if (offset == 0) {
+ 			fragmentType = FragmentType::Start;
+-		} else if (offset + maxFragmentSize < payload.size()) {
++		} else if (offset + maxFragmentSize < payloadSize) {
+ 			fragmentType = FragmentType::Middle;
+ 		} else {
+-			if (offset + maxFragmentSize > payload.size()) {
+-				maxFragmentSize = uint16_t(payload.size() - offset);
++			if (offset + maxFragmentSize > payloadSize) {
++				maxFragmentSize = uint16_t(payloadSize - offset);
+ 			}
+ 			fragmentType = FragmentType::End;
+ 		}
+-		fragmentData = {payload.begin() + offset, payload.begin() + offset + maxFragmentSize};
+-		result.emplace_back(fragmentType, f, nri, unitType, fragmentData);
++		result.emplace_back(fragmentType, f, nri, unitType, binary {});
++		auto &fragment = result.back();
++		fragment.insert(fragment.end(), payload + offset, payload + offset + maxFragmentSize);
+ 		offset += maxFragmentSize;
+ 	}
+ 	return result;

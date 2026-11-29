@@ -15,6 +15,7 @@ const audiovisual = process.env.PCG_QA_AV === '1';
 const disableMdns = process.env.PCG_QA_MDNS !== '0';
 const revoke = process.env.PCG_QA_REVOKE === '1';
 const original = process.env.PCG_QA_ORIGINAL === '1';
+const fps = Number(process.env.PCG_QA_FPS || 60);
 
 async function consumeMarker(directory, name) {
   try {
@@ -111,6 +112,7 @@ async function main() {
   const [directory] = process.argv.slice(2);
   if (!directory || !process.env.DISPLAY || !process.env.PCG_CHROME)
     throw new Error('Usage: qa-sunshine-direct-webrtc.cjs NEW_OUTPUT_DIRECTORY on the QA display');
+  if (![60, 120].includes(fps)) throw new Error('Supported QA rates are 60 and 120 FPS');
   await fs.mkdir(directory, {mode: 0o700});
   const pinFile = path.join(directory, 'pair-pin');
   const args = ['--window-size=1920,1080'];
@@ -169,7 +171,7 @@ async function main() {
         }
       };
     }, {seat, mediaPort});
-    await page.goto(original ? origin + '/cloudgaming-direct/' : origin);
+    await page.goto(original ? origin + '/cloudgaming-direct/?fps=' + fps : origin);
     await connectClient(page);
     const pinSelector = original ? '#pin' : '#pair-pin';
     await page.waitForFunction(selector => /^\d{4}$/.test(document.querySelector(selector).textContent), pinSelector);
@@ -180,7 +182,7 @@ async function main() {
     await fs.unlink(pinFile);
     if (!original) {
       await page.locator('#setting-mode').selectOption('1920x1080');
-      await page.locator('#setting-fps').selectOption('60');
+      await page.locator('#setting-fps').selectOption(String(fps));
       await page.locator('#setting-codec').selectOption('h264');
       await page.locator('#setting-bitrate').selectOption('10000');
     }
@@ -194,13 +196,13 @@ async function main() {
       .filter(stage => stage.at >= start)
       .map(({type, state, at}) => ({type, state, elapsedMs: at - start})), browserStarted);
     await fs.writeFile(path.join(directory, 'startup.json'), JSON.stringify({
-      firstFrameMs, stages, chromium: browser.version(), qaMdnsDisabled: disableMdns,
+      firstFrameMs, stages, fpsRequested: fps, chromium: browser.version(), qaMdnsDisabled: disableMdns,
       client: original ? 'cloudgaming-qa' : 'openstream-qa'}));
     await page.evaluate(() => {
       const video = document.querySelector('#video');
       let previousTimestamp;
       window.qaDistinctRtpFrames = 0;
-      window.qaVideoFrameTiming = {receiveToDisplay: [], decode: [], frameCadence: []};
+      window.qaVideoFrameTiming = null;
       let priorPresentation;
       const count = (_, frame) => {
         if (Number.isInteger(frame.rtpTimestamp) && frame.rtpTimestamp !== previousTimestamp) {
@@ -208,12 +210,17 @@ async function main() {
           previousTimestamp = frame.rtpTimestamp;
         }
         const timing = window.qaVideoFrameTiming;
-        if (timing.receiveToDisplay.length < 360 && Number.isFinite(frame.receiveTime))
-          timing.receiveToDisplay.push(frame.expectedDisplayTime - frame.receiveTime);
-        if (timing.decode.length < 360 && Number.isFinite(frame.processingDuration))
-          timing.decode.push(1000 * frame.processingDuration);
-        if (timing.frameCadence.length < 360 && priorPresentation !== undefined)
-          timing.frameCadence.push(frame.expectedDisplayTime - priorPresentation);
+        if (timing) {
+          const record = (key, value) => {
+            if (timing[key].length < 360 && Number.isFinite(value)) timing[key].push(value);
+          };
+          record('estimatedCaptureToReceive', frame.receiveTime - frame.captureTime);
+          record('receiveToDisplay', frame.expectedDisplayTime - frame.receiveTime);
+          record('decode', 1000 * frame.processingDuration);
+          record('submitToDisplay', frame.expectedDisplayTime - frame.presentationTime);
+          if (priorPresentation !== undefined)
+            record('frameCadence', frame.expectedDisplayTime - priorPresentation);
+        }
         priorPresentation = frame.expectedDisplayTime;
         video.requestVideoFrameCallback(count);
       };
@@ -292,8 +299,13 @@ async function main() {
         presentedEstimate: quality.totalVideoFrames - quality.droppedVideoFrames};
     });
     const before = await sample();
-    const {stdout} = await execFile('python3', [path.join(__dirname, 'qa-windows-x11-motion.py'), '24'],
-      {timeout: 45000});
+    await page.evaluate(() => {
+      window.qaVideoFrameTiming = {
+        estimatedCaptureToReceive: [], receiveToDisplay: [], decode: [], submitToDisplay: [], frameCadence: [],
+      };
+    });
+    const {stdout} = await execFile('python3', [path.join(__dirname, 'qa-windows-x11-motion.py'),
+      '40', '--minimum-matches', '30', '--sham', '8'], {timeout: 60000});
     const after = await sample();
     const reactions = stdout.trim().split('\n').map(JSON.parse);
     const timing = await page.evaluate(() => window.qaVideoFrameTiming);

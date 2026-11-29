@@ -14,6 +14,33 @@ def distribution(values):
             "p95": round(ordered[ceil(0.95 * len(ordered)) - 1], 2)}
 
 
+def sender_phases(lines):
+    boundaries = {
+        "capture_to_nvenc": ("capture_us", "nvenc_begin_us"),
+        "nvenc": ("nvenc_begin_us", "nvenc_end_us"),
+        "encoded_queue": ("enqueue_us", "dequeue_us"),
+        "packetize": ("packetize_begin_us", "packetize_end_us"),
+        "paced_transport_handoff": ("packetize_end_us", "handoff_return_us"),
+    }
+    groups = {}
+    for line in lines:
+        _, marker, columns = line.partition("PCG_QA_WEBRTC_FRAME ")
+        if not marker:
+            continue
+        fields = dict(value.split("=", 1) for value in columns.split())
+        group = groups.setdefault(fields["session"], {"idr": [], "inter": []})
+        group["idr" if int(fields["idr"]) else "inter"].append(fields)
+
+    def phase(rows, start, end):
+        return distribution((int(row[end]) - int(row[start])) / 1000 for row in rows
+                            if 0 < int(row[start]) <= int(row[end]))
+
+    return {session: {frame_type: {name: phase(rows, *bounds)
+                                   for name, bounds in boundaries.items()}
+                      for frame_type, rows in group.items()}
+            for session, group in groups.items()}
+
+
 def audiovisual(rows):
     if len(rows) < 2:
         raise ValueError("Expected at least two audiovisual counters")
@@ -88,8 +115,19 @@ def main():
         return json.loads((args.receipt / name).read_text())
 
     def reactions(rows):
-        return {"commands": len(rows), **distribution(row["onsetMs"] for row in rows
-                                                       if row["onsetMs"] is not None)}
+        commands = [row for row in rows if row.get("command", True)]
+        controls = [row for row in rows if not row.get("command", True)]
+        result = {"commands": len(commands),
+                  **distribution(row["onsetMs"] for row in commands if row["onsetMs"] is not None)}
+        if any("command" in row for row in rows) and controls:
+            result.update(sham_intervals=len(controls),
+                          sham_matches=sum(row["onsetMs"] is not None for row in controls),
+                          qualified=result["samples"] >= 30 and len(controls) == 8 and
+                          all(row["onsetMs"] is None for row in controls))
+            if not result["qualified"]:
+                result.pop("median", None)
+                result.pop("p95", None)
+        return result
 
     output = {}
     if (args.receipt / "visible.json").exists():
@@ -109,6 +147,12 @@ def main():
         output["x11_reaction_ms"] = trials
     if (args.receipt / "av-stability.json").exists():
         output["audiovisual"] = audiovisual(read("av-stability.json"))
+    if (args.receipt / "native-motion.jsonl").exists():
+        lines = (args.receipt / "native-motion.jsonl").read_text().splitlines()
+        output["native_reaction_ms"] = reactions([json.loads(line) for line in lines])
+    if (args.receipt / "sunshine-frame-trace.log").exists():
+        with (args.receipt / "sunshine-frame-trace.log").open() as trace:
+            output["sunshine_sender_phases_ms"] = sender_phases(trace)
     if (args.receipt / "startup.json").exists():
         output["direct_startup"] = read("startup.json")
     if (args.receipt / "revocation.json").exists():

@@ -1,6 +1,7 @@
 // Independently implemented browser fixture for the published Sunshine protocol v2.
 // The fixed address, app allowlist and browser-side QA pairing are lab-only.
 const endpoint = 'ws://192.168.1.136:50089/';
+const requestedFps = new URLSearchParams(globalThis.location?.search).get('fps') === '120' ? 120 : 60;
 const pairingKey = 'cloudgaming-direct-qa-pairing';
 const byId = id => document.getElementById(id);
 const video = byId('video');
@@ -276,7 +277,7 @@ byId('play').addEventListener('click', () => {
   byId('controls').hidden = true;
   screen.requestFullscreen().catch(() => {});
   signal('start-session', {
-    appId, video: {width: 1920, height: 1080, fps: 60, codec: 'h264', bitrateKbps: 10000, hdr: false},
+    appId, video: {width: 1920, height: 1080, fps: requestedFps, codec: 'h264', bitrateKbps: 10000, hdr: false},
     audio: {channels: 2},
   });
 });

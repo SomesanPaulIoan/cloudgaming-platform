@@ -1,0 +1,112 @@
+--- a/src/video.h
++++ b/src/video.h
+@@ -632,6 +632,9 @@
+     std::vector<replace_t> *replacements = nullptr;  ///< Optional encoded-byte substitutions applied before packetization.
+     stream::session_t *channel_data = nullptr;  ///< Stream session that receives this packet.
+     bool after_ref_frame_invalidation = false;  ///< Whether the frame follows reference-frame invalidation.
++#ifdef PCG_QA_WEBRTC_FRAME_TRACE
++    std::chrono::steady_clock::time_point qa_nvenc_begin, qa_nvenc_end, qa_encoded_enqueue;
++#endif
+     std::optional<std::chrono::steady_clock::time_point> frame_timestamp;  ///< Capture timestamp associated with the frame.
+   };
+ 
+--- a/src/video.cpp
++++ b/src/video.cpp
+@@ -2151,7 +2151,13 @@
+    * @return 0 when packets are queued; nonzero when NVENC encoding fails.
+    */
+   int encode_nvenc(int64_t frame_nr, nvenc_encode_session_t &session, safe::mail_raw_t::queue_t<packet_t> &packets, stream::session_t *channel_data, std::optional<std::chrono::steady_clock::time_point> frame_timestamp) {
++#ifdef PCG_QA_WEBRTC_FRAME_TRACE
++    const auto qa_nvenc_begin = std::chrono::steady_clock::now();
++#endif
+     auto encoded_frame = session.encode_frame(frame_nr);
++#ifdef PCG_QA_WEBRTC_FRAME_TRACE
++    const auto qa_nvenc_end = std::chrono::steady_clock::now();
++#endif
+     if (encoded_frame.data.empty()) {
+       BOOST_LOG(error) << "NvENC returned empty packet";
+       return -1;
+@@ -2165,6 +2171,11 @@
+     packet->channel_data = channel_data;
+     packet->after_ref_frame_invalidation = encoded_frame.after_ref_frame_invalidation;
+     packet->frame_timestamp = frame_timestamp;
++#ifdef PCG_QA_WEBRTC_FRAME_TRACE
++    packet->qa_nvenc_begin = qa_nvenc_begin;
++    packet->qa_nvenc_end = qa_nvenc_end;
++    packet->qa_encoded_enqueue = std::chrono::steady_clock::now();
++#endif
+     packets->raise(std::move(packet));
+ 
+     return 0;
+--- a/src/webrtc/webrtc_stream.cpp
++++ b/src/webrtc/webrtc_stream.cpp
+@@ -298,6 +298,16 @@
+      */
+     constexpr std::size_t PACED_BYTES_PER_MS = 1'000'000'000ULL * 80 / 100 / 8 / 1000;
+ 
++#ifdef PCG_QA_WEBRTC_FRAME_TRACE
++    using trace_clock_t = std::chrono::steady_clock;
++    thread_local trace_clock_t::time_point qa_packetized {};
++    thread_local std::size_t qa_rtp_packets = 0;
++
++    auto qa_us(trace_clock_t::time_point point) {
++      return std::chrono::duration_cast<std::chrono::microseconds>(point.time_since_epoch()).count();
++    }
++#endif
++
+     /**
+      * @brief Paces a frame's RTP packets the way the GameStream sender does.
+      *
+@@ -313,6 +323,10 @@
+     class frame_pacer_t final: public rtc::MediaHandler {
+     public:
+       void outgoing(rtc::message_vector &messages, const rtc::message_callback &send) override {
++#ifdef PCG_QA_WEBRTC_FRAME_TRACE
++        qa_packetized = trace_clock_t::now();
++        qa_rtp_packets = messages.size();
++#endif
+         if (!_timer) {
+           _timer = platf::create_high_precision_timer();
+         }
+@@ -1700,6 +1714,9 @@
+           std::size_t largest_idr = 0;
+           std::chrono::steady_clock::time_point last_idr_log {};
+           while (auto packet = video_packets->pop()) {
++#ifdef PCG_QA_WEBRTC_FRAME_TRACE
++            const auto qa_dequeued = trace_clock_t::now();
++#endif
+             std::string_view payload {reinterpret_cast<const char *>(packet->data()), packet->data_size()};
+             std::vector<std::uint8_t> replaced;
+             if (packet->is_idr() && packet->replacements) {
+@@ -1728,7 +1745,30 @@
+             }
+             last_timestamp = timestamp;
+             try {
+-              stream->video_track->sendFrame(reinterpret_cast<const rtc::byte *>(payload.data()), payload.size(), rtc::FrameInfo(stream->video_rtp->startTimestamp + timestamp));
++              const auto rtp_timestamp = stream->video_rtp->startTimestamp + timestamp;
++#ifdef PCG_QA_WEBRTC_FRAME_TRACE
++              qa_packetized = {};
++              qa_rtp_packets = 0;
++              const auto qa_packetize_begin = trace_clock_t::now();
++#endif
++              stream->video_track->sendFrame(reinterpret_cast<const rtc::byte *>(payload.data()), payload.size(), rtc::FrameInfo(rtp_timestamp));
++#ifdef PCG_QA_WEBRTC_FRAME_TRACE
++              const auto qa_handoff_return = trace_clock_t::now();
++              if (qa_rtp_packets && packet->qa_encoded_enqueue != trace_clock_t::time_point {}) {
++                BOOST_LOG(debug) << "PCG_QA_WEBRTC_FRAME"
++                                 << " session=" << stream->id << " frame=" << packet->frame_index()
++                                 << " rtp=" << rtp_timestamp << " packets=" << qa_rtp_packets
++                                 << " idr=" << packet->is_idr()
++                                 << " capture_us=" << (packet->frame_timestamp ? qa_us(*packet->frame_timestamp) : 0)
++                                 << " nvenc_begin_us=" << qa_us(packet->qa_nvenc_begin)
++                                 << " nvenc_end_us=" << qa_us(packet->qa_nvenc_end)
++                                 << " enqueue_us=" << qa_us(packet->qa_encoded_enqueue)
++                                 << " dequeue_us=" << qa_us(qa_dequeued)
++                                 << " packetize_begin_us=" << qa_us(qa_packetize_begin)
++                                 << " packetize_end_us=" << qa_us(qa_packetized)
++                                 << " handoff_return_us=" << qa_us(qa_handoff_return);
++              }
++#endif
+             } catch (const std::exception &e) {
+               BOOST_LOG(warning) << "WebRTC: video frame not sent: "sv << e.what();
+               stream->request_stop();

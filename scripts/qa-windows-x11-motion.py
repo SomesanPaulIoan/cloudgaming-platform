@@ -2,6 +2,7 @@
 import argparse
 import ctypes as c
 import json
+from random import Random
 from statistics import mean
 from time import monotonic_ns, sleep
 
@@ -19,7 +20,14 @@ def bind(library, name, result, *argument_types):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("trials", type=int, choices=range(1, 65), metavar="TRIALS")
+    parser.add_argument("--minimum-matches", type=int, default=0)
+    parser.add_argument("--sham", type=int, default=0, help="Interleaved intervals without input")
     args = parser.parse_args()
+    if not 0 <= args.minimum_matches <= args.trials or not 0 <= args.sham <= 16:
+        parser.error("Invalid minimum matches or sham count")
+    order = [True] * args.trials + [False] * args.sham
+    if args.sham:
+        Random(20261129).shuffle(order)
 
     xlib = c.CDLL("libX11.so.6")
     xtest = c.CDLL("libXtst.so.6")
@@ -54,7 +62,8 @@ def main():
         return mean(abs(a - b) for a, b in zip(reference, current))
 
     try:
-        for trial in range(args.trials):
+        matched = sent = 0
+        for trial, command in enumerate(order):
             reference = sample()
             control = []
             for _ in range(9):
@@ -62,8 +71,10 @@ def main():
                 control.append(distance(reference, sample()))
             baseline = sample()
             started = monotonic_ns()
-            if not move(display, 80 if trial % 2 == 0 else -80, 0, 0):
-                raise RuntimeError("XTest relative input failed")
+            if command:
+                if not move(display, 80 if sent % 2 == 0 else -80, 0, 0):
+                    raise RuntimeError("XTest relative input failed")
+                sent += 1
             sync(display, 0)
             observations = []
             while monotonic_ns() - started < 400_000_000:
@@ -73,8 +84,11 @@ def main():
             threshold = max(9, max(control) + 4)
             onset = next((a[0] for a, b in zip(observations, observations[1:])
                           if a[1] > threshold and b[1] > threshold), None)
-            print(json.dumps({"trial": trial, "onsetMs": onset, "threshold": threshold,
+            matched += command and onset is not None
+            print(json.dumps({"trial": trial, "command": command, "onsetMs": onset, "threshold": threshold,
                               "maxBaseline": max(control), "peak": max(y for _, y in observations)}), flush=True)
+            if matched + args.trials - sent < args.minimum_matches:
+                break
             sleep(0.20)
     finally:
         close_display(display)
