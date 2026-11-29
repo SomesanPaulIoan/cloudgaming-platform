@@ -6,11 +6,13 @@ from uuid import uuid4
 
 from game_vault import PILOT_BUILDS
 from lifecycle import settle, transition
-from staging_topology import MULTI_VM_DISK_GIB
+from staging_topology import MULTI_VM_DISK_GIB, RIG_SLOTS
 
 PREP = timedelta(minutes=5)
 LIVE = "('REQUESTED','ALLOCATING','STOPPING_MINER','PREPARING_GPU','CREATING_VM','BOOTING_VM','PREPARING_STREAM','READY','DISCONNECTED')"
 SCHEDULE_LOCK = 1842037126
+QUARANTINED_GPUS = tuple((rig, slot.uuid) for rig, slots in RIG_SLOTS.items()
+                        for slot in slots.values() if slot.quarantine_reason)
 
 ELIGIBLE = """
     SELECT r.rig,r.gpu,i.model,r.equivalence_group FROM browser_rigs r
@@ -49,13 +51,21 @@ def commercial_rig_sql(alias):
     return scope
 
 
+def commercial_gpu_sql(alias):
+    """Use the reviewed VFIO quarantine for allocator reads as well."""
+    scope = commercial_rig_sql(alias)
+    if QUARANTINED_GPUS:
+        keys = ", ".join(map(repr, QUARANTINED_GPUS))
+        return f"({scope} AND ({alias}.rig, {alias}.gpu) NOT IN ({keys}))"
+    return scope
+
+
 def enabled():
     return os.environ.get("PCG_SCHEDULING_V2") == "1"
 
 
 def parallel_rigs():
     """Explicit controller allowlist for rigs with a certified multi-VM worker."""
-    from staging_topology import RIG_SLOTS
     selected = tuple(filter(None, os.environ.get("PCG_MULTI_VM_RIGS", "").split(",")))
     if set(selected) - RIG_SLOTS.keys() or len(set(selected)) != len(selected):
         raise ValueError("Unknown or duplicate multi-VM rig")
@@ -107,6 +117,8 @@ def lock(conn):
 
 
 def pearl_restart_allowed(conn, rig, gpu):
+    if (rig, gpu) in QUARANTINED_GPUS:
+        return False
     lock(conn)
     if not parallel_scope_matches(conn):
         return False
@@ -151,7 +163,7 @@ def eligible(conn, app, *, rig=None, gpu=None):
     if not build:
         return []
     return conn.execute(ELIGIBLE + f"""
-        AND {commercial_rig_sql("r")}
+        AND {commercial_gpu_sql("r")}
         AND (%(rig)s::text IS NULL OR r.rig=%(rig)s)
         AND (%(gpu)s::text IS NULL OR r.gpu=%(gpu)s)
         ORDER BY r.rig,r.gpu""", {"app": app, "build": build, "rig": rig, "gpu": gpu}).fetchall()

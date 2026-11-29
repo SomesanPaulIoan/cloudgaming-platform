@@ -7,8 +7,9 @@ from uuid import uuid4
 import psycopg
 from psycopg.rows import dict_row
 
-from browser_sessions import reserve
-from scheduling import pearl_restart_allowed
+from app import gpu_inventory
+from browser_sessions import catalog_capacity, reserve
+from scheduling import eligible, pearl_restart_allowed
 from scripts.browser_worker_db import perform_on_device
 from staging_topology import RIG_SLOTS, session_subnet
 
@@ -95,7 +96,7 @@ class FleetAdmissionTests(unittest.TestCase):
                 with patch.dict(os.environ, PCG_MULTI_VM_RIGS="rig3"):
                     self.assertFalse(pearl_restart_allowed(conn, "rig3", gpu))
 
-    def test_admits_each_gpu_and_refuses_legacy_claim_and_active_rollback(self):
+    def test_admits_each_qualified_gpu_and_refuses_legacy_claim_and_active_rollback(self):
         rigs = list(RIG_SLOTS)
         game = (271590, "24129523")
         with psycopg.connect(os.environ["TEST_DATABASE_URL"], row_factory=dict_row) as conn:
@@ -117,9 +118,33 @@ class FleetAdmissionTests(unittest.TestCase):
                                 VALUES (%s,%s,%s,'Fixture GPU') ON CONFLICT DO NOTHING""", (rig, slot.uuid, bdf))
                             perform_on_device(conn, rig, slot.uuid, "advertise", ["on", "multi-vm"])
                             session = uuid4()
+                            if slot.quarantine_reason:
+                                worker = conn.execute("SELECT available FROM browser_rigs WHERE rig=%s AND gpu=%s",
+                                                      (rig, slot.uuid)).fetchone()
+                                self.assertFalse(worker["available"])
+                                # Old controllers can still publish a fresh available heartbeat.
+                                conn.execute("UPDATE browser_rigs SET available=true WHERE rig=%s AND gpu=%s",
+                                             (rig, slot.uuid))
+                                quarantined = next(row for row in gpu_inventory(conn)
+                                                   if (row["rig"], row["gpu"]) == (rig, slot.uuid))
+                                self.assertEqual(quarantined["status"], "quarantined")
+                                self.assertFalse(quarantined["bookable"])
+                                self.assertFalse(eligible(conn, game[0], rig=rig, gpu=slot.uuid))
+                                self.assertFalse(reserve(conn, session, account, rig=rig, gpu=slot.uuid,
+                                                         game=game, protected=True))
+                                conn.execute("""INSERT INTO sessions(id,account_id,rig,gpu,state)
+                                    VALUES (%s,%s,%s,%s,'REQUESTED')""", (session, account, rig, slot.uuid))
+                                conn.execute("INSERT INTO browser_streams(session_id) VALUES (%s)", (session,))
+                                self.assertIsNone(perform_on_device(conn, rig, slot.uuid, "claim", ["multi-vm"]))
+                                self.assertFalse(pearl_restart_allowed(conn, rig, slot.uuid))
+                                conn.execute("UPDATE sessions SET state='FAILED' WHERE id=%s", (session,))
+                                continue
                             self.assertTrue(reserve(conn, session, account, rig=rig, gpu=slot.uuid, game=game, protected=True))
                             self.assertIsNone(perform_on_device(conn, rig, slot.uuid, "claim", []))
                             self.assertEqual(perform_on_device(conn, rig, slot.uuid, "claim", ["multi-vm"])["id"], session)
+                    capacity = catalog_capacity(conn, dict([game]))
+                    self.assertEqual(capacity["inventory"], 19)
+                    self.assertEqual(capacity["allocated"], 18)
                     with self.assertRaisesRegex(psycopg.Error, "Drain affected rigs"):
                         with conn.transaction():
                             conn.execute("SELECT set_multi_vm_admission(ARRAY[]::text[])")

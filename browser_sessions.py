@@ -54,8 +54,9 @@ def same_rig_scope(alias, candidate="r"):
 def candidate_sql():
     return f"""
         SELECT r.rig, r.gpu FROM browser_rigs r
-        WHERE {scheduling.commercial_rig_sql('r')}
+        WHERE {scheduling.commercial_gpu_sql('r')}
           AND r.available AND r.heartbeat > clock_timestamp()-interval '20 seconds'
+          AND (to_jsonb(r)->>'maintenance_owner') IS NULL
           AND (r.boot_passthrough_validated OR NOT EXISTS (
             SELECT FROM gpu_inventory i WHERE i.rig=r.rig AND i.gpu=r.gpu AND i.boot_vga))
           AND NOT EXISTS (SELECT FROM sessions s WHERE {same_rig_scope("s")}
@@ -90,6 +91,8 @@ def catalog_capacity(conn, builds):
         SELECT count(*) AS inventory,
                count(*) FILTER (WHERE r.heartbeat>clock_timestamp()-interval '20 seconds') AS online,
                count(*) FILTER (WHERE r.rig IS NOT NULL AND {CATALOG_BUILD_SQL}
+                   AND {scheduling.commercial_gpu_sql('i')}
+                   AND (to_jsonb(r)->>'maintenance_owner') IS NULL
                    AND (i.boot_vga IS DISTINCT FROM true OR r.boot_passthrough_validated)) AS allocated,
                count(*) FILTER (WHERE w.rig IS NOT NULL) AS available,
                count(DISTINCT w.rig) AS available_rigs
@@ -100,7 +103,8 @@ def catalog_capacity(conn, builds):
 
 
 def compute_performance_available(conn):
-    return conn.execute("""SELECT 1 FROM browser_rigs WHERE performance_enabled AND available
+    return conn.execute(f"""SELECT 1 FROM browser_rigs r WHERE performance_enabled AND available
+        AND {scheduling.commercial_gpu_sql('r')} AND (to_jsonb(r)->>'maintenance_owner') IS NULL
         AND heartbeat>clock_timestamp()-interval '20 seconds' LIMIT 1""").fetchone() is not None
 
 

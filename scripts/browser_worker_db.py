@@ -26,13 +26,14 @@ def perform_on_device(conn, rig, gpu, action, args, *, snapshot=None):
     multi_vm = rig in scheduling.parallel_rigs()
     if action == "advertise" and args in (["on"], ["off"], ["on", "performance"], ["off", "performance"],
                                           ["on", "multi-vm"], ["off", "multi-vm"]):
-        compatible = multi_vm == (args[1:] == ["multi-vm"])
+        compatible = ((rig, gpu) not in scheduling.QUARANTINED_GPUS
+                      and multi_vm == (args[1:] == ["multi-vm"]))
         if compatible and multi_vm and args[0] == "on":
             compatible = scheduling.parallel_scope_matches(conn)
         return announce(conn, rig, gpu, available=args[0] == "on" and compatible,
                         performance_enabled=args[1:] == ["performance"] and compatible)
     if action == "claim" and args in ([], ["multi-vm"]):
-        if not scheduling.commercial_rig_allowed(rig):
+        if (rig, gpu) in scheduling.QUARANTINED_GPUS or not scheduling.commercial_rig_allowed(rig):
             return None
         if multi_vm != bool(args) or (multi_vm and not scheduling.parallel_scope_matches(conn)):
             return None
