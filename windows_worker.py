@@ -4,9 +4,11 @@ from dataclasses import replace
 import fcntl
 from hashlib import file_digest
 import json
+import os
 import shutil
 import subprocess
 from pathlib import Path
+from typing import NamedTuple
 from uuid import UUID
 from xml.etree import ElementTree as ET
 
@@ -87,7 +89,7 @@ class StagingWorker:
                     temporary.replace(target)
             # start_or_reconcile must be idempotent for the same token and
             # return only after verifying the actual domain ownership.
-            self.launcher.start_or_reconcile(domain, token, disk)
+            self._start_guest(domain, token, disk)
             self.leases.mark_running(request.session, token)
             return token
 
@@ -97,14 +99,91 @@ class StagingWorker:
                 return True
             # Scope every action to the recorded lease. A False return keeps
             # the lease in cleaning for inspection or a later retry.
-            if not self.launcher.cleanup_verified(session, token):
+            if not self._cleanup_guest(session, token):
                 return False
             self.leases.acknowledge_cleanup(session, token)
             return True
 
+    def _start_guest(self, domain, token, disk):
+        self.launcher.start_or_reconcile(domain, token, disk)
+
+    def _cleanup_guest(self, session, token):
+        return self.launcher.cleanup_verified(session, token)
+
+
+class WindowsSaveSeat(NamedTuple):
+    script: str
+    profiles: str
+    state_directory: str
+    endpoint: str
+    build: str
+
+    def args(self, action):
+        return ["-NoProfile", "-NonInteractive", "-File", self.script,
+                "-Action", action, "-ProfilesDirectory", self.profiles,
+                "-SessionDirectory", self.state_directory,
+                "-Endpoint", self.endpoint, "-Build", self.build]
+
 
 class WindowsWorker(StagingWorker):
     guest = "windows11"
+
+    def __init__(self, leases, launcher, *, library=None, save_seat=None):
+        super().__init__(leases, launcher, library=library)
+        self.save_seat = save_seat
+
+    def _receipt(self, session, action):
+        return self.workspace / ".locks" / f"{session}.windows-{action}"
+
+    def _run_save(self, session, token, action):
+        # The launcher verifies VM ownership and writes the short-lived grant
+        # into the protected seat directory. Keep the grant out of argv.
+        seat = self.save_seat(session, token)
+        payload = self.launcher.run_windows_powershell(session, token, seat.args(action))
+        receipt = json.loads(payload)
+        valid = (receipt.get("status") == "RESTORED" and type(receipt.get("count")) is int
+                 and 0 <= receipt["count"] <= 96) if action == "Restore" else (
+                     receipt.get("status") == "NO_LOCAL_SAVE" or
+                     (receipt.get("status") == "COMMITTED"
+                      and str(UUID(receipt["id"])) == receipt["id"]))
+        if not valid:
+            raise RuntimeError(f"Unverified Windows save receipt for {action}")
+        # A completed checkpoint can be reused if a later cleanup step fails,
+        # even after the VM is down.
+        with self._receipt(session, action).open("x") as output:
+            output.write(f"{token}\n")
+            output.flush()
+            os.fsync(output.fileno())
+
+    @staticmethod
+    def _confirmed(path, token):
+        if not path.exists():
+            return False
+        if path.read_text() != f"{token}\n":
+            raise RuntimeError("Windows save receipt does not match the VM lease")
+        return True
+
+    def _start_guest(self, domain, token, disk):
+        session = domain.request.session
+        if self.save_seat is not None:
+            self._receipt(session, "required").touch(mode=0o600)
+        elif self._receipt(session, "required").exists():
+            raise RuntimeError("Windows save seat was removed from an active lease")
+        super()._start_guest(domain, token, disk)
+        if self.save_seat is not None:
+            if not self._confirmed(self._receipt(session, "Restore"), token):
+                self._run_save(session, token, "Restore")
+            self.launcher.start_windows_game(session, token)
+
+    def _cleanup_guest(self, session, token):
+        if self._receipt(session, "required").exists():
+            if self.save_seat is None:
+                raise RuntimeError("Windows save seat was removed from an active lease")
+            if not self._confirmed(self._receipt(session, "Checkpoint"), token):
+                self.launcher.revoke_windows_stream_and_stop_game(session, token)
+                if self._confirmed(self._receipt(session, "Restore"), token):
+                    self._run_save(session, token, "Checkpoint")
+        return super()._cleanup_guest(session, token)
 
 
 class UbuntuWorker(StagingWorker):

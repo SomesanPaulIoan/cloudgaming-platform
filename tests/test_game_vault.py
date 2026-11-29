@@ -16,11 +16,16 @@ from game_vault import commit, latest, load
 @unittest.skipUnless(os.environ.get("TEST_DATABASE_URL"), "requires test PostgreSQL")
 class VaultTests(unittest.TestCase):
     def test_worker_grant_can_checkpoint_and_restore_on_next_rig(self):
+        rig_key = secrets.token_urlsafe(32)
         with TemporaryDirectory() as directory, patch.dict(os.environ, {
             "DATABASE_URL": os.environ["TEST_DATABASE_URL"], "PCG_VAULT_ROOT": directory,
+            "PCG_MULTI_VM_RIGS": "rig2", "PCG_RIG2_TOKEN_SHA256": digest(rig_key),
+            "PCG_PUBLIC_GATEWAY": "0",
         }):
+            gpu = "GPU-" + str(uuid4())
             with db() as conn:
                 conn.execute(Path("schema.sql").read_text())
+                conn.execute("INSERT INTO gpu_inventory(rig,gpu,pci_bdf,model) VALUES ('rig2',%s,'0000:70:00.0','Fixture GPU')", (gpu,))
                 owners = [conn.execute("INSERT INTO accounts(username,password) VALUES (%s,'!') RETURNING id",
                     (uuid4().hex,)).fetchone()["id"] for _ in range(2)]
 
@@ -32,9 +37,19 @@ class VaultTests(unittest.TestCase):
                                  (digest(token), session))
                     return session, {"Authorization": "Bearer " + token}
 
-                first, grant = lease(conn, owners[0], "rig2", "READY")
+                first, previous_grant = lease(conn, owners[0], "rig2", "BOOTING_VM")
+                conn.execute("UPDATE sessions SET gpu=%s WHERE id=%s", (gpu, first))
             client = app.test_client()
             endpoint = "/internal/game-save"
+            worker_url = "/internal/rig-worker/rig2"
+            action = {"gpu": gpu, "action": "windows-save-grant", "args": [str(first)]}
+            worker_headers = {"Authorization": "Bearer " + rig_key}
+            self.assertEqual(client.post(worker_url, json=action).status_code, 403)
+            issued = client.post(worker_url, json=action, headers=worker_headers)
+            self.assertEqual(issued.status_code, 200)
+            self.assertEqual(issued.headers["Cache-Control"], "no-store")
+            self.assertEqual(client.get(endpoint, headers=previous_grant).status_code, 403)
+            grant = {"Authorization": "Bearer " + issued.json["grant"]}
             files = {"ABCD1234/SGTA50001": "YWJj"}
             body = {"build": "25971420", "files": files, "parent": None}
             self.assertEqual(client.get(endpoint, headers=grant).json, {"id": None, "files": {}})

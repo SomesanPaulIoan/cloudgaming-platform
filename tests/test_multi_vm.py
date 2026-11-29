@@ -212,6 +212,46 @@ class MultiVMPlanTests(unittest.TestCase):
             worker.stop(request.session, uuid4())
 
     @unittest.skipUnless(shutil.which("qemu-img"), "requires qemu-img")
+    def test_windows_worker_fences_cleanup_until_guest_save_is_confirmed(self):
+        from subprocess import run
+        from unittest.mock import call, patch
+        from windows_worker import WindowsSaveSeat, WindowsWorker
+
+        store = self.store()
+        run(["qemu-img", "create", "-f", "qcow2", str(store.backing), "64G"],
+            check=True, capture_output=True)
+        store.backing.chmod(0o444)
+        request = replace(self.first, guest="windows11", storage_bytes=None, media_mbps=50)
+        launcher = Mock()
+        launcher.run_windows_powershell.side_effect = [
+            '{"status":"RESTORED","count":0}', '{"status":"CONFLICT"}',
+            '{"status":"NO_LOCAL_SAVE"}',
+        ]
+        launcher.cleanup_verified.side_effect = [False, True]
+        seat = WindowsSaveSeat(r"C:\CloudGaming\Sync-GtaStorySaves.ps1",
+                               r"C:\Users\Player\Profiles", r"C:\CloudGaming\Session",
+                               "https://controller.example/internal/game-save", "25971420")
+        worker = WindowsWorker(store, launcher, save_seat=lambda session, token: seat)
+        with patch("shutil.disk_usage", return_value=shutil._ntuple_diskusage(10**12, 0, 10**12)):
+            token = worker.start(request)
+        identity = (request.session, token)
+        self.assertEqual(launcher.mock_calls[1:3], [
+            call.run_windows_powershell(*identity, seat.args("Restore")),
+            call.start_windows_game(*identity),
+        ])
+        with self.assertRaisesRegex(RuntimeError, "Unverified Windows save receipt"):
+            worker.stop(*identity)
+        self.assertEqual(store.active()[0][2], "cleaning")
+        launcher.cleanup_verified.assert_not_called()
+        with self.assertRaisesRegex(RuntimeError, "save seat was removed"):
+            WindowsWorker(self.store(), launcher).stop(*identity)
+        self.assertFalse(worker.stop(*identity))
+        self.assertTrue(WindowsWorker(self.store(), launcher,
+                                      save_seat=lambda session, token: seat).stop(*identity))
+        self.assertEqual(launcher.run_windows_powershell.call_count, 3)
+        self.assertEqual(store.active(), [])
+
+    @unittest.skipUnless(shutil.which("qemu-img"), "requires qemu-img")
     def test_windows_installer_is_offline_and_verifies_input_media(self):
         from hashlib import sha256
         from windows_image import prepare_installer
