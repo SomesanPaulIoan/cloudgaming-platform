@@ -1040,7 +1040,7 @@ def rig_worker(rig):
     if not isinstance(action, str) or action not in {
         "advertise", "claim", "machine", "restore-seed", "startup-failure",
         "advance", "webrtc-ready", "websocket-ready", "state", "stop", "finalize", "seed", "commit-save",
-        "pearl-window",
+        "pearl-window", "windows-save-grant",
     }:
         abort(400, "Unknown worker operation")
     if action == "advance" and args[-1:] == ["READY"]:
@@ -1061,6 +1061,23 @@ def rig_worker(rig):
                 if args or not scheduling.enabled() or rig not in scheduling.parallel_rigs():
                     abort(409, "Pearl policy is unavailable")
                 result = scheduling.pearl_restart_allowed(conn, rig, gpu)
+            elif action == "windows-save-grant":
+                if len(args) != 1:
+                    abort(400, "Invalid worker request")
+                session_id = UUID(args[0])
+                owner = conn.execute("""SELECT id FROM sessions WHERE id=%s
+                    AND rig=%s AND gpu=%s AND game_app_id=%s
+                    AND state IN ('ALLOCATING','BOOTING_VM','PREPARING_STREAM','STOPPING','CLEANING')
+                    FOR UPDATE""", (session_id, rig, gpu, game_vault.APP_ID)).fetchone()
+                if owner is None:
+                    abort(409, "Save grant requires an owned Enhanced session")
+                grant = secrets.token_urlsafe(32)
+                conn.execute("DELETE FROM game_save_grants WHERE session_id=%s", (session_id,))
+                conn.execute("""INSERT INTO game_save_grants (token_hash, session_id, expires_at)
+                    VALUES (%s,%s,clock_timestamp()+interval '10 minutes')""", (digest(grant), session_id))
+                response = jsonify({"grant": grant})
+                response.headers["Cache-Control"] = "no-store"
+                return response
             elif action == "seed":
                 parallel_seed = args[1:] in (["multi-vm"], ["multi-vm-webrtc"]) and rig in scheduling.parallel_rigs()
                 if ((len(args) != 1 and not parallel_seed)
@@ -1142,16 +1159,26 @@ def internal_game_save():
         abort(401)
     request.max_content_length = game_vault.MAX_UPLOAD + 8192
     with db() as conn:
+        # Acquire locks in the same owner-then-session order as admission.
+        token_hash = digest(token)
+        if request.method == "POST" and not conn.execute("""SELECT a.id FROM game_save_grants g
+            JOIN sessions s ON s.id=g.session_id JOIN accounts a ON a.id=s.account_id
+            WHERE g.token_hash=%s AND g.expires_at>clock_timestamp() FOR UPDATE OF a""",
+            (token_hash,)).fetchone():
+            abort(403)
         session = conn.execute("""SELECT s.id,s.account_id,s.rig,s.state FROM game_save_grants g
-            JOIN sessions s ON s.id=g.session_id WHERE g.token_hash=%s AND g.expires_at>now()
-               AND s.game_app_id=%s AND s.state NOT IN ('COMPLETED','FAILED')""",
-            (digest(token), game_vault.APP_ID)).fetchone()
+            JOIN sessions s ON s.id=g.session_id WHERE g.token_hash=%s AND g.expires_at>clock_timestamp()
+               AND s.game_app_id=%s AND s.state NOT IN ('COMPLETED','FAILED')
+            FOR UPDATE OF s""",
+            (token_hash, game_vault.APP_ID)).fetchone()
         if not session:
             abort(403)
         if request.method == "GET":
             head = game_vault.latest(conn, session["account_id"])
-            return {"id": head["id"] if head else None, "files":
-                    game_vault.load(conn, session["account_id"], head["id"]) if head else {}}
+            response = jsonify({"id": head["id"] if head else None, "files":
+                game_vault.load(conn, session["account_id"], head["id"]) if head else {}})
+            response.headers["Cache-Control"] = "no-store"
+            return response
         if session["state"] not in ("STOPPING", "CLEANING"):
             abort(409, "Snapshot allowed during cleanup only.")
         data = body()
