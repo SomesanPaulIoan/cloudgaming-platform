@@ -1,5 +1,7 @@
 // Independently implemented browser fixture for the published Sunshine protocol v2.
 // The fixed address, app allowlist and browser-side QA pairing are lab-only.
+import {installDiagnostics} from './diagnostics.mjs';
+
 const endpoint = 'ws://192.168.1.136:50089/';
 const requestedFps = new URLSearchParams(globalThis.location?.search).get('fps') === '120' ? 120 : 60;
 const pairingKey = 'cloudgaming-direct-qa-pairing';
@@ -23,6 +25,9 @@ for (let digit = 0; digit <= 9; digit++) keyCodes.set('Digit' + digit, 48 + digi
 for (let number = 1; number <= 12; number++) keyCodes.set('F' + number, 111 + number);
 const chromeButtons = [1, 2, 3];
 let socket, peer, input, streamId, appId, remoteCandidates;
+const diagnostics = byId('diagnostics');
+if (diagnostics) installDiagnostics(video, diagnostics, byId('diagnostics-output'),
+  byId('diagnostics-download'), () => peer);
 
 function status(text) {
   byId('status').textContent = text;
@@ -90,6 +95,7 @@ function endStream() {
   closing?.close();
   video.srcObject = null;
   screen.hidden = true;
+  if (diagnostics) byId('controls').append(diagnostics);
   byId('controls').hidden = false;
   document.exitPointerLock();
   if (document.fullscreenElement) void document.exitFullscreen().catch(() => {});
@@ -274,6 +280,7 @@ video.addEventListener('click', async () => {
 byId('connect').addEventListener('click', connect);
 byId('play').addEventListener('click', () => {
   screen.hidden = false;
+  if (diagnostics) screen.append(diagnostics);
   byId('controls').hidden = true;
   screen.requestFullscreen().catch(() => {});
   signal('start-session', {

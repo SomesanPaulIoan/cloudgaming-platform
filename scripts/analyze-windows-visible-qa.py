@@ -169,6 +169,17 @@ def main():
                 output[key]["frame_timing_ms"] = {
                     field: distribution(values) for field, values in trial["timing"].items()
                 }
+            if "browserClockUncertaintyMs" in trial:
+                correlated = [row for row in trial["reactions"] if row.get("command") and
+                              "browserPointerMs" in row and row["onsetMs"] is not None]
+                outliers = sorted(correlated, key=lambda row: row["onsetMs"], reverse=True)[:5]
+                output[key]["browser_pointer_correlation"] = {
+                    "clock_uncertainty_ms": round(trial["browserClockUncertaintyMs"], 3),
+                    "input_to_browser_ms": distribution(row["browserPointerMs"] for row in correlated),
+                    "slowest_reactions": [{"trial": row["trial"], "input_to_browser_ms": round(row["browserPointerMs"], 2),
+                                           "input_to_x11_ms": round(row["onsetMs"], 2)}
+                                          for row in outliers],
+                }
     for filename, key in (("moonlight-web-stability.json", "moonlight_web_stability"),
                           ("sunshine-direct-stability.json", "sunshine_direct_stability")):
         if not (args.receipt / filename).exists():

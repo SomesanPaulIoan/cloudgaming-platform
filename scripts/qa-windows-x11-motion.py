@@ -85,7 +85,8 @@ def main():
             onset = next((a[0] for a, b in zip(observations, observations[1:])
                           if a[1] > threshold and b[1] > threshold), None)
             matched += command and onset is not None
-            print(json.dumps({"trial": trial, "command": command, "onsetMs": onset, "threshold": threshold,
+            print(json.dumps({"trial": trial, "command": command, "startNs": started,
+                              "onsetMs": onset, "threshold": threshold,
                               "maxBaseline": max(control), "peak": max(y for _, y in observations)}), flush=True)
             if matched + args.trials - sent < args.minimum_matches:
                 break

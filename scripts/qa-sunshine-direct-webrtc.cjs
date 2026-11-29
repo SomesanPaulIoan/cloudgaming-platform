@@ -15,6 +15,7 @@ const audiovisual = process.env.PCG_QA_AV === '1';
 const disableMdns = process.env.PCG_QA_MDNS !== '0';
 const revoke = process.env.PCG_QA_REVOKE === '1';
 const original = process.env.PCG_QA_ORIGINAL === '1';
+const diagnostics = process.env.PCG_QA_DIAGNOSTICS === '1';
 const fps = Number(process.env.PCG_QA_FPS || 60);
 
 async function consumeMarker(directory, name) {
@@ -113,6 +114,7 @@ async function main() {
   if (!directory || !process.env.DISPLAY || !process.env.PCG_CHROME)
     throw new Error('Usage: qa-sunshine-direct-webrtc.cjs NEW_OUTPUT_DIRECTORY on the QA display');
   if (![60, 120].includes(fps)) throw new Error('Supported QA rates are 60 and 120 FPS');
+  if (diagnostics && !original) throw new Error('Diagnostics require the CloudGaming QA client');
   await fs.mkdir(directory, {mode: 0o700});
   const pinFile = path.join(directory, 'pair-pin');
   const args = ['--window-size=1920,1080'];
@@ -198,6 +200,20 @@ async function main() {
     await fs.writeFile(path.join(directory, 'startup.json'), JSON.stringify({
       firstFrameMs, stages, fpsRequested: fps, chromium: browser.version(), qaMdnsDisabled: disableMdns,
       client: original ? 'cloudgaming-qa' : 'openstream-qa'}));
+    if (diagnostics) {
+      await page.locator('#diagnostics summary').click();
+      await page.waitForFunction(() => /UDP|udp/.test(document.querySelector('#diagnostics-output').textContent));
+      const [exported] = await Promise.all([
+        page.waitForEvent('download'),
+        page.locator('#diagnostics-download').click(),
+      ]);
+      const report = JSON.parse(await fs.readFile(await exported.path(), 'utf-8'));
+      if (!report.samples.some(row => row.route.protocol === 'udp' && row.media.video?.framesDecoded > 0) ||
+          !report.frames.length) throw new Error('Diagnostics did not include active video and UDP');
+      await fs.writeFile(path.join(directory, 'diagnostics.json'), JSON.stringify(report));
+      await page.close();
+      return;
+    }
     await page.evaluate(() => {
       const video = document.querySelector('#video');
       let previousTimestamp;
@@ -303,13 +319,37 @@ async function main() {
       window.qaVideoFrameTiming = {
         estimatedCaptureToReceive: [], receiveToDisplay: [], decode: [], submitToDisplay: [], frameCadence: [],
       };
+      window.qaPointerArrivals = [];
+      document.addEventListener('pointermove', event => {
+        if (event.isTrusted && (event.movementX || event.movementY) && window.qaPointerArrivals.length < 512)
+          window.qaPointerArrivals.push(performance.now());
+      }, {capture: true, passive: true});
     });
+    // Node and the X11 Python sampler share the Linux monotonic clock. Bound the
+    // offset to performance.now() with both sides of a browser protocol call.
+    let clock;
+    for (let attempt = 0; attempt < 5; attempt++) {
+      const lower = Number(process.hrtime.bigint()) / 1e6;
+      const browserMs = await page.evaluate(() => performance.now());
+      const upper = Number(process.hrtime.bigint()) / 1e6;
+      if (!clock || upper - lower < clock.uncertaintyMs * 2)
+        clock = {offsetMs: (upper + lower) / 2 - browserMs, uncertaintyMs: (upper - lower) / 2};
+    }
     const {stdout} = await execFile('python3', [path.join(__dirname, 'qa-windows-x11-motion.py'),
       '40', '--minimum-matches', '30', '--sham', '8'], {timeout: 60000});
     const after = await sample();
     const reactions = stdout.trim().split('\n').map(JSON.parse);
     const timing = await page.evaluate(() => window.qaVideoFrameTiming);
-    await fs.writeFile(path.join(directory, 'sunshine-direct.json'), JSON.stringify({before, after, reactions, timing}));
+    const pointers = await page.evaluate(() => window.qaPointerArrivals);
+    for (const reaction of reactions) {
+      if (!reaction.command) continue;
+      const start = reaction.startNs / 1e6 - clock.offsetMs;
+      const arrival = pointers.find(at => at >= start - clock.uncertaintyMs && at < start + 400);
+      if (arrival !== undefined) reaction.browserPointerMs = arrival - start;
+    }
+    await fs.writeFile(path.join(directory, 'sunshine-direct.json'), JSON.stringify({
+      before, after, reactions, timing, browserClockUncertaintyMs: clock.uncertaintyMs,
+    }));
     if (long) {
       const started = performance.now();
       const series = [after];
