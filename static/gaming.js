@@ -2,7 +2,7 @@ const pane = document.querySelector('.gaming');
 const id = pane.dataset.session;
 const enhanced = pane.dataset.enhanced === '1';
 const customerPlayer = pane.dataset.customerPlayer === '1';
-const canViewDiagnostics = !enhanced || pane.dataset.diagnostics === '1';
+const canViewDiagnostics = !customerPlayer;
 const stageCancel = document.getElementById('stage-cancel');
 const stageEnter = document.getElementById('stage-enter');
 const enhancedStages = {

@@ -1453,7 +1453,7 @@ def gaming(session_id):
                                           os.environ.get("PCG_PUBLIC_WEBRTC_PILOT"), session_id)
     private_origin = os.environ.get("PCG_PRIVATE_GUEST_ORIGIN") if pilot and not allowed_public else None
     response = app.make_response(render_template("gaming.html", session_id=session_id, scheduling_enabled=scheduling.enabled(),
-        enhanced=owned["game_app_id"] == game_vault.APP_ID, session_diagnostics=bool(g.account["admin"]),
+        enhanced=owned["game_app_id"] == game_vault.APP_ID,
         customer_player=owned["game_app_id"] == game_vault.APP_ID and not owned["qa_session"] and not g.account["admin"],
         packages=available_packages(), model=owned["model"], qa_stream_tuning=owned["qa_stream_tuning"],
         qa_fullscreen=bool(owned["qa_stream_tuning"] and request.args.get("fullscreen_qa") == "1"),

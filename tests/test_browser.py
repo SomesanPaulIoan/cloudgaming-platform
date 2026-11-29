@@ -487,6 +487,21 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
             self.assertNotIn(marker, page.data)
         self.assertEqual(self.other.get(path).status_code, 404)
 
+    async def test_enhanced_qa_player_keeps_scoped_diagnostics(self):
+        with db() as conn:
+            conn.execute("""INSERT INTO qa_session_entitlements(account_id,expires_at,remaining_starts)
+                VALUES (%s,now()+interval '1 hour',1)""", (self.account,))
+            conn.execute("""UPDATE sessions SET game_app_id=%s,rig='rig2',qa_entitlement_account=%s,
+                start_request_payload='{"qa_transport":"webrtc"}'::jsonb WHERE id=%s""",
+                (APP_ID, self.account, self.session))
+        path = f"/gaming/session/{self.session}?fullscreen_qa=1"
+        page = self.owner.get(path)
+        self.assertEqual(page.status_code, 200)
+        for marker in (b'data-customer-player="0"', b'id="qa-stream-tuning"', b'id="stage-history"',
+                       b'data-player-action="quality-toggle"'):
+            self.assertIn(marker, page.data)
+        self.assertEqual(self.other.get(path).status_code, 404)
+
     async def test_wallet_package_extends_ready_session_without_replacing_it(self):
         path = f"/api/sessions/{self.session}"
         page = self.owner.get(f"/gaming/session/{self.session}")
