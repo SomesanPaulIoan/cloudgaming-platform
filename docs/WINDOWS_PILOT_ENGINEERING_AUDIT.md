@@ -270,3 +270,7 @@ Am folosit același track WebRTC și aceeași scenă pentru două încercări Ca
 Trimiterea imediată a păstrat toate cele 629 de cadre observate pe track în acea fereastră și a îmbunătățit acoperirea Canvas față de programarea la refresh. Chrome încă necesită aproximativ 12 ms între primirea cadrului în aplicație și revenirea din randarea Canvas 2D. Aceasta justifică o probă GPU cu `importExternalTexture` și măsurare de afișare comună cu Sunshine. Valorile Canvas sunt submit-uri software. Intervalul de 19,03–25,22 s între două porniri din gameplay confirmă variabilitatea și nu justifică promovarea lansării timpurii.
 
 Prin Canvas la livrare au fost asociate 24/24 reacții cu primul lor marker local. Timpul input → submit a fost **85,0/101,0 ms**. În aceeași generație, elementul video a confirmat 21 prime cadre exacte, iar prima reacție estimată la prezentare a avut 98,1/119,1 ms pe toate cele 24. Proba rulează în Chrome headless și cere validare în Chrome vizibil înainte de calificarea rendererului.
+
+### Comparația browser vizibil cu Sunshine
+
+Rezultatele pe endpointul X11 comun, configurația testului combinat cu audio și planul de integrare a alternativelor open-source se află în [evaluarea Sunshine](WINDOWS_PILOT_SUNSHINE_EVALUATION.md). Criteriile de promovare rămân cele din [GOLDEN PERFORMANCE](WINDOWS_PILOT_GOLDEN_PERFORMANCE.md).

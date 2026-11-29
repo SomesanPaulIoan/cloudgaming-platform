@@ -1,0 +1,200 @@
+diff --git a/guest/windows/PilotGst.cs b/guest/windows/PilotGst.cs
+index 681118e..0e9965f 100644
+--- a/guest/windows/PilotGst.cs
++++ b/guest/windows/PilotGst.cs
+@@ -125,6 +125,7 @@ public sealed class PilotGst : IDisposable
+     readonly AuxSender onDirectAux;
+     IntPtr directPacer;
+     bool directSender;
++    bool traceDirectStartup;
+     const string TwccUri = "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01";
+
+     [StructLayout(LayoutKind.Sequential)]
+@@ -277,6 +278,8 @@ public sealed class PilotGst : IDisposable
+         if (directSender) ConfigureDirect();
+         if (gst_element_set_state(pipeline, 4) == 0)
+             throw new InvalidOperationException(CheckError() ?? "GStreamer could not enter PLAYING.");
++        traceDirectStartup = lan && directSender;
++        if (traceDirectStartup) NoteDirectStartup("qpc-playing");
+         if (directSender) NegotiateDirect();
+         leaseWatch = new Timer(CheckLease, null, 0, 200);
+     }
+@@ -354,6 +357,18 @@ public sealed class PilotGst : IDisposable
+         finally { gst_mini_object_unref(promise); }
+     }
+
++    static void NoteDirectStartup(string stage)
++    {
++        long ms = (long)Milliseconds(Stopwatch.GetTimestamp());
++        try
++        {
++            File.AppendAllText(Path.Combine(Path.GetTempPath(), "cloudgaming-gta-startup-timing.log"),
++                stage + " " + ms.ToString(CultureInfo.InvariantCulture) + Environment.NewLine);
++        }
++        catch (IOException error) { Console.Error.WriteLine("QA startup timing: " + error.Message); }
++        catch (UnauthorizedAccessException error) { Console.Error.WriteLine("QA startup timing: " + error.Message); }
++    }
++
+     void NegotiateDirect()
+     {
+         IntPtr peer = gst_bin_get_by_name(pipeline, "direct_sender");
+@@ -372,6 +387,7 @@ public sealed class PilotGst : IDisposable
+                 }, "video caps");
+             }
+             finally { g_object_unref(pad); }
++            if (traceDirectStartup) NoteDirectStartup("qpc-caps");
+             AddConsumer(IntPtr.Zero, IntPtr.Zero, peer, IntPtr.Zero);
+             if (channel == IntPtr.Zero || controlChannel == IntPtr.Zero)
+                 throw new InvalidOperationException("Direct sender could not create both input channels.");
+@@ -393,6 +409,7 @@ public sealed class PilotGst : IDisposable
+                 return state == 2;
+             }, "ICE gathering");
+
++            if (traceDirectStartup) NoteDirectStartup("qpc-local-ice");
+             IntPtr local;
+             g_object_get(peer, "local-description", out local, IntPtr.Zero);
+             if (local == IntPtr.Zero) throw new InvalidOperationException("Local SDP missing.");
+@@ -409,6 +426,7 @@ public sealed class PilotGst : IDisposable
+             if (!offer.Contains(TwccUri) || !offer.Contains("transport-cc") || !offer.Contains("a=candidate:"))
+                 throw new InvalidOperationException("Direct SDP lacks ICE or congestion feedback.");
+             string answer = ExchangeDirectOffer(offer);
++            if (traceDirectStartup) NoteDirectStartup("qpc-answer");
+             // Chrome may reuse the offered extmap while omitting unsupported feedback formats.
+             if (!answer.Contains(TwccUri) || !answer.Contains("transport-cc"))
+                 throw new InvalidOperationException("Browser did not negotiate congestion feedback.");
+diff --git a/guest/windows/Run-QAPilotInput.ps1 b/guest/windows/Run-QAPilotInput.ps1
+index fd11f24..210086c 100644
+--- a/guest/windows/Run-QAPilotInput.ps1
++++ b/guest/windows/Run-QAPilotInput.ps1
+@@ -29,6 +29,10 @@ function Trace-InputStartup([string]$Phase) {
+     }
+ }
+ Trace-InputStartup 'input-entry'
++if ($PilotStartupTrace) {
++    $qpc = [long]([Diagnostics.Stopwatch]::GetTimestamp() * 1000.0 / [Diagnostics.Stopwatch]::Frequency)
++    Add-Content -LiteralPath (Join-Path $env:TEMP 'cloudgaming-gta-startup-timing.log') -Value "qpc-input-entry $qpc"
++}
+ . (Join-Path $PSScriptRoot 'Get-QAGameImage.ps1')
+ $session = (Get-Process -Id $PID).SessionId
+ $expected = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
+diff --git a/guest/windows/Test-QAWebRtc.ps1 b/guest/windows/Test-QAWebRtc.ps1
+index b5b2189..ebd53f9 100644
+--- a/guest/windows/Test-QAWebRtc.ps1
++++ b/guest/windows/Test-QAWebRtc.ps1
+@@ -54,7 +54,10 @@ if ($PilotGcc1ms -and (!$PilotDirectSender -or !$PilotTrace -or !$PilotVideoOnly
+ }
+ $startup = [Diagnostics.Stopwatch]::StartNew()
+ $startupReceipt = Join-Path $env:TEMP 'cloudgaming-gta-startup-timing.log'
+-if ($PilotTrace) { Set-Content -LiteralPath $startupReceipt -Value 'entry 0' }
++if ($PilotTrace) {
++    $qpc = [long]([Diagnostics.Stopwatch]::GetTimestamp() * 1000.0 / [Diagnostics.Stopwatch]::Frequency)
++    Set-Content -LiteralPath $startupReceipt -Value @('entry 0', "qpc-entry $qpc")
++}
+ function Trace-Startup([string]$Phase) {
+     if ($PilotTrace) {
+         Add-Content -LiteralPath $startupReceipt -Value "$Phase $($startup.ElapsedMilliseconds)"
+@@ -115,7 +118,10 @@ if ($GtaEnhanced) {
+         if ($luids | Where-Object { $_ -notin $hardwareLuids }) {
+             throw 'GTA reported 3D activity on an unapproved adapter.'
+         }
+-        if ($luids | Where-Object { $_ -in $hardwareLuids }) { $hardwareSamples++ }
++        if ($luids | Where-Object { $_ -in $hardwareLuids }) {
++            $hardwareSamples++
++            if ($PilotLan -and $PilotDirectSender -and $hardwareSamples -eq 3) { break }
++        }
+         if ($sample -lt 4) { Start-Sleep -Milliseconds 600 }
+     }
+     if ($hardwareSamples -lt 3) { throw 'GTA hardware rendering is not yet confirmed.' }
+diff --git a/scripts/windows-pilot-bridge.py b/scripts/windows-pilot-bridge.py
+index 46d63f5..e35adfe 100644
+--- a/scripts/windows-pilot-bridge.py
++++ b/scripts/windows-pilot-bridge.py
+@@ -112,15 +112,23 @@ def main():
+         controller.startup_since = started
+     media_seconds = 750 if trace else 600
+     seat_probe = str(ROOT / "scripts/windows-seat-probe.py")
+-    status = subprocess.check_output(["/usr/bin/python3", seat_probe, "gta-running"],
+-                                     text=True, cwd=ROOT, timeout=45).strip()
+-    if status == "GTA_STOPPED":
+-        subprocess.run(["/usr/bin/python3", seat_probe, "gta-launch"],
+-                       check=True, cwd=ROOT, timeout=350)
++    def ensure_game():
++        status = subprocess.check_output(["/usr/bin/python3", seat_probe, "gta-running"],
++                                         text=True, cwd=ROOT, timeout=45).strip()
++        if status == "GTA_STOPPED":
++            subprocess.run(["/usr/bin/python3", seat_probe, "gta-launch"],
++                           check=True, cwd=ROOT, timeout=350)
++        if trace:
++            print(f"QA_STARTUP game-verified {1000 * (monotonic() - started):.1f}", flush=True)
++
++    # The interactive sender independently verifies the GTA process, signature
++    # and hardware adapter before producing media. On a prepared LAN seat,
++    # dispatch it first and run the slower launcher only if no offer arrives.
++    prefer_warm = args.lan and golden
++    if not prefer_warm:
++        ensure_game()
+     if controller.current() is None:
+         return
+-    if trace:
+-        print(f"QA_STARTUP game-verified {1000 * (monotonic() - started):.1f}", flush=True)
+     def run_sender(controller):
+         ticket = secrets.token_urlsafe(24)
+         with TemporaryDirectory(dir=ROOT / "runtime", prefix="windows-generation.") as directory:
+@@ -207,8 +215,11 @@ def main():
+             controller.startup_since = started
+         active = controller.current()
+         if active is not None and not active["offer"]:
+-            print("Retrying private WHIP startup after sender exit.", file=sys.stderr)
+-            run_sender(controller)
++            if prefer_warm:
++                ensure_game()
++            if controller.current() is not None:
++                print("Retrying private media startup after sender exit.", file=sys.stderr)
++                run_sender(controller)
+     with db() as conn:
+         closed = revoke(conn, args.account, args.session, args.generation)
+         if not closed:
+diff --git a/scripts/windows-seat-probe.py b/scripts/windows-seat-probe.py
+index 2e3ba64..c59999a 100644
+--- a/scripts/windows-seat-probe.py
++++ b/scripts/windows-seat-probe.py
+@@ -166,6 +166,7 @@ def main():
+         parser.error("Camera motion is only available for local GTA comparisons")
+     if args.resume_paused_story and not args.gameplay_camera:
+         parser.error("Resuming paused Story Mode requires a local camera comparison")
++    guest_dispatch = time.monotonic()
+     stream = channel()
+     try:
+         io = next(stream)
+@@ -321,9 +322,12 @@ if ($owner.User -ne 'pcgqa') {{ throw 'GTA is not running as the pilot user.' }}
+                 files = ("Test-QAWebRtc.ps1", fixture, *helpers)
+                 for file in dict.fromkeys(files):
+                     upload_payload(io, file)
++                if args.pilot_lan:
++                    print(f"QA_STARTUP_QGA staged {1000 * (time.monotonic() - guest_dispatch):.1f}", flush=True)
+                 helper = "".join(f",'{file}'" for file in dict.fromkeys(helpers))
+                 command = r'''
+ $ErrorActionPreference='Stop'
++$taskClock = [Diagnostics.Stopwatch]::StartNew()
+ $identity = (Get-CimInstance Win32_ComputerSystem).UserName
+ if ($identity -notmatch '\\pcgqa$') { throw 'The guest must be signed in as the local QA operator.' }
+ $path = '\CloudGamingV2\'
+@@ -364,6 +368,7 @@ try {
+         Remove-Item -LiteralPath $receipt -ErrorAction SilentlyContinue
+     }
+     Start-ScheduledTask -TaskName $name -TaskPath $path
++    if ($cmd -match ' -PilotLan(?: |$)') { "QA_STARTUP_TASK scheduler-dispatched $($taskClock.ElapsedMilliseconds)" }
+     Start-Sleep -Seconds 3
+     $waitSeconds = if ($extended) { 785 } elseif ($isGameLaunch) { 205 } elseif ($isPilot) { 635 } else { 105 }
+     for ($i=0; $i -lt $waitSeconds; $i++) {
+@@ -441,6 +446,10 @@ try {
+                 code, output = run(io, POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
+                                    command, timeout=810 if args.pilot_trace else 660 if args.pilot_input else 230 if args.action == "gta-launch" else 130,
+                                    capture_errors=True)
++            if args.pilot_lan:
++                for line in output.splitlines():
++                    if re.fullmatch(r"QA_STARTUP_TASK scheduler-dispatched [0-9]+", line):
++                        print(line, flush=True)
+             if code:
+                 if args.action == "gta" and args.pilot_trace:
+                     for receipt in ("cloudgaming-gta-launcher.failure", "cloudgaming-gta-probe.failure"):

@@ -1,0 +1,493 @@
+diff --git a/guest/windows/PilotGst.cs b/guest/windows/PilotGst.cs
+index 681118e..0ef3b40 100644
+--- a/guest/windows/PilotGst.cs
++++ b/guest/windows/PilotGst.cs
+@@ -122,9 +122,85 @@ public sealed class PilotGst : IDisposable
+     [DllImport(GstRtp, CallingConvention=C)] static extern IntPtr gst_rtp_header_extension_create_from_uri(string uri);
+     [DllImport(GstRtp, CallingConvention=C)] static extern void gst_rtp_header_extension_set_id(IntPtr extension, uint id);
+
++    [DllImport(Gst, CallingConvention=C)] static extern int gst_mini_object_is_writable(IntPtr obj);
++    [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_mini_object_copy(IntPtr obj);
++    [DllImport(Gst, CallingConvention=C)] static extern void gst_pad_probe_info_set_buffer(IntPtr info, IntPtr buffer);
++    [DllImport(Gst, CallingConvention=C)] static extern void gst_pad_probe_info_set_buffer_list(IntPtr info, IntPtr list);
++    [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_buffer_list_get_writable(IntPtr list, uint index);
++    [DllImport(GstRtp, CallingConvention=C)] static extern int gst_rtp_buffer_map(IntPtr buffer, int flags, ref RtpBuffer rtp);
++    [DllImport(GstRtp, CallingConvention=C)] static extern void gst_rtp_buffer_unmap(ref RtpBuffer rtp);
++    [DllImport(GstRtp, CallingConvention=C)] static extern byte gst_rtp_buffer_get_payload_type(ref RtpBuffer rtp);
++    [DllImport(GstRtp, CallingConvention=C)] static extern int gst_rtp_buffer_add_extension_onebyte_header(
++        ref RtpBuffer rtp, byte id, byte[] data, uint size);
++
++    // Public GStreamer 1.28 x64 ABI: pointer/state, eight pointer-sized slots,
++    // and four 104-byte GstMapInfo entries.
++    [StructLayout(LayoutKind.Sequential, Size=496)]
++    struct RtpBuffer { public IntPtr buffer; }
++
++    const byte PlayoutId = 3;
++    const string PlayoutUri = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay";
++    static readonly byte[] PlayoutLimits = { 0, 0, 2 }; // 0–20 ms, in 10 ms units
++    readonly PadProbe onPlayout;
++    bool offerPlayout;
++    int playoutNegotiated;
++
++    int WritePlayout(IntPtr pad, IntPtr info, IntPtr user)
++    {
++        if (Volatile.Read(ref playoutNegotiated) == 0) return 1;
++        uint kind = (uint)Marshal.ReadInt32(info);
++        if ((kind & 16) != 0)
++        {
++            IntPtr buffer = gst_pad_probe_info_get_buffer(info);
++            if (buffer == IntPtr.Zero) return 1;
++            if (gst_mini_object_is_writable(buffer) == 0)
++            {
++                buffer = gst_mini_object_copy(buffer);
++                if (buffer == IntPtr.Zero) return 1;
++                gst_pad_probe_info_set_buffer(info, buffer);
++            }
++            WritePlayoutPacket(buffer);
++        }
++        else if ((kind & 32) != 0)
++        {
++            IntPtr list = gst_pad_probe_info_get_buffer_list(info);
++            if (list == IntPtr.Zero) return 1;
++            if (gst_mini_object_is_writable(list) == 0)
++            {
++                list = gst_mini_object_copy(list);
++                if (list == IntPtr.Zero) return 1;
++                gst_pad_probe_info_set_buffer_list(info, list);
++            }
++            for (uint i = 0; i < gst_buffer_list_length(list); i++)
++                WritePlayoutPacket(gst_buffer_list_get_writable(list, i));
++        }
++        return 1;
++    }
++
++    static void WritePlayoutPacket(IntPtr buffer)
++    {
++        var rtp = new RtpBuffer();
++        if (buffer == IntPtr.Zero || gst_rtp_buffer_map(buffer, 3, ref rtp) == 0) return;
++        try
++        {
++            // Direct QA uses H.264 PT 96 and RED PT 97. Leave RTX and other media alone.
++            byte pt = gst_rtp_buffer_get_payload_type(ref rtp);
++            if (pt == 96 || pt == 97)
++                gst_rtp_buffer_add_extension_onebyte_header(ref rtp, PlayoutId, PlayoutLimits, 3);
++        }
++        finally { gst_rtp_buffer_unmap(ref rtp); }
++    }
++
++    static bool HasPlayout(string sdp)
++    {
++        return Array.Exists(sdp.Split('\n'), line =>
++            line.TrimEnd('\r') == "a=extmap:" + PlayoutId + " " + PlayoutUri);
++    }
++
+     readonly AuxSender onDirectAux;
+     IntPtr directPacer;
+     bool directSender;
++    bool directAudio;
+     const string TwccUri = "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01";
+
+     [StructLayout(LayoutKind.Sequential)]
+@@ -215,6 +291,7 @@ public sealed class PilotGst : IDisposable
+         onPayloader = AttachRtp;
+         afterWhipClock = TraceWhipClock;
+         onRtp = TraceRtp;
++        onPlayout = WritePlayout;
+         onPacketize = TracePacketizerInput;
+         onAppsrc = TraceAppsrc;
+         onPacer = TracePacer;
+@@ -240,6 +317,8 @@ public sealed class PilotGst : IDisposable
+         if (error != IntPtr.Zero) throw new InvalidOperationException(TakeError(error));
+         if (pipeline == IntPtr.Zero) throw new InvalidOperationException("GStreamer pipeline unavailable.");
+         directSender = description.Contains("name=direct_sender ");
++        directAudio = lan && directSender && description.Contains("name=direct_audio_pay ");
++        offerPlayout = lan && IntPtr.Size == 8 && description.Contains(PlayoutUri);
+         // A 24-command diagnostic spans longer than the default trace ring.
+         if ((lan || directSender) && requestedFecPercent == 10) frameTraceCapacity = 65536;
+         bool directStun = directSender && description.Contains("stun-server=stun://31.97.46.227:27049 ");
+@@ -302,6 +381,15 @@ public sealed class PilotGst : IDisposable
+             SetIntProperty(directPacer, "min-bitrate", 1000, IntPtr.Zero);
+             SetIntProperty(directPacer, "estimated-bitrate", 2048000, IntPtr.Zero);
+             SetIntProperty(directPacer, "max-bitrate", 6250000, IntPtr.Zero);
++            if (offerPlayout)
++            {
++                // rtpredenc preserves only TWCC. Stamp the packet after RED, at GCC egress.
++                IntPtr output = gst_element_get_static_pad(directPacer, "src");
++                if (output == IntPtr.Zero)
++                    throw new InvalidOperationException("Direct pacer RTP output is missing.");
++                try { gst_pad_add_probe(output, 16 | 32, onPlayout, IntPtr.Zero, IntPtr.Zero); }
++                finally { g_object_unref(output); }
++            }
+             Connect(peer, "request-aux-sender", onDirectAux);
+             IntPtr transceiver;
+             GetIndexedObject(peer, "get-transceiver", 0, out transceiver);
+@@ -316,16 +404,29 @@ public sealed class PilotGst : IDisposable
+             }
+             finally { g_object_unref(transceiver); }
+
+-            IntPtr extension = gst_rtp_header_extension_create_from_uri(TwccUri);
+-            if (extension == IntPtr.Zero)
+-                throw new InvalidOperationException("Transport-wide congestion feedback is required.");
+-            try
++            AddTwccExtension(pay);
++            AttachRtpPads("video_0", pay);
++            IntPtr audioPay = gst_bin_get_by_name(pipeline, "direct_audio_pay");
++            if (audioPay != IntPtr.Zero)
+             {
+-                gst_rtp_header_extension_set_id(extension, 1);
+-                AddExtension(pay, "add-extension", extension);
++                try
++                {
++                    IntPtr audioPad = gst_element_get_static_pad(peer, "sink_1");
++                    if (audioPad == IntPtr.Zero)
++                        throw new InvalidOperationException("Direct audio pad is missing.");
++                    try { SetStringProperty(audioPad, "msid", "pcg-qa-separate-audio", IntPtr.Zero); }
++                    finally { g_object_unref(audioPad); }
++                    IntPtr audioTransceiver;
++                    GetIndexedObject(peer, "get-transceiver", 1, out audioTransceiver);
++                    if (audioTransceiver == IntPtr.Zero)
++                        throw new InvalidOperationException("Direct audio transceiver is missing.");
++                    try { SetIntProperty(audioTransceiver, "direction", 2, IntPtr.Zero); }
++                    finally { g_object_unref(audioTransceiver); }
++                    AddTwccExtension(audioPay);
++                    AttachRtpPads("audio_0", audioPay);
++                }
++                finally { g_object_unref(audioPay); }
+             }
+-            finally { g_object_unref(extension); }
+-            AttachRtpPads("video_0", pay);
+         }
+         finally
+         {
+@@ -334,6 +435,19 @@ public sealed class PilotGst : IDisposable
+         }
+     }
+
++    static void AddTwccExtension(IntPtr payloader)
++    {
++        IntPtr extension = gst_rtp_header_extension_create_from_uri(TwccUri);
++        if (extension == IntPtr.Zero)
++            throw new InvalidOperationException("Transport-wide congestion feedback is required.");
++        try
++        {
++            gst_rtp_header_extension_set_id(extension, 1);
++            AddExtension(payloader, "add-extension", extension);
++        }
++        finally { g_object_unref(extension); }
++    }
++
+     static void RequirePromise(IntPtr promise)
+     {
+         if (gst_promise_wait(promise) != 2)
+@@ -354,24 +468,31 @@ public sealed class PilotGst : IDisposable
+         finally { gst_mini_object_unref(promise); }
+     }
+
++    void RequireDirectCaps(IntPtr peer, string name)
++    {
++        IntPtr pad = gst_element_get_static_pad(peer, name);
++        if (pad == IntPtr.Zero)
++            throw new InvalidOperationException("Direct sender pad is missing: " + name);
++        try
++        {
++            WaitForDirectCondition(delegate
++            {
++                IntPtr caps = gst_pad_get_current_caps(pad);
++                if (caps == IntPtr.Zero) return false;
++                gst_mini_object_unref(caps);
++                return true;
++            }, name + " caps");
++        }
++        finally { g_object_unref(pad); }
++    }
++
+     void NegotiateDirect()
+     {
+         IntPtr peer = gst_bin_get_by_name(pipeline, "direct_sender");
+         try
+         {
+-            IntPtr pad = gst_element_get_static_pad(peer, "sink_0");
+-            if (pad == IntPtr.Zero) throw new InvalidOperationException("Direct sender video pad is missing.");
+-            try
+-            {
+-                WaitForDirectCondition(delegate
+-                {
+-                    IntPtr caps = gst_pad_get_current_caps(pad);
+-                    if (caps == IntPtr.Zero) return false;
+-                    gst_mini_object_unref(caps);
+-                    return true;
+-                }, "video caps");
+-            }
+-            finally { g_object_unref(pad); }
++            RequireDirectCaps(peer, "sink_0");
++            if (directAudio) RequireDirectCaps(peer, "sink_1");
+             AddConsumer(IntPtr.Zero, IntPtr.Zero, peer, IntPtr.Zero);
+             if (channel == IntPtr.Zero || controlChannel == IntPtr.Zero)
+                 throw new InvalidOperationException("Direct sender could not create both input channels.");
+@@ -408,7 +529,13 @@ public sealed class PilotGst : IDisposable
+
+             if (!offer.Contains(TwccUri) || !offer.Contains("transport-cc") || !offer.Contains("a=candidate:"))
+                 throw new InvalidOperationException("Direct SDP lacks ICE or congestion feedback.");
++            if (directAudio && (!offer.Contains("m=audio ") || !offer.Contains("pcg-qa-separate-audio")))
++                throw new InvalidOperationException("The direct audio offer lacks its media stream ID.");
++            if (offerPlayout && !HasPlayout(offer))
++                throw new InvalidOperationException("Direct SDP lacks the configured playout extension.");
+             string answer = ExchangeDirectOffer(offer);
++            if (offerPlayout && !HasPlayout(answer))
++                throw new InvalidOperationException("Browser did not negotiate the playout extension.");
+             // Chrome may reuse the offered extmap while omitting unsupported feedback formats.
+             if (!answer.Contains(TwccUri) || !answer.Contains("transport-cc"))
+                 throw new InvalidOperationException("Browser did not negotiate congestion feedback.");
+@@ -423,6 +550,11 @@ public sealed class PilotGst : IDisposable
+             }
+             try { ApplyDescription(peer, "set-remote-description", desc); }
+             finally { gst_webrtc_session_description_free(desc); }
++            if (offerPlayout)
++            {
++                Volatile.Write(ref playoutNegotiated, 1);
++                Console.WriteLine("QA direct RTP playout-delay negotiated: 0–20 ms");
++            }
+             Console.WriteLine("QA direct webrtcbin SDP accepted with TWCC");
+         }
+         finally { g_object_unref(peer); }
+diff --git a/guest/windows/Start-QAPilotMedia.ps1 b/guest/windows/Start-QAPilotMedia.ps1
+index f1911fb..cdbf1cc 100644
+--- a/guest/windows/Start-QAPilotMedia.ps1
++++ b/guest/windows/Start-QAPilotMedia.ps1
+@@ -60,7 +60,7 @@ try {
+         if (!$reachable) { throw "The local media lease endpoint is unavailable ($leaseStatus)." }
+         $env:NO_PROXY = (@($env:NO_PROXY, '10.0.2.2') | Where-Object { $_ }) -join ','
+     }
+-    $duration = if ($PilotTrace) { 750 } else { 600 }
++    $duration = if ($PilotLan -and $PilotDirectSender -and $PilotTrace) { 1080 } elseif ($PilotTrace) { 750 } else { 600 }
+     & (Join-Path $PSScriptRoot 'Test-QAWebRtc.ps1') -Endpoint $Endpoint -GtaEnhanced -DurationSeconds $duration -PilotStun:$PilotStun -PilotLan:$PilotLan -PilotDirectSender:$PilotDirectSender -PilotGcc1ms:$PilotGcc1ms -PilotLowDelay -PilotDataChannel:$PilotDataChannel -PilotDxgi:$PilotDxgi -PilotTrace:$PilotTrace -PilotVideoOnly:$PilotVideoOnly -PilotVideoKbps $PilotVideoKbps -PilotGccFollow:$PilotGccFollow -PilotFecPercent $PilotFecPercent -PilotOpus10ms:$PilotOpus10ms -PilotWhipVideoUnsynced:$PilotWhipVideoUnsynced
+     exit $LASTEXITCODE
+ } catch {
+diff --git a/guest/windows/Test-QAWebRtc.ps1 b/guest/windows/Test-QAWebRtc.ps1
+index b5b2189..d5ea9f0 100644
+--- a/guest/windows/Test-QAWebRtc.ps1
++++ b/guest/windows/Test-QAWebRtc.ps1
+@@ -23,7 +23,7 @@ param(
+     [switch]$PilotWhipVideoUnsynced,
+     [switch]$PilotDataChannel,
+     [ValidateRange(-1,15)][int]$AdapterIndex = -1,
+-    [ValidateRange(90,750)][int]$DurationSeconds = 90
++    [ValidateRange(90,1080)][int]$DurationSeconds = 90
+ )
+ $ErrorActionPreference = 'Stop'
+ trap {
+@@ -188,8 +188,14 @@ if ($PilotDirectSender) {
+     }
+     $pipeline = @('-v','webrtcbin','name=direct_sender','bundle-policy=max-bundle')
+     if ($PilotStun) { $pipeline += 'stun-server=stun://31.97.46.227:27049' }
+-    $transport = @('!','rtph264pay','name=direct_pay','mtu=1200','pt=96','config-interval=-1','aggregate-mode=zero-latency',
+-        '!','application/x-rtp,media=video,encoding-name=H264,clock-rate=90000,payload=96,rtcp-fb-transport-cc=(boolean)true',
++    $directMtu = 1200
++    $directCaps = 'application/x-rtp,media=video,encoding-name=H264,clock-rate=90000,payload=96,rtcp-fb-transport-cc=(boolean)true'
++    if ($PilotLan) {
++        $directMtu = 1192
++        $directCaps += ',extmap-3=(string)http://www.webrtc.org/experiments/rtp-hdrext/playout-delay'
++    }
++    $transport = @('!','rtph264pay','name=direct_pay',"mtu=$directMtu",'pt=96','config-interval=-1','aggregate-mode=zero-latency',
++        '!',$directCaps,
+         '!','direct_sender.sink_0')
+ }
+ $rawQueue = @('queue')
+@@ -218,10 +224,18 @@ $pipeline += $source + $traceSelected + @(
+     'encoded.','!','queue','max-size-buffers=2','max-size-time=0','max-size-bytes=0','leaky=downstream','!',
+     'fpsdisplaysink','name=encode_rate','video-sink=fakesink','text-overlay=false','sync=false','fps-update-interval=1000',
+     'encoded.') + $handoff
+-if (!$PilotVideoOnly) {
++$directAudio = $PilotLan -and $PilotDirectSender
++if (!$PilotVideoOnly -or $directAudio) {
+     $opus = @('opusenc')
+     if ($PilotOpus10ms) { $opus += 'frame-size=10' }
+-    $pipeline += $audio + $traceAudioSource + @('!','audioconvert','!','audioresample','!') + $opus + $traceAudio + @('!','sender.audio_0')
++    $audioTransport = if ($directAudio) {
++        @('!','rtpopuspay','name=direct_audio_pay','pt=111',
++            '!','application/x-rtp,media=audio,encoding-name=OPUS,clock-rate=48000,payload=111,rtcp-fb-transport-cc=(boolean)true',
++            '!','direct_sender.sink_1')
++    } else { @('!','sender.audio_0') }
++    $audioFormat = @('!','audioconvert','!','audioresample','!')
++    if ($directAudio) { $audioFormat += @('audio/x-raw,rate=48000','!') }
++    $pipeline += $audio + $traceAudioSource + $audioFormat + $opus + $traceAudio + $audioTransport
+ }
+ if ($PilotTrace) {
+     $pipeline += @('captured.','!','queue','max-size-buffers=2','max-size-time=0','max-size-bytes=0','leaky=downstream',
+diff --git a/scripts/qa-windows-lan-origin.py b/scripts/qa-windows-lan-origin.py
+index 942596e..7063f37 100644
+--- a/scripts/qa-windows-lan-origin.py
++++ b/scripts/qa-windows-lan-origin.py
+@@ -85,7 +85,7 @@ def launch_bridge(response):
+         return response
+     if child is not None and child.poll() is not None:
+         child = None
+-    if (request.json.get('action') != 'start' or request.json.get('media_profile') != 'golden-performance'
++    if (request.json.get('action') != 'start' or request.json.get('media_profile') != 'separate'
+             or child is not None):
+         return response
+     data=response.get_json()
+diff --git a/scripts/windows-pilot-bridge.py b/scripts/windows-pilot-bridge.py
+index 46d63f5..7745a88 100644
+--- a/scripts/windows-pilot-bridge.py
++++ b/scripts/windows-pilot-bridge.py
+@@ -94,6 +94,7 @@ def main():
+         parser.error("The requested signaling generation is inactive.")
+     profile = current["media_profile"]
+     golden = profile == GOLDEN_PROFILE
++    direct_audio_qa = args.lan and profile == "separate"
+     if golden:
+         if not args.lan and os.environ.get("PCG_V2_WINDOWS_PILOT_STUN_SENDER") != "1":
+             parser.error("Golden Performance WAN requires sender STUN.")
+@@ -110,7 +111,7 @@ def main():
+     trace = profiled or args.lan or os.environ.get("PCG_V2_WINDOWS_PILOT_TRACE") == "1"
+     if trace:
+         controller.startup_since = started
+-    media_seconds = 750 if trace else 600
++    media_seconds = 1080 if direct_audio_qa else 750 if trace else 600
+     seat_probe = str(ROOT / "scripts/windows-seat-probe.py")
+     status = subprocess.check_output(["/usr/bin/python3", seat_probe, "gta-running"],
+                                      text=True, cwd=ROOT, timeout=45).strip()
+@@ -139,7 +140,7 @@ def main():
+                             command.append("--pilot-lan")
+                         if trace:
+                             command.append("--pilot-trace")
+-                            if golden:
++                            if golden or direct_audio_qa:
+                                 command.extend(("--pilot-video-only", "--pilot-direct-sender",
+                                                 "--pilot-video-kbps", "5000", "--pilot-fec-percent", "10"))
+                             elif profile == "video-only":
+@@ -159,7 +160,7 @@ def main():
+                                     command.append("--pilot-gcc-follow")
+                             if profile == "audio-10ms":
+                                 command.append("--pilot-opus-10ms")
+-                            if not golden and (profiled or os.environ.get("PCG_V2_WINDOWS_PILOT_WHIP_VIDEO_UNSYNCED") == "1"):
++                            if not (golden or direct_audio_qa) and (profiled or os.environ.get("PCG_V2_WINDOWS_PILOT_WHIP_VIDEO_UNSYNCED") == "1"):
+                                 command.append("--pilot-whip-video-unsynced")
+                         if os.environ.get("PCG_V2_WINDOWS_PILOT_DXGI") == "1":
+                             command.append("--pilot-dxgi")
+diff --git a/scripts/windows-seat-probe.py b/scripts/windows-seat-probe.py
+index 2e3ba64..f413294 100644
+--- a/scripts/windows-seat-probe.py
++++ b/scripts/windows-seat-probe.py
+@@ -350,7 +350,7 @@ $principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive
+ $isGameLaunch = $agent.EndsWith('Start-QAGame.ps1')
+ $isPilot = $agent.EndsWith('Start-QAPilotMedia.ps1')
+ $extended = $isPilot -and $cmd -match '(?:^| )-PilotTrace(?: |$)'
+-$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::FromMinutes($(if ($extended) { 14 } elseif ($isGameLaunch) { 4 } elseif ($isPilot) { 11 } else { 2 }))) -MultipleInstances IgnoreNew
++$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::FromMinutes($(if ($extended -and $cmd -match ' -PilotLan(?: |$)') { 20 } elseif ($extended) { 14 } elseif ($isGameLaunch) { 4 } elseif ($isPilot) { 11 } else { 2 }))) -MultipleInstances IgnoreNew
+ Register-ScheduledTask -TaskName $name -TaskPath $path -Action $action -Principal $principal -Settings $settings | Out-Null
+ try {
+     if ($isGameLaunch) {
+@@ -365,7 +365,7 @@ try {
+     }
+     Start-ScheduledTask -TaskName $name -TaskPath $path
+     Start-Sleep -Seconds 3
+-    $waitSeconds = if ($extended) { 785 } elseif ($isGameLaunch) { 205 } elseif ($isPilot) { 635 } else { 105 }
++    $waitSeconds = if ($extended -and $cmd -match ' -PilotLan(?: |$)') { 1120 } elseif ($extended) { 785 } elseif ($isGameLaunch) { 205 } elseif ($isPilot) { 635 } else { 105 }
+     for ($i=0; $i -lt $waitSeconds; $i++) {
+         $owned = Get-ScheduledTask -TaskName $name -TaskPath $path -ErrorAction SilentlyContinue
+         if (!$owned -and $isPilot) { exit 0 }
+@@ -439,7 +439,7 @@ try {
+                            .replace("__TASK__", task_name)
+                            .replace("__ARGS__", launch_args.replace("'", "''")))
+                 code, output = run(io, POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
+-                                   command, timeout=810 if args.pilot_trace else 660 if args.pilot_input else 230 if args.action == "gta-launch" else 130,
++                                   command, timeout=1150 if args.pilot_lan else 810 if args.pilot_trace else 660 if args.pilot_input else 230 if args.action == "gta-launch" else 130,
+                                    capture_errors=True)
+             if code:
+                 if args.action == "gta" and args.pilot_trace:
+diff --git a/scripts/windows-webrtc-peer-egress.py b/scripts/windows-webrtc-peer-egress.py
+index 9eed58b..598f68d 100644
+--- a/scripts/windows-webrtc-peer-egress.py
++++ b/scripts/windows-webrtc-peer-egress.py
+@@ -42,7 +42,7 @@ def permit(namespace, port, peer=PEER, seconds=90, lan=False, lan_mac=None):
+     if namespace != "pcg-staging-" + str(session) or not 1024 <= port <= 65535:
+         raise ValueError("Invalid Windows QA peer endpoint")
+     address = IPv4Address(peer)
+-    if port < 32768 or not 90 <= seconds <= 750 or address.is_multicast:
++    if port < 32768 or not 90 <= seconds <= (1080 if lan else 750) or address.is_multicast:
+         raise ValueError("Invalid UDP peer or allowance duration")
+     if lan:
+         verify_lan_peer(address, lan_mac)
+diff --git a/static/v2-windows-pilot.js b/static/v2-windows-pilot.js
+index 2de4ef2..8698c01 100644
+--- a/static/v2-windows-pilot.js
++++ b/static/v2-windows-pilot.js
+@@ -23,6 +23,9 @@ const buffer = document.querySelector('#pilot-buffer');
+ const route = document.querySelector('#pilot-route');
+ const mediaProfile = document.querySelector('#pilot-media-profile');
+ const audioButton = document.querySelector('#pilot-audio');
++const separateAudioElement = new Audio();
++separateAudioElement.autoplay = true;
++separateAudioElement.muted = true;
+ const inputButton = document.querySelector('#pilot-input');
+ const diagnostics = document.querySelector('#pilot-diagnostics');
+ const statsOutput = document.querySelector('#pilot-stats');
+@@ -324,6 +327,8 @@ async function connect() {
+       if (dataChannelInput) await new Promise(resolve => setTimeout(resolve, 850));
+       peer?.close();
+       video.srcObject = null;
++      separateAudioElement.srcObject = null;
++      separateAudioElement.muted = true;
+     }
+     status.textContent = 'Așteptăm oferta media de la Windows.';
+     audioButton.disabled = true;
+@@ -402,10 +407,17 @@ async function connect() {
+     priorFrame = latestPresentation = undefined;
+     const media = new MediaStream();
+     peer.ontrack = event => {
++      if (event.track.kind === 'audio' &&
++          event.streams.some(stream => stream.id === 'pcg-qa-separate-audio') &&
++          negotiatedProfile === 'separate') {
++        separateAudioElement.srcObject = new MediaStream([event.track]);
++        audioButton.disabled = false;
++        return;
++      }
+       applyBuffer();
+       media.addTrack(event.track);
+       video.srcObject = media;
+-      audioButton.disabled = media.getAudioTracks().length === 0;
++      audioButton.disabled = !separateAudioElement.srcObject && media.getAudioTracks().length === 0;
+     };
+     peer.onconnectionstatechange = () => {
+       if (peer !== connection || ended) return;
+@@ -416,7 +428,7 @@ async function connect() {
+         reconnect.disabled = false;
+       }
+     };
+-    await peer.setRemoteDescription({type: 'offer', sdp: negotiatedProfile === 'separate' ? separateAudio(offer) : offer});
++    await peer.setRemoteDescription({type: 'offer', sdp: negotiatedProfile === 'separate' && !offer.includes('msid:pcg-qa-separate-audio ') ? separateAudio(offer) : offer});
+     await peer.setLocalDescription(await peer.createAnswer());
+     const sdp = await gather(peer, expectedPeer, relayed);
+     if (!ended) {
+@@ -438,6 +450,8 @@ async function connect() {
+         peer?.close();
+         peer = undefined;
+         video.srcObject = null;
++        separateAudioElement.srcObject = null;
++        separateAudioElement.muted = true;
+         session = null;
+       }
+       status.textContent = error.message;
+@@ -466,8 +480,9 @@ document.querySelector('#pilot-fullscreen').addEventListener('click', () => {
+   operation.catch(() => { status.textContent = 'Fullscreen este indisponibil.'; });
+ });
+ document.querySelector('#pilot-audio').addEventListener('click', () => {
+-  video.muted = !video.muted;
+-  video.play().catch(() => { status.textContent = 'Redarea sunetului a fost blocată.'; });
++  const output = separateAudioElement.srcObject ? separateAudioElement : video;
++  output.muted = !output.muted;
++  output.play().catch(() => { status.textContent = 'Redarea sunetului a fost blocată.'; });
+ });
+ end.addEventListener('click', async () => {
+   if (!session || !confirm('Închei sesiunea GTA?')) return;
+@@ -478,6 +493,8 @@ end.addEventListener('click', async () => {
+     await signal('revoke');
+     if (dataChannelInput) await waitForSenderRelease();
+     ended = true;
++    separateAudioElement.srcObject = null;
++    separateAudioElement.muted = true;
+     peer?.close();
+     location.assign('/qa/catalog');
+   } catch (error) {

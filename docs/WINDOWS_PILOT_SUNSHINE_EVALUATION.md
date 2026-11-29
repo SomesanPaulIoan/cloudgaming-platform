@@ -1,0 +1,66 @@
+# Evaluarea Sunshine pentru pilotul Windows
+
+Referința activă este GOLDEN `a81138b`. Experimentul folosește numai seat-ul RTX 4090 de pe Rig 2 și browserul QA de pe Rig 1. Comparăm reacția la același impuls relativ prin XTest și aceeași schimbare detectată în suprafața X11 fullscreen, în prologul GTA V Enhanced. Datele X11 nu includ scanout-ul fizic. Raportăm separat cadrele decodate, cadrele predate rendererului și estimările browserului.
+
+## Surse inspectate
+
+| Repository la checkout-ul QA | Traseu observat | Decizie pentru pilot |
+| --- | --- | --- |
+| [Sunshine `738edb6`](https://github.com/SunshineStream/Sunshine/tree/738edb646494753fed1a4e4155389ae8e6e11fba) | Desktop Duplication Direct3D 11 și NVENC. Implementarea Windows tratează explicit contendența între așteptarea în `AcquireNextFrame` și encoder. | Reutilizăm binarul Sunshine deja instalat pentru prima comparație, cu profilul privat DDx/NVENC și o singură aplicație QA. Commitul inspectat și binarul deja instalat au versiuni diferite. |
+| [moonlight-qt `a85f933`](https://github.com/moonlight-stream/moonlight-qt/tree/a85f933ed0bcdefd47e70719a3b8d2f98b840897) | DecodeUnit merge către FFmpeg, apoi către pacer și rendererul platformei. Are căi dedicate VDPAU și VideoToolbox. | Referință nativă. Configurația actuală este o aplicație Qt pentru client. |
+| [moonlight-common-c `b618ef2`](https://github.com/moonlight-stream/moonlight-common-c/tree/b618ef257573b49d779ed8bf47ff1f46deca7154) | GameStream, depachetizare și callback pentru unitatea comprimată `DECODE_UNIT`. Funcțiile de input sunt independente de implementarea decodorului. | Punct de integrare pentru un relay cu decodorul exclus. Separarea callback-ului face posibilă preluarea video comprimat și trimiterea comenzilor în sens invers. |
+| [moonlight-web-stream `1fd8bd6`](https://github.com/MrCreativ3001/moonlight-web-stream/tree/1fd8bd63d136711d0a55f06a04f3177b8a26030e) | Serverul Rust primește `OwnedVideoFrame` de la clientul GameStream. Construiește RTP H.264 cu un payloader și transferă Opus din buffer în RTP. Copiile de byte comprimat rămân, iar secțiunea de video folosește o coadă `unbounded_channel`. | Primul prototip cu Sunshine standard. Pachet upstream testat v3.0.2, cu checksum verificat. Controlăm separat latența relay-ului, posibilitatea de acumulare a cozii și comportamentul la congestionare. |
+| [moonlight-webrtc-web `7a39518`](https://github.com/OpenstreamCo/moonlight-webrtc-web/tree/7a3951853a5b38ffacc1a9d72f76a8294cf5bd70) | Browserul se împerechează și negociază direct cu fork-ul Sunshine-Web-RTC. Traseul folosește WebRTC pentru media și canale de date pentru input. Documentația implicită cere permisiune pentru acces LAN și folosește signaling WS. | Cele 17 teste ale frontendului au trecut local. Reutilizarea codului în produs cere clarificarea licenței frontendului, iar testul end-to-end cere un binar Windows aprobat al serverului companion. |
+| [moonlight-web `cf4dc43`](https://github.com/linckosz/moonlight-web/tree/cf4dc433a00754a9b63f0bd5a7b8000194798f05) | `MoonlightShim` preia unitățile comprimate. Are transport WebCodecs prin DataChannel și alternativă de media track; folosește limite pentru backlog și semnalizare separată. Windows are și un motor nativ propriu. | Alternativă pentru o comparație ulterioară a cozii și transportului. Release-ul 0.5.0 a fost verificat și pornește CLI pe Rig 2. Pachetul VHID inspectat are catalog cu certificat auto-semnat, insuficient pentru politica pilotului. |
+
+## Licențe și izolare
+
+Fork-ul [Sunshine-Web-RTC `a9b0781`](https://github.com/OpenstreamCo/Sunshine-Web-RTC/tree/a9b07812c11c270796b87ec096c50214d097b46d) trimite unitățile encodate direct din cozile video și audio ale Sunshine în packetizatoarele libdatachannel. Comanda PLI cere encoderului Sunshine următorul IDR. Această rută elimină segmentul GameStream și relay-ul Rust, dar trebuie măsurată separat și cere un binar Windows verificat. Checkout-ul fork-ului folosește GPLv3. Licența acestuia nu stabilește licența frontendului Openstream.
+
+Sunshine, Moonlight Qt, moonlight-common-c și cele două relay-uri cu licență declarată folosesc texte GPLv3 la checkout-urile inspectate. Candidatul Rust își declară explicit `GPL-3.0-or-later` în manifest. Pentru un rollout trebuie inventariate direct codul și binarele distribuite, licențele dependențelor și obligațiile de furnizare a surselor corespunzătoare. Frontendul Openstream nu are un fișier de licență identificat în checkout și documentația verificată. Păstrăm evaluarea sa separată de o decizie de reutilizare. [Textul GPLv3](https://www.gnu.org/licenses/gpl-3.0.html)
+
+În prototip, relay-ul Rust ascultă pe loopback pe Rig 1. Sunshine și jocul rulează în VM-ul de pe Rig 2. Binarul folosește un cont efemer, pairing în rețeaua QA și destinație VM fixă. Această topologie măsoară un relay pe receptor și trebuie declarată separat de o topologie cu relay pe host. Frontendul testului folosește WebRTC și H.264 1080p60 la 5 Mbps. Clientul folosește un browser, iar aplicația Moonlight Qt servește numai drept control tehnic.
+
+Pentru integrarea CloudGaming, relay-ul ar trebui să primească un capability cu seat, joc, generație, termen de expirare și cont deja autorizat. Gestionarea hosturilor, pairingul, consola administrativă Sunshine și lista arbitrară de aplicații trebuie să rămână private. Certificatul de pairing trebuie păstrat în backend. ACL-ul de rețea per proces trebuie să permită numai VM-ul alocat și transportul clientului. Revocarea trebuie să neutralizeze inputul, să închidă media și să elibereze seat-ul înainte de o nouă generație. Game-Only trebuie să fie demonstrat și pe traseul alternativ, fiindcă Sunshine captează ieșirea desktopului.
+
+## Starea verificării
+
+### CloudGaming direct, RTP playout-delay și audio separat
+
+Controlul GOLDEN pe video fără audio a fost măsurat separat, cu aceeași versiune Chrome, același seat și detector. Prima imagine a apărut la 28,17 s în această generație.
+
+| GOLDEN, renderer | P50 / P95 | Reacții | FPS decodate | FPS estimate din video |
+| --- | ---: | ---: | ---: | ---: |
+| Video standard | 98,12 / 132,16 ms | 15/16 | 59,84 | 53,22 |
+| Canvas 2D | 106,70 / 129,61 ms | 16/16 | 60,21 | — |
+| Canvas WebGL2 | 160,66 / 199,96 ms | 16/16 | 59,93 | — |
+| Video standard, repetare | 98,76 / 123,94 ms | 16/16 | 60,01 | 54,21 |
+
+Cele patru ferestre au avut zero freeze-uri noi. Prototipul WebGL2 a refolosit textura și a încărcat direct obiectul `VideoFrame` prin `texSubImage2D`; regresia la endpoint exclude această implementare. Testul nu măsoară un upload zero-copy și nu atribuie întreaga diferență exclusiv copiei de textură.
+
+Chrome vizibil 158.0.8127.88 a rulat pe Rig 1. În aceeași generație, cu același detector X11, rezultatele celor trei ferestre succesive au fost:
+
+| Renderer | P50 / P95 | Reacții detectate |
+| --- | ---: | ---: |
+| Video standard | 89,46 / 108,33 ms | 15/16 |
+| Canvas 2D | 97,49 / 124,04 ms | 15/16 |
+| Video standard, repetare | 85,09 / 108,10 ms | 16/16 |
+
+Canvas de 85,0 ms din proba anterioară măsura predarea către renderer în headless. Aici detectorul măsoară schimbarea din X11. Candidatul Canvas 2D nu a redus latența până la acest punct. WebGL2 a raportat ANGLE/NVIDIA pe RTX 4080. OffscreenCanvas era disponibil, iar adaptorul WebGPU era indisponibil în Chrome QA.
+
+Configurația combinată a continuat **902,41 s** în prolog, cu mișcare repetată a camerei. Chrome a raportat 59,99 FPS decodate, 59,99 cadre predate Canvas pe secundă și zero freeze-uri. Captura de pe `eno1` a găsit 90.568/90.568 pachete RTP video cu extensia 0–20 ms în intervalul capturat. Bufferul video a avut 2,73 / 3,01 ms P50/P95 pe ferestre de aproximativ 5 secunde, iar bufferul audio 54,67 / 72,38 ms. Chrome a redat pista audio pe tot intervalul și a raportat 17.317 eșantioane ascunse prin concealment. Niciuna dintre ferestre nu a oferit perechea de timestampuri RTCP de playout a pistelor, astfel că abaterea efectivă A/V rămâne nemăsurată. Valorile de buffer măsoară rezidența în receptor, separat de sunetul și imaginea fizică.
+
+Prima imagine a apărut la 25,28 s. Jocul a fost verificat la 3,17 s, oferta a fost publicată la 23,23 s, iar media autorizată la 24,80 s. Aproximativ 20 s sunt între verificarea jocului și oferta locală. Patch-ul QA de instrumentare detaliază dispatch-ul QGA, taskul Windows, intrarea în procesul sender și SDP, pentru a atribui intervalul înainte de optimizare.
+
+### Sunshine DDx/NVENC prin Moonlight Web Stream
+
+Prototipul a rulat cu binarul Windows Sunshine instalat, SHA-256 `a8ddf74e93297529ca5aa9c59234a7043b94587e8d11ea24c521fa69d6f59fd3`, și relay v3.0.2, commit `cb3de8864b12b43f7904967e64c24392a7fc44f2`, SHA-256 `4b6de5c1c35553e9d35bd67a3343ebd01f67d0a4216116c09b78b12adccc03df`. Sunshine a capturat prin Desktop Duplication și encodat prin NVENC. Chrome a negociat H.264 și Opus. Arhitectura relay-ului de la acest tag confirmă repachetizarea H.264 și Opus prin RTP, fără transcodare. [Sursa release-ului](https://github.com/MrCreativ3001/moonlight-web-stream/tree/v3.0.2)
+
+Pe 24/24 impulsuri, reacția X11 a fost **65,49 ms P50 / 84,01 ms P95**. În fereastra de 19,27 s, Chrome a avut **59,64 FPS decodate**, 59,64 FPS estimate de contorul elementului video și zero freeze-uri. Bufferul mediu de receptor a fost 0,24 ms video și 43,62 ms audio. Tastatura a scos GTA din pauză, mouse-ul relativ a mișcat camera, iar energia audio decodată a crescut. Prima imagine a venit după **8,26 s** de la deschiderea playerului pentru GTA deja pornit, cu login și pairing încheiate înainte de cronometrare. Nu am validat sincronizarea A/V sau dispozitivul virtual de controller prin această probă.
+
+- [x] Compară video standard și Canvas pe același endpoint X11 în Chrome vizibil.
+- [x] Încheie măsurarea combinată de 15 minute în gameplay.
+- [ ] Califică sincronizarea audio-video printr-un eveniment comun.
+- [ ] Rulează Sunshine plus relay-ul WebRTC cu același detector și compară cu GOLDEN.
+- [ ] Dacă relay-ul Rust introduce queueing sau lag suplimentar, testează transportul alternativ ori integrarea directă din Sunshine.
+- [ ] Califică controllerul în GTA cu un backend semnat acceptat de Windows. Testele Gamepad API din frontend sunt o verificare separată.

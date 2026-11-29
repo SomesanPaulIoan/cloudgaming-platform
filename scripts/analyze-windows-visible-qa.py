@@ -1,0 +1,130 @@
+"""Summarize screen reactions and independent WebRTC audiovisual counters."""
+import argparse
+import json
+from math import ceil
+from pathlib import Path
+from statistics import median
+
+
+def distribution(values):
+    ordered = sorted(values)
+    if not ordered:
+        return {"samples": 0}
+    return {"samples": len(ordered), "median": round(median(ordered), 2),
+            "p95": round(ordered[ceil(0.95 * len(ordered)) - 1], 2)}
+
+
+def audiovisual(rows):
+    if len(rows) < 2:
+        raise ValueError("Expected at least two audiovisual counters")
+    first, last = rows[0], rows[-1]
+    seconds = (last["atMs"] - first["atMs"]) / 1000
+    if seconds <= 0:
+        raise ValueError("Audiovisual timestamps are not increasing")
+
+    def delta(key):
+        return last[key] - first[key]
+
+    def windows(delay, emitted):
+        samples = []
+        for a, b in zip(rows, rows[1:]):
+            count = b[emitted] - a[emitted]
+            if count > 0 and b[delay] >= a[delay]:
+                samples.append(1000 * (b[delay] - a[delay]) / count)
+        return distribution(samples)
+
+    return {
+        "seconds": round(seconds, 2),
+        "complete_15_minutes": seconds >= 900,
+        "canvas_submissions_per_second": round(delta("draws") / seconds, 2),
+        "decoded_frames_per_second": round(delta("decoded") / seconds, 2),
+        "freeze_count_delta": delta("freezes"),
+        "audio_playback_seconds": round(delta("audioTime"), 2),
+        "audio_paused_windows": sum(bool(row["audioPaused"]) for row in rows),
+        "audio_concealed_samples": delta("concealed"),
+        "decoded_audio_energy": delta("energy"),
+        "video_jitter_ms_per_frame_by_window": windows("videoDelay", "videoEmitted"),
+        "audio_jitter_ms_per_sample_by_window": windows("audioDelay", "audioEmitted"),
+        "rtcp_audio_minus_video_ms": distribution(
+            row["audioPlayout"] - row["videoPlayout"] for row in rows
+            if all(isinstance(row.get(key), (float, int)) for key in ("audioPlayout", "videoPlayout"))
+        ),
+    }
+
+
+def moonlight_media(first, last):
+    seconds = (last["atMs"] - first["atMs"]) / 1000
+    video_start, video_end = first["media"]["video"], last["media"]["video"]
+    result = {"seconds": round(seconds, 2), "video_codec": video_end["codec"],
+              "video_decoder": video_end.get("decoder"),
+              "decoded_fps": round((video_end["decoded"] - video_start["decoded"]) / seconds, 2),
+              "freeze_count_delta": video_end["freezeCount"] - video_start["freezeCount"],
+              "presentation_estimate_fps": round(
+                  (last["presentedEstimate"] - first["presentedEstimate"]) / seconds, 2)}
+    if last.get("distinctRtpFrames", 0):
+        result["distinct_compositor_callback_fps"] = round(
+            (last["distinctRtpFrames"] - first["distinctRtpFrames"]) / seconds, 2)
+    for kind in ("video", "audio"):
+        start, end = first["media"][kind], last["media"][kind]
+        if start and end and end["emitted"] > start["emitted"]:
+            result[f"{kind}_jitter_ms"] = round(
+                1000 * (end["delay"] - start["delay"]) / (end["emitted"] - start["emitted"]), 2)
+            if kind == "audio" and "audioEnergy" in end:
+                result["audio_codec"] = end["codec"]
+                result["decoded_audio_energy"] = end["audioEnergy"] - start["audioEnergy"]
+    return result
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("receipt", type=Path)
+    args = parser.parse_args()
+    def read(name):
+        return json.loads((args.receipt / name).read_text())
+
+    def reactions(rows):
+        return {"commands": len(rows), **distribution(row["onsetMs"] for row in rows
+                                                       if row["onsetMs"] is not None)}
+
+    output = {}
+    if (args.receipt / "visible.json").exists():
+        trials = []
+        for phase in read("visible.json"):
+            trial = {"renderer": phase["renderer"], **reactions(phase["reactions"])}
+            if "before" in phase:
+                first, last = phase["before"], phase["after"]
+                seconds = (last["atMs"] - first["atMs"]) / 1000
+                trial.update(seconds=round(seconds, 2),
+                             decoded_fps=round((last["decoded"] - first["decoded"]) / seconds, 2),
+                             freeze_count_delta=last["freezes"] - first["freezes"])
+                if phase["renderer"] == "video":
+                    trial["presentation_estimate_fps"] = round(
+                        (last["presentedEstimate"] - first["presentedEstimate"]) / seconds, 2)
+            trials.append(trial)
+        output["x11_reaction_ms"] = trials
+    if (args.receipt / "av-stability.json").exists():
+        output["audiovisual"] = audiovisual(read("av-stability.json"))
+    if (args.receipt / "moonlight-web.json").exists():
+        trial = read("moonlight-web.json")
+        output["moonlight_web"] = {"reaction_ms": reactions(trial["reactions"]),
+                                  **moonlight_media(trial["before"], trial["after"])}
+    if (args.receipt / "moonlight-web-stability.json").exists():
+        rows = read("moonlight-web-stability.json")
+        result = moonlight_media(rows[0], rows[-1])
+        windows = [moonlight_media(a, b) for a, b in zip(rows, rows[1:])]
+        result["shortest_presentation_window_fps"] = min(
+            window["presentation_estimate_fps"] for window in windows)
+        result["non_fullscreen_or_unlocked_windows"] = sum(
+            not row["fullscreen"] or not row["locked"] for row in rows)
+        for kind in ("video", "audio"):
+            key = f"{kind}_jitter_ms"
+            result[f"{kind}_jitter_windows_ms"] = distribution(
+                window[key] for window in windows if key in window)
+        output["moonlight_web_stability"] = result
+    if not output:
+        parser.error("No browser QA receipts were found")
+    print(json.dumps(output, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()
