@@ -150,3 +150,37 @@ Inventarul DXGI din acea generație a mapat motorul GTA la LUID `0x00000000_0x00
 Am repetat proba de reacție cu capturi X11 ale ieșirii Moonlight înainte și după gesturi. Ambele capturi confirmă prologul jucabil și o schimbare a unghiului camerei. Nu am efectuat capturi Windows sau alte schimbări de focus în intervalul măsurat. Sunshine a livrat H.264 1080p60 la 5 Mbps. Moonlight a raportat **59,68 FPS recepționate, decodate și randate**, zero dropuri de rețea și jitter, 1 ms RTT, 3,0 ms procesare host și 0,27 ms decodare în medie. Detectorul X11 a asociat **32/32** gesturi, cu **46,16 ms P50** și **61,55 ms P95** (nearest rank). Referința istorică a avut 62,7 ms P50 și 28/32 detectări. Detecția folosește pixeli din X11 și nu măsoară optică sau latența de afișare în browser.
 
 Validarea cadenței GOLDEN este completă pe LAN după schimbarea ceasului. Configurația surselor de producere și streaming rămâne cea fixată. WAN și ținta browser sub 100 ms rămân deschise.
+
+## 29 noiembrie · Latența LAN pentru GOLDEN
+
+Referința de infrastructură și streaming este tagul local `windows-pilot-golden-performance` pe `a81138b`. [Fixture-ul și pragurile automate](WINDOWS_GOLDEN_BENCHMARK.md) folosesc același seat 01, prolog și receptor Rig 1.
+
+Am corelat 24/24 impulsuri cu cadre de reacție în Windows. Chrome a confirmat prezentarea estimată a exact primului cadru local în 17/24 cazuri. Pentru acestea, eveniment → prezentare a avut 97,7 ms P50 și 115,4 ms P95. Permițând un cadru ulterior ce trece același criteriu de reacție, am asociat 24/24 și am măsurat **105,0 ms P50 și 112,3 ms P95**, după convenția de percentile a analizorului. Sunshine a obținut 46,16/61,55 ms cu detectorul de pixeli X11. Diferențele de detector, de cale de afișare și de selecție a cadrelor limitează comparația.
+
+| Etapă | P50 | P95 |
+| --- | ---: | ---: |
+| DataChannel Windows → dequeue | 0,23 ms | 1,19 ms |
+| Recepție Windows → apel SendInput | 1,26 ms | 4,37 ms |
+| SendInput return → reacție DXGI | 30,99 ms | 49,04 ms |
+| Reacție DXGI → selecție | 0,06 ms | 0,17 ms |
+| Selecție → intrare NVENC pe trasa completă | 0,34 ms | 1,83 ms |
+| NVENC pe trasa completă | 3,41 ms | 5,83 ms |
+| Rezidență marker GCC pe trasa completă | 11,36 ms | 15,02 ms |
+| Recepție cadru complet → afișare estimată Chrome, eșantionul exact | 42,80 ms | 58,40 ms |
+
+În proba veche LAN directă, primul cadru confirmat avea 142,8 ms P50 cu metode apropiate, pe 15/40 reacții. Rezidența markerului pe pacerul original era 19,86/29,91 ms. Reacția nativă DXGI raportată istoric a fost 44,13/58,18 ms de la finalul injecției. Aceste comparații între sesiuni sugerează câștiguri înainte de browser, fără a atribui întreaga diferență unei singure schimbări. Pe 546 cadre din proba nouă, recepție completă → predare la compositor a avut 27,7 ms mediană, iar predare → afișare estimată 16,5 ms. Prezentarea rămâne o sursă importantă de latență.
+
+### Experimente controlate
+
+- În aceeași conexiune, `jitterBufferTarget` Auto → 0 ms → Auto a măsurat 101,6/127,9, 100,0/116,2 și 106,8/129,9 ms P50/P95 pentru prima reacție disponibilă. Toate cele trei faze au avut 24 reacții asociate, însă numărul primelor cadre exacte a variat la 12/17/13. Recepție → afișare estimată pentru cadrele exacte a avut medianele 41,0/49,0/51,8 ms. Această probă testează ipoteza nouă că pacerul mai stabil după HPET ar permite reducerea bufferului. Rezultatul nu arată un câștig repetabil față de GOLDEN Auto, al cărui P95 separat este 112,3 ms. Setarea de producție rămâne Auto.
+- Pe aceeași VM, cu GTA nativ, afinitatea normală → opt fire vCPU fixate pe nuclee fizice 9–16 → normal a dat **159,89 / 157,24 / 159,62 Present/s**. P99 între apeluri a fost 17,21 / 16,60 / 17,72 ms. Am restaurat măștile tuturor firelor. Nu am adoptat pinningul.
+- În observația KVM de patru secunde am găsit zero fault-uri HPET. Un eșantion separat a localizat ~350.000 fault-uri pe pagina APIC `0xfee00000`. Numărătoarea indică o direcție pentru un A/B cu `hv-vapic`, care oferă o cale EOI cu mai puține ieșiri. Ea nu dovedește cât timp ar economisi acel mod. Măsurarea NVMe în gameplay avea coadă 0,01 și 0,17 ms write await; nu justifică un schimb de mod I/O în acea stare. Rămâne de profilat separat pornirea rece. [Enlightenments QEMU](https://www.qemu.org/docs/master/system/i386/hyperv.html) · [Afinitate și cpuset Linux](https://www.kernel.org/doc/html/latest/admin-guide/cgroup-v2.html)
+- MacBook a răspuns pe Tailscale și a respins cheia SSH QA disponibilă. WAN rămâne nevalidat în această rundă. Audio cu latență redusă și controllerul rămân în lucru.
+
+Într-un eșantion separat după browser, cele mai accesate offseturi ale paginii APIC au fost 0x300 (263.262), 0x0b0 (164.008) și 0x310 (129.409). 0x300 și 0x310 corespund registrului de comandă IPI, iar 0x0b0 este EOI. Datele fac relevante două experimente individuale, `hv-ipi` și `hv-vapic`. Se măsoară întâi efectul pe tipurile de ieșiri și pe latența din benchmark, cu boot și rollback validate pentru fiecare. [Enlightenments QEMU](https://www.qemu.org/docs/master/system/i386/hyperv.html)
+
+Chrome QA 158.0.8127.88 a anunțat extensia RTP `playout-delay` în oferta locală fără flaguri de playout. A detectat și `MediaStreamTrackProcessor` și `VideoFrame`. `playout-delay` este o ipoteză nouă față de testul `jitterBufferTarget` deoarece semnalul pe cadru poate influența separat limitele de playout și compoziție. Verificarea a probat suportul de negociere al clientului. Măsurarea cu un sender care scrie extensia rămâne deschisă, inclusiv comportamentul la jitter, retransmisii și audio. [Extensia RTP WebRTC](https://webrtc.github.io/webrtc-org/experiments/rtp-hdrext/playout-delay/) · [Limitele de playout în libwebrtc](https://webrtc.googlesource.com/src/+/refs/heads/main/video/video_receive_stream2.cc)
+
+Benchmarkul automat a trecut cele șase condiții pe date reale. GTA nativ a măsurat 159,57 Present/s și captura locală 59,23 cadre distincte/s. Selecția, intrarea NVENC, ieșirea NVENC și ieșirea pacerului au rămas la aproximativ 60,00/s în trasa finală. Chrome a măsurat **635,28 s**, **60,00 FPS decodate**, **56,13 FPS estimate la prezentare** și **zero freeze-uri**. Windows a confirmat 15.268 stări cu GTA în foreground, o tastă injectată și 1.560 stări cu mișcare, cu 1.561 injecții totale acceptate. Prima imagine în sesiunea deja încălzită a apărut după 23,63 s. Datele native și de captură provin din probele dedicate, iar latența dintr-o generație separată cu trasare. Sunt toate pe aceeași configurație și scenă, cu Rig 1 ca receptor.
+
+Inventarul Windows nu a găsit un bus ViGEm/vJoy sau un endpoint de gamepad prezent. Asistența controllerului rămâne o direcție separată care are nevoie de backend autorizat și calificare end-to-end. Benchmarkul actual validează tastatură și mouse. Pilotul normal a fost reactivat după terminarea fixture-ului și a revenit la traseul autentificat.

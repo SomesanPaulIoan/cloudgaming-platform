@@ -95,3 +95,5 @@ La închidere, fixture-ul LAN și baza efemeră au fost eliminate. VM, superviso
 ## Revalidare după corecția ceasului VM
 
 În snapshotul de infrastructură `a81138b`, Windows folosește ceasul sintetic Hyper-V numai pentru seat-ul dedicat. Același profil media a obținut 156,81 Present/s nativ, 59,22 cadre distincte/s capturate, 60,00 buffere/s la intrarea și ieșirea NVENC și **59,98 FPS decodate, 56,29 estimate la prezentare și zero freeze-uri în 635,622 s** în GTA Story Mode pe Rig 1. Aceste rezultate închid verificarea de cadență și stabilitate LAN. [Măsurători, audit nativ și comparația Sunshine](WINDOWS_PILOT_ENGINEERING_AUDIT.md)
+
+La 29 noiembrie, tagul permanent local `windows-pilot-golden-performance` a fixat referința completă `a81138b`. Benchmarkul LAN a reprodus 60,00 FPS decodate, 56,13 FPS estimate la prezentare și zero freeze-uri în 635,28 s. Referința LAN de la eveniment la prima reacție estimată este 105,0 ms P50 și 112,3 ms P95 pentru 24 de comenzi. [Benchmarkul permanent și pragurile de protecție](WINDOWS_GOLDEN_BENCHMARK.md)
