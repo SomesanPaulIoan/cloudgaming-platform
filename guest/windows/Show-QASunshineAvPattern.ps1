@@ -35,6 +35,20 @@ $window.WindowState = 'Maximized'
 $window.ShowInTaskbar = $false
 $window.Topmost = $true
 $window.Background = [Windows.Media.Brushes]::Black
+$sourceProbe = $null
+$sourceReceipt = Join-Path $env:TEMP 'cloudgaming-sunshine-av-source.json'
+$sourceCode = Join-Path $PSScriptRoot 'QA-SunshineAvSource.cs'
+if (Test-Path -LiteralPath $sourceCode) {
+    $gst = [Environment]::GetEnvironmentVariable('GSTREAMER_1_0_ROOT_MSVC_X86_64', 'Machine')
+    if (!$gst) { $gst = 'C:\gstreamer\1.0\msvc_x86_64' }
+    $env:PATH = (Join-Path $gst 'bin') + ';' + $env:PATH
+    try {
+        Add-Type -Path $sourceCode
+        $sourceProbe = [QASunshineAvSource]::new([uint32]$PID)
+    } catch {
+        @{error=$_.Exception.Message} | ConvertTo-Json -Compress | Set-Content $sourceReceipt -Encoding Ascii
+    }
+}
 $clock = [Diagnostics.Stopwatch]::StartNew()
 $state = @{ lastSecond = -1; bright = $false }
 
@@ -62,6 +76,11 @@ try {
     $null = $window.ShowDialog()
 } finally {
     $timer.Stop()
+    if ($sourceProbe) {
+        $sourceProbe.Dispose()
+        @{visual=$sourceProbe.Flashes; audio=$sourceProbe.Tones} |
+            ConvertTo-Json -Compress | Set-Content $sourceReceipt -Encoding Ascii
+    }
     $player.Dispose()
     $writer.Dispose()
 }

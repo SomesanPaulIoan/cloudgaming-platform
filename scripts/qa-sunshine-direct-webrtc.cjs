@@ -12,6 +12,9 @@ const signalingPort = 50089;
 const mediaPort = 50120;
 const long = process.env.PCG_QA_LONG === '1';
 const audiovisual = process.env.PCG_QA_AV === '1';
+const disableMdns = process.env.PCG_QA_MDNS !== '0';
+const revoke = process.env.PCG_QA_REVOKE === '1';
+const original = process.env.PCG_QA_ORIGINAL === '1';
 
 async function consumeMarker(directory, name) {
   try {
@@ -79,14 +82,40 @@ async function calibrateAudioVideo(page, directory) {
   await fs.writeFile(path.join(directory, 'av-sync.json'), JSON.stringify({...events, offsetsMs}));
 }
 
+async function verifyRevocation(page, directory) {
+  const started = performance.now();
+  await fs.writeFile(path.join(directory, 'revoke-ready'), '', {mode: 0o600});
+  await page.waitForFunction(() => window.qaPeers.some(peer =>
+    peer.connectionState === 'closed' || peer.connectionState === 'failed'), undefined, {timeout: 15000});
+  const closedMs = Math.round(performance.now() - started);
+  await page.reload();
+  // The old pairing is still in the browser. The gateway requires a fresh pairing now.
+  await connectClient(page);
+  await page.waitForFunction(pin => window.qaAuthenticationRejected &&
+    /^\d{4}$/.test(document.querySelector(pin).textContent), original ? '#pin' : '#pair-pin', {timeout: 12000});
+  await fs.writeFile(path.join(directory, 'revocation.json'),
+    JSON.stringify({closedMs, previousCredentialRejected: true}));
+}
+
+async function connectClient(page) {
+  if (original) {
+    await page.locator('#connect').click();
+    return;
+  }
+  await page.locator('#host').fill(seat);
+  await page.locator('#port').fill(String(signalingPort));
+  await page.locator('#connect-form button[type=submit]').click();
+}
+
 async function main() {
   const [directory] = process.argv.slice(2);
   if (!directory || !process.env.DISPLAY || !process.env.PCG_CHROME)
     throw new Error('Usage: qa-sunshine-direct-webrtc.cjs NEW_OUTPUT_DIRECTORY on the QA display');
   await fs.mkdir(directory, {mode: 0o700});
   const pinFile = path.join(directory, 'pair-pin');
-  const browser = await chromium.launch({headless: false, executablePath: process.env.PCG_CHROME,
-    args: ['--window-size=1920,1080', '--disable-features=WebRtcHideLocalIpsWithMdns']});
+  const args = ['--window-size=1920,1080'];
+  if (disableMdns) args.push('--disable-features=WebRtcHideLocalIpsWithMdns');
+  const browser = await chromium.launch({headless: false, executablePath: process.env.PCG_CHROME, args});
   try {
     const context = await browser.newContext({viewport: null});
     const page = await context.newPage();
@@ -108,13 +137,16 @@ async function main() {
       const Native = window.RTCPeerConnection;
       const NativeWebSocket = window.WebSocket;
       window.qaSignalStages = [];
+      window.qaAuthenticationRejected = false;
       window.WebSocket = class extends NativeWebSocket {
         constructor(...args) {
           super(...args);
           this.addEventListener('message', event => {
             if (typeof event.data !== 'string') return;
             try {
-              const {type, state} = JSON.parse(event.data);
+              const {type, state, requestType, code} = JSON.parse(event.data);
+              if (type === 'error' && requestType === 'authenticate' && code === 'authentication-failed')
+                window.qaAuthenticationRejected = true;
               if (type === 'offer' || type === 'session-status' || type === 'host-session-status')
                 window.qaSignalStages.push({type, state, at: performance.now()});
             } catch {}
@@ -137,20 +169,21 @@ async function main() {
         }
       };
     }, {seat, mediaPort});
-    await page.goto(origin);
-    await page.locator('#host').fill(seat);
-    await page.locator('#port').fill(String(signalingPort));
-    await page.locator('#connect-form button[type=submit]').click();
-    await page.waitForFunction(() => /^\d{4}$/.test(document.getElementById('pair-pin').textContent));
-    const pin = await page.locator('#pair-pin').textContent();
+    await page.goto(original ? origin + '/cloudgaming-direct/' : origin);
+    await connectClient(page);
+    const pinSelector = original ? '#pin' : '#pair-pin';
+    await page.waitForFunction(selector => /^\d{4}$/.test(document.querySelector(selector).textContent), pinSelector);
+    const pin = await page.locator(pinSelector).textContent();
     await fs.writeFile(pinFile, pin + '\n', {mode: 0o600});
-    const app = page.getByText('GTA Enhanced QA', {exact: true});
+    const app = original ? page.locator('#play') : page.getByText('GTA Enhanced QA', {exact: true});
     await app.waitFor({timeout: 60000});
     await fs.unlink(pinFile);
-    await page.locator('#setting-mode').selectOption('1920x1080');
-    await page.locator('#setting-fps').selectOption('60');
-    await page.locator('#setting-codec').selectOption('h264');
-    await page.locator('#setting-bitrate').selectOption('10000');
+    if (!original) {
+      await page.locator('#setting-mode').selectOption('1920x1080');
+      await page.locator('#setting-fps').selectOption('60');
+      await page.locator('#setting-codec').selectOption('h264');
+      await page.locator('#setting-bitrate').selectOption('10000');
+    }
     const browserStarted = await page.evaluate(() => performance.now());
     const started = performance.now();
     await app.click();
@@ -161,16 +194,27 @@ async function main() {
       .filter(stage => stage.at >= start)
       .map(({type, state, at}) => ({type, state, elapsedMs: at - start})), browserStarted);
     await fs.writeFile(path.join(directory, 'startup.json'), JSON.stringify({
-      firstFrameMs, stages, chromium: browser.version()}));
+      firstFrameMs, stages, chromium: browser.version(), qaMdnsDisabled: disableMdns,
+      client: original ? 'cloudgaming-qa' : 'openstream-qa'}));
     await page.evaluate(() => {
       const video = document.querySelector('#video');
       let previousTimestamp;
       window.qaDistinctRtpFrames = 0;
+      window.qaVideoFrameTiming = {receiveToDisplay: [], decode: [], frameCadence: []};
+      let priorPresentation;
       const count = (_, frame) => {
         if (Number.isInteger(frame.rtpTimestamp) && frame.rtpTimestamp !== previousTimestamp) {
           ++window.qaDistinctRtpFrames;
           previousTimestamp = frame.rtpTimestamp;
         }
+        const timing = window.qaVideoFrameTiming;
+        if (timing.receiveToDisplay.length < 360 && Number.isFinite(frame.receiveTime))
+          timing.receiveToDisplay.push(frame.expectedDisplayTime - frame.receiveTime);
+        if (timing.decode.length < 360 && Number.isFinite(frame.processingDuration))
+          timing.decode.push(1000 * frame.processingDuration);
+        if (timing.frameCadence.length < 360 && priorPresentation !== undefined)
+          timing.frameCadence.push(frame.expectedDisplayTime - priorPresentation);
+        priorPresentation = frame.expectedDisplayTime;
         video.requestVideoFrameCallback(count);
       };
       video.requestVideoFrameCallback(count);
@@ -181,6 +225,10 @@ async function main() {
     if (audiovisual) {
       await page.waitForFunction(() => document.querySelector('#video').srcObject?.getAudioTracks().length === 1);
       await calibrateAudioVideo(page, directory);
+      if (revoke) {
+        await verifyRevocation(page, directory);
+        return;
+      }
       await page.keyboard.press('Control+Alt+Shift+q');
       await app.waitFor({timeout: 10000});
       return;
@@ -205,22 +253,41 @@ async function main() {
       await page.waitForTimeout(1000);
     }
     if (!qualified) throw new Error('Story Mode gameplay was not confirmed');
+    if (original) {
+      await page.screenshot({path: path.join(directory, 'before-click.png')});
+      await page.mouse.down({button: 'right'});
+      try {
+        await page.waitForTimeout(350);
+        await page.screenshot({path: path.join(directory, 'right-button-held.png')});
+      } finally {
+        await page.mouse.up({button: 'right'});
+      }
+      await page.waitForTimeout(350);
+      await page.screenshot({path: path.join(directory, 'right-button-released.png')});
+    }
 
     const sample = () => page.evaluate(async () => {
       const peer = window.qaPeers.find(p => p.connectionState === 'connected');
       if (!peer) throw new Error('Direct WebRTC peer unavailable');
       const stats = [...(await peer.getStats()).values()];
+      const transport = stats.find(row => row.type === 'transport' && row.selectedCandidatePairId);
+      const pair = stats.find(row => row.id === transport?.selectedCandidatePairId);
+      const local = stats.find(row => row.id === pair?.localCandidateId);
+      const remote = stats.find(row => row.id === pair?.remoteCandidateId);
       const media = Object.fromEntries(['video', 'audio'].map(kind => {
         const row = stats.find(r => r.type === 'inbound-rtp' && r.kind === kind);
         const codec = stats.find(r => r.id === row?.codecId)?.mimeType;
         return [kind, row ? {codec, packets: row.packetsReceived, decoded: row.framesDecoded,
           freezeCount: row.freezeCount, delay: row.jitterBufferDelay, emitted: row.jitterBufferEmittedCount,
           audioEnergy: row.totalAudioEnergy, decoder: row.decoderImplementation,
+          lost: row.packetsLost, dropped: row.framesDropped, concealed: row.concealedSamples,
           estimatedPlayout: row.estimatedPlayoutTimestamp} : null];
       }));
       const quality = document.querySelector('#video').getVideoPlaybackQuality();
       return {atMs: performance.now(), media, fullscreen: Boolean(document.fullscreenElement),
         locked: document.pointerLockElement?.id === 'screen-stream',
+        route: {local: local?.candidateType, remote: remote?.candidateType,
+          transport: local?.protocol, rttMs: pair?.currentRoundTripTime * 1000},
         distinctRtpFrames: window.qaDistinctRtpFrames,
         presentedEstimate: quality.totalVideoFrames - quality.droppedVideoFrames};
     });
@@ -229,12 +296,13 @@ async function main() {
       {timeout: 45000});
     const after = await sample();
     const reactions = stdout.trim().split('\n').map(JSON.parse);
-    await fs.writeFile(path.join(directory, 'sunshine-direct.json'), JSON.stringify({before, after, reactions}));
+    const timing = await page.evaluate(() => window.qaVideoFrameTiming);
+    await fs.writeFile(path.join(directory, 'sunshine-direct.json'), JSON.stringify({before, after, reactions, timing}));
     if (long) {
       const started = performance.now();
       const series = [after];
       let movement = 64;
-      while (performance.now() - started < 600000) {
+      while (performance.now() - started < 900000) {
         const until = performance.now() + 5000;
         while (performance.now() < until) {
           await page.evaluate(dx => document.dispatchEvent(new PointerEvent('pointermove', {

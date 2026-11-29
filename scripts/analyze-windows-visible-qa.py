@@ -61,6 +61,9 @@ def moonlight_media(first, last):
               "freeze_count_delta": video_end["freezeCount"] - video_start["freezeCount"],
               "presentation_estimate_fps": round(
                   (last["presentedEstimate"] - first["presentedEstimate"]) / seconds, 2)}
+    for field in ("lost", "dropped"):
+        if field in video_start and field in video_end:
+            result[f"video_{field}_delta"] = video_end[field] - video_start[field]
     if last.get("distinctRtpFrames", 0):
         result["distinct_compositor_callback_fps"] = round(
             (last["distinctRtpFrames"] - first["distinctRtpFrames"]) / seconds, 2)
@@ -72,6 +75,8 @@ def moonlight_media(first, last):
             if kind == "audio" and "audioEnergy" in end:
                 result["audio_codec"] = end["codec"]
                 result["decoded_audio_energy"] = end["audioEnergy"] - start["audioEnergy"]
+        if kind == "audio" and start and end and "concealed" in start and "concealed" in end:
+            result["audio_concealed_samples_delta"] = end["concealed"] - start["concealed"]
     return result
 
 
@@ -104,23 +109,38 @@ def main():
         output["x11_reaction_ms"] = trials
     if (args.receipt / "av-stability.json").exists():
         output["audiovisual"] = audiovisual(read("av-stability.json"))
+    if (args.receipt / "startup.json").exists():
+        output["direct_startup"] = read("startup.json")
+    if (args.receipt / "revocation.json").exists():
+        output["direct_revocation"] = read("revocation.json")
     for filename, key in (("moonlight-web.json", "moonlight_web"),
                           ("sunshine-direct.json", "sunshine_direct")):
         if (args.receipt / filename).exists():
             trial = read(filename)
             output[key] = {"reaction_ms": reactions(trial["reactions"]),
                            **moonlight_media(trial["before"], trial["after"])}
+            if "route" in trial["after"]:
+                output[key]["route"] = trial["after"]["route"]
+            if "timing" in trial:
+                output[key]["frame_timing_ms"] = {
+                    field: distribution(values) for field, values in trial["timing"].items()
+                }
     for filename, key in (("moonlight-web-stability.json", "moonlight_web_stability"),
                           ("sunshine-direct-stability.json", "sunshine_direct_stability")):
         if not (args.receipt / filename).exists():
             continue
         rows = read(filename)
         result = moonlight_media(rows[0], rows[-1])
+        result["complete_15_minutes"] = rows[-1]["atMs"] - rows[0]["atMs"] >= 900_000
+        if "route" in rows[-1]:
+            result["route"] = rows[-1]["route"]
         windows = [moonlight_media(a, b) for a, b in zip(rows, rows[1:])]
         result["minimum_window_presentation_estimate_fps"] = min(
             window["presentation_estimate_fps"] for window in windows)
         result["non_fullscreen_or_unlocked_windows"] = sum(
             not row["fullscreen"] or not row["locked"] for row in rows)
+        result["audio_windows_without_sample_progress"] = sum(
+            "audio_jitter_ms" not in window for window in windows)
         audio_rows = [row for row in rows if row["media"]["audio"]]
         if len(audio_rows) > 1:
             audio = moonlight_media(audio_rows[0], audio_rows[-1])
@@ -149,6 +169,22 @@ def main():
             "audio_minus_video_ms": distribution(trial["offsetsMs"]),
             "absolute_offset_ms": distribution([abs(value) for value in trial["offsetsMs"]]),
         }
+        if (args.receipt / "av-source.json").exists():
+            source = read("av-source.json")
+            if "error" in source:
+                output["av_sync"]["source_error"] = source["error"]
+            else:
+                pending = list(source["audio"])
+                offsets = []
+                for flash in source["visual"]:
+                    for index, tone in enumerate(pending):
+                        if abs(tone - flash) <= 350:
+                            offsets.append(pending.pop(index) - flash)
+                            break
+                output["av_sync"]["source_audio_minus_video_ms"] = distribution(offsets)
+                if offsets and trial["offsetsMs"]:
+                    output["av_sync"]["difference_of_medians_ms"] = round(
+                        median(trial["offsetsMs"]) - median(offsets), 2)
     if not output:
         parser.error("No browser QA receipts were found")
     print(json.dumps(output, indent=2, allow_nan=False))

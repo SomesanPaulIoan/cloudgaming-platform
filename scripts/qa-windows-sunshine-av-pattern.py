@@ -7,10 +7,14 @@ from runpy import run_path
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = r"C:\ProgramData\CloudGamingV2-Pattern\QA-SunshineAvPattern.ps1"
+SOURCE = r"C:\ProgramData\CloudGamingV2-Pattern\QA-SunshineAvSource.cs"
+RECEIPT = r"C:\Users\pcgqa\AppData\Local\Temp\cloudgaming-sunshine-av-source.json"
 TASK = "QA-SunshineAvPattern"
 PREFIX = rf"""
 $ErrorActionPreference = 'Stop'
 $script = '{SCRIPT}'
+$source = '{SOURCE}'
+$receipt = '{RECEIPT}'
 $name = '{TASK}'
 $taskPath = '\CloudGamingV2\'
 """
@@ -32,13 +36,15 @@ if ($task) {
     if ($task.State -eq 'Running') { Stop-ScheduledTask -InputObject $task }
     Unregister-ScheduledTask -InputObject $task -Confirm:$false
 }
-if (Test-Path -LiteralPath $script) { Remove-Item -LiteralPath $script }
+foreach ($artifact in @($script, $source, $receipt)) {
+    if (Test-Path -LiteralPath $artifact) { Remove-Item -LiteralPath $artifact }
+}
 """
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("operation", choices=("start", "cleanup"))
+    parser.add_argument("operation", choices=("start", "receipt", "cleanup"))
     args = parser.parse_args()
     guest = run_path(str(ROOT / "scripts/windows-seat-probe.py"))
     with closing(guest["channel"]()) as channel:
@@ -54,22 +60,28 @@ def main():
         if args.operation == "cleanup":
             powershell(CLEANUP)
             return
+        if args.operation == "receipt":
+            print(guest["read_guest_file"](io, RECEIPT, max_chunks=4, chunk_size=4096))
+            return
         powershell(r"""
 $fixture = Get-ScheduledTask -TaskName 'QA-DirectAuditSunshine' -TaskPath $taskPath
-if ($fixture.State -ne 'Running' -or (Test-Path -LiteralPath $script)) {
+if ($fixture.State -ne 'Running' -or (Test-Path -LiteralPath $script) -or
+    (Test-Path -LiteralPath $source) -or (Test-Path -LiteralPath $receipt)) {
     throw 'The isolated direct fixture must be running and the marker must be absent'
 }
 """)
-        payload = (ROOT / "guest/windows/Show-QASunshineAvPattern.ps1").read_bytes()
         call = guest["call"]
-        handle = call(io, "guest-file-open", {"path": SCRIPT, "mode": "wb"})
         try:
-            call(io, "guest-file-write", {"handle": handle, "buf-b64": b64encode(payload).decode()})
-        finally:
-            call(io, "guest-file-close", {"handle": handle})
-        try:
+            for destination, filename in ((SCRIPT, "Show-QASunshineAvPattern.ps1"),
+                                          (SOURCE, "QASunshineAvSource.cs")):
+                payload = (ROOT / "guest/windows" / filename).read_bytes()
+                handle = call(io, "guest-file-open", {"path": destination, "mode": "wb"})
+                try:
+                    call(io, "guest-file-write", {"handle": handle, "buf-b64": b64encode(payload).decode()})
+                finally:
+                    call(io, "guest-file-close", {"handle": handle})
             powershell(START)
-        except RuntimeError:
+        except Exception:
             powershell(CLEANUP)
             raise
 
