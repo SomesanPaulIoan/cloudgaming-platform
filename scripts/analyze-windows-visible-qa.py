@@ -112,10 +112,19 @@ def main():
         rows = read("moonlight-web-stability.json")
         result = moonlight_media(rows[0], rows[-1])
         windows = [moonlight_media(a, b) for a, b in zip(rows, rows[1:])]
-        result["shortest_presentation_window_fps"] = min(
+        result["minimum_window_presentation_estimate_fps"] = min(
             window["presentation_estimate_fps"] for window in windows)
         result["non_fullscreen_or_unlocked_windows"] = sum(
             not row["fullscreen"] or not row["locked"] for row in rows)
+        audio_rows = [row for row in rows if row["media"]["audio"]]
+        if len(audio_rows) > 1:
+            audio = moonlight_media(audio_rows[0], audio_rows[-1])
+            result["observed_audio_seconds"] = audio["seconds"]
+            result["first_audio_observation_seconds"] = round(
+                (audio_rows[0]["atMs"] - rows[0]["atMs"]) / 1000, 2)
+            for key in ("audio_codec", "decoded_audio_energy", "audio_jitter_ms"):
+                if key in audio:
+                    result[key] = audio[key]
         for kind in ("video", "audio"):
             key = f"{kind}_jitter_ms"
             result[f"{kind}_jitter_windows_ms"] = distribution(

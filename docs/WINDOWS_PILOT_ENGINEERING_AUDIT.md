@@ -274,3 +274,5 @@ Prin Canvas la livrare au fost asociate 24/24 reacții cu primul lor marker loca
 ### Comparația browser vizibil cu Sunshine
 
 Rezultatele pe endpointul X11 comun, configurația testului combinat cu audio și planul de integrare a alternativelor open-source se află în [evaluarea Sunshine](WINDOWS_PILOT_SUNSHINE_EVALUATION.md). Criteriile de promovare rămân cele din [GOLDEN PERFORMANCE](WINDOWS_PILOT_GOLDEN_PERFORMANCE.md).
+
+În timpul probei combinate în Story Mode, 12 s de profil KVM pentru procesul QA au înregistrat aproximativ 2,90 milioane de ieșiri, 420.799 IPI APIC, 523.369 întreruperi APIC și 537.358 accesări la EOI. În captura separată de 6 s, pagina APIC `0xfee00000` a avut 900.256 nested page faults. Ceasul sintetic a rămas activ. Acest eșantion din gameplay justifică un boot controlat pentru `hv-ipi` și `hv-vapic`. Comparația în Windows a acestor două opțiuni rămâne deschisă.
