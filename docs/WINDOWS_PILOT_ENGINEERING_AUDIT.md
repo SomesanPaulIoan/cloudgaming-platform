@@ -211,3 +211,16 @@ Pe hostul AMD EPYC 7402P cu un nod NUMA am găsit `hv-time`, `hv-vpindex`, `hv-s
 NVIDIA confirmă Reflex pentru GTA V Enhanced. Fișierul raster GOLDEN a avut `ReflexMode=0`, limitator oprit și 60 Hz efectivi pe Titan. Cele 120 de buffere/s cerute sursei nu schimbă refresh-ul virtual. O probă cu Reflex sau cu alt refresh trebuie să păstreze restul profilului și să compare reacții la aceleași gesturi. [Notele NVIDIA pentru GTA V Enhanced](https://www.nvidia.com/en-us/geforce/news/fragpunk-dlss-4-multi-frame-generation/)
 
 Pentru controller, ViGEmBus este retras. Distribuția Windows întreținută de LizardByte pentru libvirtualhid are un driver și un broker separate și cere o licență pentru dispozitivele Windows. WinUHid are surse MIT, dar proiectul public nu are un pachet Release publicat. Aceste opțiuni nu au produs încă un backend eligibil instalat și verificat în GTA. [ViGEmBus](https://github.com/nefarius/ViGEmBus) · [Instalarea driverului libvirtualhid](https://github.com/LizardByte/libvirtualhid/blob/master/docs/windows-driver.md) · [WinUHid](https://github.com/cgutman/WinUHid)
+
+### Cadența candidatului 0–20 ms
+
+Runda separată de 634,99 s a parcurs 120 ferestre cu mișcare de cameră în prolog. Browserul a decodat 60,00 FPS, a estimat 53,14 FPS prezentate și a raportat zero freeze-uri. Cele cinci segmente consecutive au avut 52,50–53,80 FPS estimate la prezentare, sub pragul GOLDEN de 55. Referința a avut 56,13 FPS estimate și zero freeze-uri. Candidatul de 20 ms rămâne QA. Un buget de compoziție mai mic a coincis cu mai multe cadre omise la prezentare. Următoarea probă separă cadrele disponibile pe track-ul decodat de cadrele semnalate de compositor, folosind același timestamp RTP.
+
+### Experimente separate
+
+- [x] Localizează pierderea extensiei în RED și verifică pachetele fizice, renegocierea Chrome și două limite de playout.
+- [x] Califică durata și fluiditatea candidatului 0–20 ms. Rezultatul cade sub pragul de prezentare și nu schimbă referința.
+- [ ] Corelează `MediaStreamTrackProcessor` și `requestVideoFrameCallback` cu markerii RTP ai primelor cadre de reacție. Sonda estimează disponibilitatea decodată, nu scanout fizic.
+- [ ] Califică un A/B Windows pe `hv-ipi`, apoi `hv-vapic`, cu markerii Windows, FPS/pacing și contoare KVM în aceeași scenă. Păstrează `hv-tlbflush` și `hv-stimer-direct` pentru probe individuale.
+- [ ] Testează senderul direct cu audio Opus, MSID separat și element audio distinct în Chrome. Verifică energie audio, buffer, diferența față de video și sesiune lungă înainte de integrare.
+- [ ] Testează lansarea directă a probei într-un seat încălzit, cu verificarea de proces, semnătură și GPU în Windows păstrată și lansarea normală drept fallback. Măsoară separat costurile din Task Scheduler și GStreamer.

@@ -293,6 +293,8 @@ def main():
             output.setdefault("windows_input_stages", {})[metric] = distribution(values)
     exact = []
     shown_reactions = []
+    decoded_track = {sample["rtp"]: sample["atMs"] for sample in browser.get("trackTap", [])}
+    decoded_reactions = []
     followups = defaultdict(list)
     for seq, pts in native["trace_visual_followup"]:
         followups[seq].append(pts)
@@ -324,6 +326,15 @@ def main():
                for stamp in (stamps["selected"], rtp_at)):
             continue
         presentation = displayed.get("expectedDisplayAtMs") if displayed else None
+        decoded_at = decoded_track.get(marker)
+        if decoded_at is not None and decoded_at >= event["at"]:
+            decoded_reactions.append({
+                "seq": sequence,
+                "event_to_decoded_track_ms": decoded_at - event["eventAt"],
+                "decoded_track_to_expected_display_ms": (
+                    presentation - decoded_at if presentation is not None else None
+                ),
+            })
         candidates = []
         for candidate in (pts, *followups[sequence]):
             selected_at = stages["trace_selected"].get(candidate)
@@ -534,6 +545,17 @@ def main():
         pacer_out[rtp] - pacer_in[rtp] for rtp in pacer_in.keys() & pacer_out.keys() & stages["trace_rtp"].keys()
         if pacer_out[rtp] >= pacer_in[rtp]
     )
+    if "trackTap" in browser:
+        output["decoded_track_tap"] = {
+            "unique_rtp_frames": len(decoded_track),
+            "exact_reactions_to_track_ms": distribution(
+                row["event_to_decoded_track_ms"] for row in decoded_reactions
+            ),
+            "exact_reactions_track_to_expected_display_ms": distribution(
+                value for row in decoded_reactions
+                if (value := row["decoded_track_to_expected_display_ms"]) is not None
+            ),
+        }
     if args.relay:
         output["relay_forwarding"] = relay_delay(args.relay, by_rtp)
     motion = browser.get("motionFrames", [])
