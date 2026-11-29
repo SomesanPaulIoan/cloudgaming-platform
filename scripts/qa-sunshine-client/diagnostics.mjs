@@ -28,10 +28,20 @@ export function installDiagnostics(video, details, output, download, currentPeer
   let timer, frameId, refreshId, generation = 0;
   let nextFrame = 0;
   let capabilities;
+  let frameCallbacks = 0;
+  let distinctRtpCallbacks = 0;
+  let lastRtpTimestamp;
+  let framesSubmitted;
 
   function frame(callbackTime, metadata) {
     const {captureTime, receiveTime, presentationTime, expectedDisplayTime, processingDuration,
       rtpTimestamp, presentedFrames} = metadata;
+    frameCallbacks++;
+    framesSubmitted = presentedFrames;
+    if (rtpTimestamp !== undefined && rtpTimestamp !== lastRtpTimestamp) {
+      distinctRtpCallbacks++;
+      lastRtpTimestamp = rtpTimestamp;
+    }
     frames[nextFrame] = {captureTime, receiveTime, presentationTime, expectedDisplayTime,
       callbackTime, processingDuration, rtpTimestamp, presentedFrames};
     nextFrame = (nextFrame + 1) % 600;
@@ -55,12 +65,15 @@ export function installDiagnostics(video, details, output, download, currentPeer
       if (row.type === 'transport' && row.selectedCandidatePairId)
         pair = stats.get(row.selectedCandidatePairId);
       if (row.type !== 'inbound-rtp' || !['video', 'audio'].includes(row.kind)) continue;
-      const {framesDecoded, framesDropped, freezeCount, totalFreezesDuration, jitter,
-        jitterBufferDelay, jitterBufferEmittedCount, totalDecodeTime, packetsReceived, packetsLost,
-        estimatedPlayoutTimestamp, decoderImplementation, powerEfficientDecoder} = row;
-      media[row.kind] = {framesDecoded, framesDropped, freezeCount, jitterBufferDelay,
-        totalFreezesDuration, jitter, jitterBufferEmittedCount, totalDecodeTime, packetsReceived,
-        packetsLost, estimatedPlayoutTimestamp, decoderImplementation, powerEfficientDecoder,
+      const {framesReceived, framesDecoded, framesDropped, freezeCount, totalFreezesDuration, jitter,
+        jitterBufferDelay, jitterBufferTargetDelay, jitterBufferMinimumDelay, jitterBufferEmittedCount,
+        totalDecodeTime, packetsReceived, packetsLost, concealedSamples, insertedSamplesForDeceleration,
+        removedSamplesForAcceleration, estimatedPlayoutTimestamp, decoderImplementation, powerEfficientDecoder} = row;
+      media[row.kind] = {framesReceived, framesDecoded, framesDropped, freezeCount, jitterBufferDelay,
+        totalFreezesDuration, jitter, jitterBufferTargetDelay, jitterBufferMinimumDelay,
+        jitterBufferEmittedCount, totalDecodeTime, packetsReceived, packetsLost, concealedSamples,
+        insertedSamplesForDeceleration, removedSamplesForAcceleration, estimatedPlayoutTimestamp,
+        decoderImplementation, powerEfficientDecoder,
         codec: stats.get(row.codecId)?.mimeType};
     }
     const local = stats.get(pair?.localCandidateId);
@@ -69,9 +82,11 @@ export function installDiagnostics(video, details, output, download, currentPeer
     const data = {
       atMs: performance.now(), width: video.videoWidth, height: video.videoHeight,
       totalVideoFrames: playback?.totalVideoFrames, droppedVideoFrames: playback?.droppedVideoFrames,
+      frameCallbacks, distinctRtpCallbacks, framesSubmitted,
       route: {localType: local?.candidateType, remoteType: remote?.candidateType,
         protocol: local?.protocol, relayProtocol: local?.relayProtocol,
-        roundTripSeconds: pair?.currentRoundTripTime, bytesReceived: pair?.bytesReceived},
+        roundTripSeconds: pair?.currentRoundTripTime, totalRoundTripSeconds: pair?.totalRoundTripTime,
+        responsesReceived: pair?.responsesReceived, bytesReceived: pair?.bytesReceived},
       media,
     };
     if (samples.length === 180) samples.shift();
