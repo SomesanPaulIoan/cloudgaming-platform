@@ -7,30 +7,30 @@
 <meta name="robots" content="noindex">
 <link rel="icon" href="/static/art/cloudgaming.png" type="image/png">
 <link rel="stylesheet" href="/static/main.css?v=performance-1">
-<link rel="stylesheet" href="/static/workspace.css?v=gta-stage-1">
+<link rel="stylesheet" href="/static/workspace.css?v=gta-player-2">
 <script defer src="/static/session-state.js"></script>
-<script defer src="/static/gaming.js?v=gta-stage-1"></script>
+<script defer src="/static/gaming.js?v=gta-player-2"></script>
 </head>
 <body class="workspace session-page">
-<main class="gaming{% if qa_fullscreen %} gaming-fullscreen-qa{% endif %}" data-session="{{ session_id }}" data-enhanced="{{ '1' if enhanced else '0' }}" data-diagnostics="{{ '1' if session_diagnostics else '0' }}" data-qa-compare="{{ qa_compare }}" data-gpu-model="{{ model }}">
+<main class="gaming{% if qa_fullscreen %} gaming-fullscreen-qa{% endif %}{% if qa_fullscreen or customer_player %} gaming-fullscreen-controls{% endif %}" data-session="{{ session_id }}" data-enhanced="{{ '1' if enhanced else '0' }}" data-customer-player="{{ '1' if customer_player else '0' }}" data-diagnostics="{{ '1' if session_diagnostics else '0' }}" data-qa-compare="{{ qa_compare }}" data-gpu-model="{{ model }}">
   <header class="gaming-tools">
-    <div class="session-label"><a class="back" href="/cont#jocuri">← Biblioteca de jocuri</a><strong>Sesiune de joc · {{ model | replace("NVIDIA GeForce ", "") | replace("RTX 4080 SUPER", "RTX 4080") }}</strong></div>
+    <div class="session-label"><a class="back" href="/cont#jocuri">← Biblioteca de jocuri</a><strong>{% if customer_player %}GTA V Enhanced{% else %}Sesiune de joc · {{ model | replace("NVIDIA GeForce ", "") | replace("RTX 4080 SUPER", "RTX 4080") }}{% endif %}</strong></div>
     <span class="badge" id="status" role="status">Verificăm sesiunea…</span>
     <div class="gaming-time">
       <span id="time"></span>
       {% if scheduling_enabled %}<small id="time-plan"></small>{% endif %}
       <button class="button button-quiet" id="extend" aria-haspopup="dialog" disabled hidden>Extinde</button>
     </div>
-    <button class="button button-primary" id="connect" disabled>Deschide calculatorul</button>
+    <button class="button button-primary" id="connect" disabled>{{ 'Intră în joc' if customer_player else 'Deschide calculatorul' }}</button>
     <button class="button button-quiet" id="fullscreen" disabled>Fullscreen</button>
     <button class="button button-quiet" id="game-mode" title="Fullscreen cu mouse capturat · Control + Shift + X" disabled>Mod joc</button>
     <button class="button button-quiet" id="quality-toggle" aria-expanded="false" aria-controls="quality-panel" hidden>Performanță</button>
     <button class="button button-quiet" id="stop" disabled>Încheie sesiunea</button>
   </header>
-  {% if qa_fullscreen %}
+  {% if qa_fullscreen or customer_player %}
   <dialog id="fullscreen-stop-dialog" class="time-dialog surface" aria-labelledby="fullscreen-stop-title">
     <h2 id="fullscreen-stop-title">Închei sesiunea?</h2>
-    <p>Salvează în joc și așteaptă sincronizarea Steam sau Rockstar înainte să confirmi.</p>
+    <p>{{ 'Salvează progresul în joc înainte să confirmi.' if customer_player else 'Salvează în joc și așteaptă sincronizarea Steam sau Rockstar înainte să confirmi.' }}</p>
     <form method="dialog">
       <button class="button button-quiet" value="cancel" autofocus>Continuă jocul</button>
       <button class="button button-primary" value="stop">Încheie sesiunea</button>
@@ -51,12 +51,16 @@
       <p class="muted">Alimentarea soldului și confirmarea intervalului sunt operațiuni separate.</p>
     </form>
     {% endif %}
+    {% if customer_player %}
+    <a class="button button-quiet" href="/cont#ore" target="_blank" rel="noopener">Deschide secțiunea Timp de joc</a>
+    {% else %}
     <p class="muted">Pachetul se adaugă în sold, fără plată.</p>
     <div class="time-options">
       {% for hours in packages %}
       <button class="button button-primary" type="button" data-hours="{{ hours }}">Adaugă {{ hours }} ore</button>
       {% endfor %}
     </div>
+    {% endif %}
     <p id="time-feedback" role="status"></p>
   </dialog>
   {% if scheduling_enabled %}
@@ -139,9 +143,10 @@
       <canvas id="quality-chart" width="320" height="54" aria-label="Istoric FPS, RTT și cadre pierdute" role="img"></canvas>
       <p class="quality-legend"><span>FPS</span><span>RTT</span><span>Cadre pierdute</span></p>
     </section>
-    {% if qa_fullscreen %}
+    {% if qa_fullscreen or customer_player %}
     <details class="fullscreen-settings" id="fullscreen-settings">
-      <summary>Setări</summary>
+      <summary>{{ 'Sesiune' if customer_player else 'Setări' }}</summary>
+      {% if customer_player %}<p id="fullscreen-time"></p>{% endif %}
       {% if qa_compare %}
       <label>Profil WebRTC
         <select id="qa-compare-profile">
@@ -154,14 +159,18 @@
       </label>
       {% endif %}
       <button class="button button-quiet" type="button" data-player-action="game-mode">Capturează mouse-ul</button>
+      {% if customer_player %}
+      <button class="button button-quiet" type="button" data-player-action="extend" id="fullscreen-extend" hidden>Extinde timpul de joc</button>
+      {% else %}
       <button class="button button-quiet" type="button" data-player-action="quality-toggle">Performanță</button>
       <button class="button button-quiet" type="button" data-player-action="connect">Reconectează</button>
+      {% endif %}
       <button class="button button-quiet" type="button" data-player-action="fullscreen">Ieși din fullscreen</button>
       <button class="button button-quiet" type="button" data-player-action="stop">Încheie sesiunea</button>
     </details>
     {% endif %}
-    <iframe name="gaming-player" title="Desktop Ubuntu" id="player"
-      allow="fullscreen; autoplay; gamepad; clipboard-read; clipboard-write"
+    <iframe name="gaming-player" title="{{ 'Player GTA V Enhanced' if customer_player else 'Desktop Ubuntu' }}" id="player"
+      allow="fullscreen; autoplay; gamepad{% if not customer_player %}; clipboard-read; clipboard-write{% endif %}"
       sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms"
       referrerpolicy="no-referrer"></iframe>
   </div>

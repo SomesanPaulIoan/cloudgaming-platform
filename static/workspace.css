@@ -243,7 +243,7 @@
 .quality-legend span:nth-child(3) { color: #f9be82; }
 
 .fullscreen-settings { display: none; }
-.gaming-fullscreen-qa:fullscreen .fullscreen-settings {
+.gaming-fullscreen-controls:fullscreen .fullscreen-settings {
   display: block;
   position: absolute;
   z-index: 5;
@@ -255,7 +255,8 @@
 }
 .fullscreen-settings summary { cursor: pointer; padding: .5rem .75rem; }
 .fullscreen-settings .button { display: block; margin: .35rem; }
-.gaming-fullscreen-qa:fullscreen .session-stage:not([hidden]) { display: grid; }
+.fullscreen-settings #fullscreen-time { margin: .35rem .75rem; }
+.gaming-fullscreen-controls:fullscreen .session-stage:not([hidden]) { display: grid; }
 
 .workspace .session-stage-enhanced {
   min-height: min(72vh, 44rem);

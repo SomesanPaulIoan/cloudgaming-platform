@@ -1412,6 +1412,7 @@ def qa_stream_selector():
 def gaming(session_id):
     with db() as conn:
         owned = conn.execute("""SELECT coalesce(i.model,'RTX 4090') AS model, b.transport, s.rig, s.game_app_id,
+              s.qa_entitlement_account IS NOT NULL AS qa_session,
               (s.rig IN ('rig1','rig2','rig3','rig4') AND s.qa_entitlement_account=s.account_id
                 AND s.start_request_payload->>'qa_transport'='webrtc') AS qa_stream_tuning
             FROM sessions s LEFT JOIN gpu_inventory i USING (rig,gpu)
@@ -1425,6 +1426,7 @@ def gaming(session_id):
     private_origin = os.environ.get("PCG_PRIVATE_GUEST_ORIGIN") if pilot and not allowed_public else None
     response = app.make_response(render_template("gaming.html", session_id=session_id, scheduling_enabled=scheduling.enabled(),
         enhanced=owned["game_app_id"] == game_vault.APP_ID, session_diagnostics=bool(g.account["admin"]),
+        customer_player=owned["game_app_id"] == game_vault.APP_ID and not owned["qa_session"] and not g.account["admin"],
         packages=available_packages(), model=owned["model"], qa_stream_tuning=owned["qa_stream_tuning"],
         qa_fullscreen=bool(owned["qa_stream_tuning"] and request.args.get("fullscreen_qa") == "1"),
         qa_compare=(request.args["qa_compare"] if owned["qa_stream_tuning"] and owned["rig"] == "rig2"

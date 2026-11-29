@@ -1,6 +1,7 @@
 const pane = document.querySelector('.gaming');
 const id = pane.dataset.session;
 const enhanced = pane.dataset.enhanced === '1';
+const customerPlayer = pane.dataset.customerPlayer === '1';
 const canViewDiagnostics = !enhanced || pane.dataset.diagnostics === '1';
 const stageCancel = document.getElementById('stage-cancel');
 const stageEnter = document.getElementById('stage-enter');
@@ -15,6 +16,8 @@ const enhancedStages = {
 };
 const fullscreenSettings = document.getElementById('fullscreen-settings');
 const fullscreenStopDialog = document.getElementById('fullscreen-stop-dialog');
+const fullscreenTime = document.getElementById('fullscreen-time');
+const fullscreenExtend = document.getElementById('fullscreen-extend');
 const player = document.getElementById('player');
 const viewport = document.getElementById('stream-viewport');
 const status = document.getElementById('status');
@@ -596,12 +599,15 @@ function updateClock() {
     message = 'Perioadă de grație rămasă · ' + formatTime(Math.ceil((Date.parse(deadline) - Date.now()) / 1000));
   } else if (sessionStages[state]?.[2] < 4 && sessionStages[state]?.[2] !== null && requested) {
     message = 'Timp de la solicitare · ' + formatTime((Date.now() - Date.parse(requested)) / 1000)
-      + ' · Soldul se consumă când desktopul e pregătit.';
+      + (customerPlayer ? ' · Timpul de joc se consumă după pregătirea sesiunii.'
+        : ' · Soldul se consumă când desktopul e pregătit.');
   }
   document.getElementById('stage-clock').textContent = message;
   if (deadlineSample && usableSession(state) && !currentSession.booking_not_started && !locallyClosed) {
     const remaining = Math.max(0, Math.ceil((deadlineSample.milliseconds - (performance.now()-deadlineSample.at)) / 1000));
-    document.getElementById('time').textContent = formatTime(remaining) + ' rămase';
+    const label = formatTime(remaining) + ' rămase';
+    document.getElementById('time').textContent = label;
+    if (fullscreenTime) fullscreenTime.textContent = label;
     renderWarning(remaining, Boolean(currentSession.booking_id));
   }
 }
@@ -649,18 +655,24 @@ function render(session) {
     timerPlan.textContent = session.booking_not_started || !usableSession(state) || !finish
       ? '' : 'Până la ' + finish + ' · Sold ' + formatTime(session.wallet_seconds);
   }
-  document.getElementById('time').textContent = session.remaining == null || !usableSession(state)
+  const remainingLabel = session.remaining == null || !usableSession(state)
     ? '' : formatTime(session.remaining) + ' rămase';
+  document.getElementById('time').textContent = remainingLabel;
+  if (fullscreenTime) fullscreenTime.textContent = remainingLabel;
   const canExtend = expiryDialog
     ? !session.booking_not_started && Boolean(session.protected_until || !session.booking_id)
     : !session.booking_id;
   extend.hidden = !usableSession(state) || !canExtend;
   extend.disabled = locallyClosed || purchasePending || !usableSession(state) || !canExtend;
+  if (fullscreenExtend) {
+    fullscreenExtend.hidden = extend.hidden;
+    fullscreenExtend.disabled = extend.disabled;
+  }
   if (extensionForm) extensionForm.hidden = !session.protected_until;
   for (const button of packageButtons) button.disabled = extend.disabled;
-  connect.textContent = viewport.hidden
-    ? state === 'DISCONNECTED' ? 'Reia desktopul' : 'Deschide calculatorul'
-    : 'Reconectează desktopul';
+  connect.textContent = customerPlayer
+    ? viewport.hidden && state !== 'DISCONNECTED' ? 'Intră în joc' : 'Reconectează'
+    : viewport.hidden ? state === 'DISCONNECTED' ? 'Reia desktopul' : 'Deschide calculatorul' : 'Reconectează desktopul';
   connect.disabled = locallyClosed || opening || !usableSession(state) || Boolean(session.booking_not_started);
   if (stageEnter) {
     stageEnter.hidden = !usableSession(state) || Boolean(session.booking_not_started);
@@ -833,7 +845,7 @@ connect.addEventListener('click', async () => {
     form.remove();
     fullscreen.disabled = !document.fullscreenEnabled || !pane.requestFullscreen;
     gameMode.disabled = streamOrigin !== window.location.origin;
-    connect.textContent = 'Reconectează desktopul';
+    connect.textContent = customerPlayer ? 'Reconectează' : 'Reconectează desktopul';
   } catch (error) {
     if (fullscreenSettings && viewport.hidden && document.fullscreenElement === pane) {
       document.exitFullscreen().catch(() => {});
@@ -850,7 +862,8 @@ gameMode.addEventListener('click', () => {
   // Enter on the user's click so Chrome can grant pointer and fullscreen lock.
   const input = player.contentWindow?.webrtcInput;
   if (!input?.inputAttached || typeof input.enterGamingMode !== 'function') {
-    showError('Dă click în desktop, apoi apasă Control + Shift + X pentru Mod joc.');
+    showError(customerPlayer ? 'Dă click în imaginea jocului pentru a activa comenzile.'
+      : 'Dă click în desktop, apoi apasă Control + Shift + X pentru Mod joc.');
     return;
   }
   input.enterGamingMode();

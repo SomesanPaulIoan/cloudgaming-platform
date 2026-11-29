@@ -14,7 +14,7 @@ from werkzeug.security import generate_password_hash
 
 from app import app, db
 from browser_sessions import reap, session_origin
-from game_vault import PILOT_BUILDS, PILOT_GPU, PILOT_RIG
+from game_vault import APP_ID, PILOT_BUILDS, PILOT_GPU, PILOT_RIG
 from stream_gateway import COOKIE, Gateway
 
 DASH = "https://dashboard.example.test"
@@ -472,6 +472,20 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
                     url = server.make_url(f"/s/{self.session}/api/websockets")
                     async with client.ws_connect(url, headers=headers) as ws:
                         self.assertEqual(await ws.receive_bytes(timeout=3), b"media")
+
+    async def test_enhanced_customer_player_uses_session_controls_without_clipboard(self):
+        path = f"/gaming/session/{self.session}"
+        with db() as conn:
+            conn.execute("UPDATE sessions SET game_app_id=%s WHERE id=%s", (APP_ID, self.session))
+        page = self.owner.get(path)
+        self.assertEqual(page.status_code, 200)
+        self.assertIn(b'data-customer-player="1"', page.data)
+        self.assertIn(b'id="fullscreen-stop-dialog"', page.data)
+        self.assertIn(b'id="fullscreen-extend"', page.data)
+        self.assertIn(b'href="/cont#ore"', page.data)
+        for marker in (b'clipboard-read', b'data-hours=', b'id="stage-history"', b'data-player-action="quality-toggle"'):
+            self.assertNotIn(marker, page.data)
+        self.assertEqual(self.other.get(path).status_code, 404)
 
     async def test_wallet_package_extends_ready_session_without_replacing_it(self):
         path = f"/api/sessions/{self.session}"
