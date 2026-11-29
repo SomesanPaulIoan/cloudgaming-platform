@@ -19,6 +19,7 @@ root = Path(__file__).resolve().parents[1]
 if len(sys.argv) not in (2, 3) or (len(sys.argv) == 3 and sys.argv[2] not in ("video", "audio")):
     raise SystemExit("Usage: qa-windows-lan-origin.py PRIVATE_DIRECTORY [video|audio]")
 game_only = sys.argv[2:]
+expected_profile = 'separate' if game_only == ['audio'] else 'golden-performance'
 work = Path(sys.argv[1]).resolve(strict=True)
 if work.stat().st_uid != os.getuid() or work.stat().st_mode & 0o077:
     raise SystemExit("Expected an owned private receipt directory")
@@ -86,7 +87,7 @@ def launch_bridge(response):
         return response
     if child is not None and child.poll() is not None:
         child = None
-    if (request.json.get('action') != 'start' or request.json.get('media_profile') != 'golden-performance'
+    if (request.json.get('action') != 'start' or request.json.get('media_profile') != expected_profile
             or child is not None):
         return response
     data=response.get_json()

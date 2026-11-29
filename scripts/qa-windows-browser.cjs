@@ -20,9 +20,7 @@ async function consume(file) {
 async function main() {
   const [authFile, output, mode] = process.argv.slice(2);
   const expectAudio = process.env.PCG_QA_EXPECT_AUDIO === '1';
-  const directAudio = process.env.PCG_QA_DIRECT_AUDIO === '1';
-  if (directAudio && !expectAudio) throw new Error('Direct audio qualification requires audio checks');
-  const profile = expectAudio && !directAudio ? 'separate' : 'golden-performance';
+  const profile = expectAudio ? 'separate' : 'golden-performance';
   const immediateCanvas = mode === 'track-canvas-immediate';
   const visibleTrial = mode === 'visible-ab';
   const longAudio = visibleTrial && expectAudio && process.env.PCG_QA_LONG === '1';

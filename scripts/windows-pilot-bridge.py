@@ -96,9 +96,11 @@ def main():
     if current is None:
         parser.error("The requested signaling generation is inactive.")
     profile = current["media_profile"]
-    golden = profile == GOLDEN_PROFILE
-    if args.lan_game_only and not golden:
-        parser.error("Game-Only qualification requires the GOLDEN sender.")
+    if args.lan_game_only:
+        expected_profile = "separate" if args.lan_game_only == "audio" else GOLDEN_PROFILE
+        if profile != expected_profile:
+            parser.error("The signaling profile does not match the isolated Game-Only fixture.")
+    golden = profile == GOLDEN_PROFILE or args.lan_game_only == "audio"
     if golden:
         if not args.lan and os.environ.get("PCG_V2_WINDOWS_PILOT_STUN_SENDER") != "1":
             parser.error("Golden Performance WAN requires sender STUN.")
