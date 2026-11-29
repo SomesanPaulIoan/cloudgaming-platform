@@ -226,6 +226,21 @@ Chrome 158.0.8127.38 pe MacBook a produs doar candidați `host` cu setarea impli
 
 Sonda UDP host–MacBook a obținut RTT mediană de 37,81–39,99 ms și P95 de 110,26–117,50 ms pe aproximativ 100 de ecouri pe direcție. Sonda Windows/QEMU–MacBook cu egress limitat la IP-ul și portul receptorului a produs 65 de ecouri cu mediană de 50,68 ms și P95 de 132,08 ms pe MacBook. Captura de antete de pe `eno1` a confirmat UDP bidirecțional cu adresa publică a MacBook-ului. Sondele nesolicitate către UDP 50120 și către porturile native QA 48098–48100 nu au ajuns pe `eno1`. Pingul MacBook–gateway a avut 4,07 ms minim, 13,34 ms medie și 83,93 ms maxim în 40 de probe, cu zero pierderi. Probele nu separă contribuția Wi-Fi de cea a gatewayului sau a receptorului. Ele măsoară traseul și RTT-ul sondelor. Latența input–afișare și pierderile video necesită măsurare în gameplay.
 
-- [ ] Califică fluxul Sunshine-WebRTC direct pe MacBook cu pereche ICE UDP fără candidat relay și captură limitată la porturile fluxului.
+Build-ul experimental `sunshine-wan-qa.exe` are SHA-256 `f9c83340eba08192e798e462b994161797b7e3ffb4e6f2d92552900adf0f8a56`. Am verificat hash-ul binarului anterior după build. Am calificat transportul video Sunshine-WebRTC până în Chrome pe MacBook, folosind pairing QA, semnalizare temporară în Tailscale și egress media limitat la endpointul ales. Perechea directă a fost `srflx/srflx UDP`; captura limitată la portul negociat a confirmat pachetele fluxului pe `eno1` către IPv4-ul public al MacBook-ului. Perechea de control a fost `relay/srflx UDP`.
+
+| Probă de transport, 30 s în Chrome headless | Direct | Relay VPS |
+|---|---:|---:|
+| RTT ICE, mediană din 6 eșantioane | 51,5 ms | 258,5 ms |
+| Cadre decodate/s | 58,30 | 44,47 |
+| Callbackuri cu timestamp RTP distinct/s | 48,21 | 31,02 |
+| Freeze-uri | 3 | 20 |
+| Jitter buffer video, medie | 1,68 ms | 35,83 ms |
+| Prima imagine de la încărcarea paginii QA | 9,68 s | 10,94 s |
+
+Am observat meniul GTA în captura de calificare. Valorile arată diferența de transport. Gameplay-ul, reacția comenzilor și prezentarea fizică necesită probe separate. Am confirmat pista Opus, cu tampon audio mediu de aproximativ 241 ms pe direct. Chrome a acceptat `jitterBufferTarget=45` pentru audio, dar media a rămas la 241 ms, deci am retras opțiunea. Pe 1.434 de antete RTP Opus la ieșire, incrementul cel mai frecvent a fost 240 de eșantioane la 48 kHz. Intervalele de emisie au avut 0,50 ms P50 și 10,59 ms P95, compatibil cu livrarea grupată a pachetelor de 5 ms. Fork-ul declară `minptime=20` în SDP. Relația cu tamponul Chrome rămâne de testat separat.
+
+În Chrome vizibil, directul la 1080p60 a furnizat 59,21 FPS decodate, 41,04 callbackuri cu RTP distinct/s și un freeze în 40,18 s. Mecanicile de captură au confirmat că GTA a rămas în meniul de pauză după comanda de revenire. Detectorul a asociat zero reacții din 40 de comenzi și a rămas negativ în opt intervale martor. Proba nu este eligibilă pentru percentilele de latență input–imagine. Moonlight 6.2.0 este instalat, însă sondele către porturile native QA au fost blocate înainte de Rig 2. Autodescoperirea unicast UPnP și NAT-PMP nu a identificat un mecanism de mapare utilizabil. Accesul HTTPS al pilotului cere în continuare autentificare, iar Sunshine rămâne în fixture-ul separat de GOLDEN.
+
+- [x] Confirmă flux Sunshine-WebRTC direct pe MacBook cu pereche ICE UDP și captură pe portul media negociat.
 - [ ] Califică accesul temporar restricționat pentru Moonlight nativ. Compară nativ, WebRTC direct și fallback UDP relay pe aceeași scenă, 3–5 minute pe configurație, cu cel puțin 30 de reacții corelate.
 - [ ] Compară 1080p60 și 1080p120 după ce GTA rămâne în prim-plan pe display-ul de 120 Hz. Măsoară conținutul distinct, prezentarea estimată și pista audio înainte de promovare în pilot.
