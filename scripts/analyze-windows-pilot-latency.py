@@ -21,6 +21,34 @@ def distribution(values, unit="ms"):
     }}
 
 
+def browser_playout(receipt):
+    before, after = receipt["playout"]["before"], receipt["playout"]["after"]
+    elapsed = (after["atMs"] - before["atMs"]) / 1000
+    delta = {field: after["rtc"][field] - value for field, value in before["rtc"].items()
+             if field in after["rtc"]}
+    emitted = delta.get("jitterBufferEmittedCount", 0)
+    return {
+        "offer": after["offer"],
+        "answer": after["answer"],
+        "elapsed_seconds": round(elapsed, 3),
+        "decoded_fps": round(delta["framesDecoded"] / elapsed, 2) if elapsed > 0 and "framesDecoded" in delta else None,
+        "freezes": delta.get("freezeCount"),
+        "frames_dropped": delta.get("framesDropped"),
+        "jitter_buffer_ms_per_frame": {
+            field: round(value * 1000 / emitted, 2)
+            for field, value in delta.items() if emitted > 0 and field.endswith("Delay")
+        },
+        "receive_to_expected_display_ms": distribution(
+            sample["receiveToDisplayMs"] for sample in receipt["frames"]
+            if sample.get("receiveToDisplayMs") is not None
+        ),
+        "expected_display_gap_ms": distribution(
+            sample["displayGapMs"] for sample in receipt["frames"]
+            if sample.get("displayGapMs") is not None
+        ),
+    }
+
+
 def read_trace(path):
     frames = defaultdict(dict)
     pixels = []
@@ -233,6 +261,8 @@ def main():
         results.append(row)
 
     output = {"windows_stage_delays": stage_delays, "camera_gestures": results}
+    if "playout" in browser:
+        output["browser_playout"] = browser_playout(browser)
     if args.wire_markers:
         wire = json.loads(args.wire_markers.read_text())
         clocks = sorted(native["trace_wire_clock"])

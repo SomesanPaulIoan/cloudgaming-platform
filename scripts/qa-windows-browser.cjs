@@ -87,6 +87,17 @@ async function main() {
             }, target);
           }
           await page.waitForTimeout(1800);
+          const sample = () => page.evaluate(async () => {
+            const rtc = [...(await peer.getStats()).values()].find(
+              r => r.type === 'inbound-rtp' && r.kind === 'video');
+            const description = side => peer[side + 'Description'].sdp.split('\n')
+              .map(line => line.trim()).filter(line => /a=extmap:.*playout-delay/.test(line));
+            const counters = ['framesDecoded', 'framesDropped', 'freezeCount', 'jitterBufferDelay',
+              'jitterBufferEmittedCount', 'jitterBufferTargetDelay', 'jitterBufferMinimumDelay'];
+            return {atMs: performance.now(), offer: description('remote'), answer: description('local'),
+              rtc: Object.fromEntries(counters.map(field => [field, rtc[field]]))};
+          });
+          const before = await sample();
           const start = await page.evaluate(() => performance.now());
           for (let i = 0; i < 24; i++) {
             await page.evaluate(dx => document.dispatchEvent(new MouseEvent('mousemove', {
@@ -99,6 +110,7 @@ async function main() {
             inputHttp: inputSamples.filter(x => x.motion && x.eventAt >= start),
             clocks: clockSamples,
           }), start);
+          receipt.playout = {before, after: await sample()};
           await fs.writeFile(path.join(output, name + '.json'), JSON.stringify(receipt));
         }
       } else {
