@@ -11,6 +11,7 @@ param(
     [switch]$PilotStun,
     [switch]$PilotLan,
     [switch]$PilotDirectSender,
+    [switch]$PilotDirectAudio,
     [switch]$PilotGcc1ms,
     [switch]$PilotLowDelay,
     [switch]$PilotDxgi,
@@ -44,8 +45,11 @@ if ($PilotGameOnly -and (!$GtaEnhanced -or !$PilotDataChannel -or $PilotDxgi -or
 }
 $source = @('videotestsrc','is-live=true','pattern=ball','!','video/x-raw,format=NV12,width=1920,height=1080,framerate=60/1','!','d3d11upload')
 $conversion = @()
-if (($PilotVideoKbps -or $PilotGccFollow) -and !$PilotVideoOnly) { throw 'Rate trials require the video-only pilot.' }
-if ($PilotFecPercent -ge 0 -and (!$PilotVideoOnly -or $PilotVideoKbps -ne 5000 -or $PilotGccFollow)) {
+if ($PilotDirectAudio -and (!$PilotDirectSender -or !$PilotGameOnly -or $PilotVideoOnly)) {
+    throw 'Direct audio requires the private Game-Only sender.'
+}
+if (($PilotVideoKbps -or $PilotGccFollow) -and !$PilotVideoOnly -and !$PilotDirectAudio) { throw 'Rate trials require a fixed pilot profile.' }
+if ($PilotFecPercent -ge 0 -and ((!$PilotVideoOnly -and !$PilotDirectAudio) -or $PilotVideoKbps -ne 5000 -or $PilotGccFollow)) {
     throw 'FEC trials require the fixed 5 Mbps video-only profile.'
 }
 if ($PilotVideoOnly -and !$PilotTrace) { throw 'Video-only requires the private diagnostic profile.' }
@@ -188,8 +192,8 @@ if ($PilotLan -and (!$PilotTrace -or !$PilotDataChannel -or $PilotStun)) { throw
 if ($PilotStun) { $pipeline += 'stun-server=stun://31.97.46.227:27049' }
 $transport = @('!','sender.video_0')
 if ($PilotDirectSender) {
-    if ((!$PilotLan -and !$PilotStun) -or !$PilotTrace -or (!$PilotDxgi -and !$PilotGameOnly) -or !$PilotVideoOnly -or $PilotGccFollow -or $PilotVideoKbps -ne 5000 -or $PilotFecPercent -ne 10) {
-        throw 'Direct sender requires fixed 5 Mbps traced video-only GTA and an explicit ICE route.'
+    if ((!$PilotLan -and !$PilotStun) -or !$PilotTrace -or (!$PilotDxgi -and !$PilotGameOnly) -or (!$PilotVideoOnly -and !$PilotDirectAudio) -or $PilotGccFollow -or $PilotVideoKbps -ne 5000 -or $PilotFecPercent -ne 10) {
+        throw 'Direct sender requires fixed 5 Mbps traced GTA and an explicit ICE route.'
     }
     $pipeline = @('-v','webrtcbin','name=direct_sender','bundle-policy=max-bundle')
     if ($PilotStun) { $pipeline += 'stun-server=stun://31.97.46.227:27049' }
@@ -226,7 +230,11 @@ $pipeline += $source + $traceSelected + @(
 if (!$PilotVideoOnly) {
     $opus = @('opusenc')
     if ($PilotOpus10ms) { $opus += 'frame-size=10' }
-    $pipeline += $audio + $traceAudioSource + @('!','audioconvert','!','audioresample','!') + $opus + $traceAudio + @('!','sender.audio_0')
+    $audioTransport = if ($PilotDirectAudio) {
+        @('!', 'rtpopuspay', 'name=direct_audio_pay', 'pt=111', '!',
+          'application/x-rtp,media=audio,encoding-name=OPUS,clock-rate=48000,payload=111', '!', 'direct_sender.sink_1')
+    } else { @('!','sender.audio_0') }
+    $pipeline += $audio + $traceAudioSource + @('!','audioconvert','!','audioresample','!') + $opus + $traceAudio + $audioTransport
 }
 if ($PilotTrace) {
     $pipeline += @('captured.','!','queue','max-size-buffers=2','max-size-time=0','max-size-bytes=0','leaky=downstream',

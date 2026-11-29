@@ -5,6 +5,7 @@ param(
     [switch]$PilotStun,
     [switch]$PilotLan,
     [switch]$PilotDirectSender,
+    [switch]$PilotDirectAudio,
     [switch]$PilotGcc1ms,
     [switch]$PilotDxgi,
     [switch]$PilotGameOnly,
@@ -65,7 +66,7 @@ try {
         $env:NO_PROXY = (@($env:NO_PROXY, '10.0.2.2') | Where-Object { $_ }) -join ','
     }
     $duration = if ($PilotTrace) { 750 } else { 600 }
-    & (Join-Path $PSScriptRoot 'Test-QAWebRtc.ps1') -Endpoint $Endpoint -GtaEnhanced -DurationSeconds $duration -PilotStun:$PilotStun -PilotLan:$PilotLan -PilotDirectSender:$PilotDirectSender -PilotGcc1ms:$PilotGcc1ms -PilotLowDelay -PilotDataChannel:$PilotDataChannel -PilotDxgi:$PilotDxgi -PilotGameOnly:$PilotGameOnly -PilotTrace:$PilotTrace -PilotVideoOnly:$PilotVideoOnly -PilotVideoKbps $PilotVideoKbps -PilotGccFollow:$PilotGccFollow -PilotFecPercent $PilotFecPercent -PilotOpus10ms:$PilotOpus10ms -PilotWhipVideoUnsynced:$PilotWhipVideoUnsynced
+    & (Join-Path $PSScriptRoot 'Test-QAWebRtc.ps1') -Endpoint $Endpoint -GtaEnhanced -DurationSeconds $duration -PilotStun:$PilotStun -PilotLan:$PilotLan -PilotDirectSender:$PilotDirectSender -PilotDirectAudio:$PilotDirectAudio -PilotGcc1ms:$PilotGcc1ms -PilotLowDelay -PilotDataChannel:$PilotDataChannel -PilotDxgi:$PilotDxgi -PilotGameOnly:$PilotGameOnly -PilotTrace:$PilotTrace -PilotVideoOnly:$PilotVideoOnly -PilotVideoKbps $PilotVideoKbps -PilotGccFollow:$PilotGccFollow -PilotFecPercent $PilotFecPercent -PilotOpus10ms:$PilotOpus10ms -PilotWhipVideoUnsynced:$PilotWhipVideoUnsynced
     exit $LASTEXITCODE
 } catch {
     if ($PilotTrace) {

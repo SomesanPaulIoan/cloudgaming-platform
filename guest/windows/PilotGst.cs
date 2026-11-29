@@ -326,6 +326,21 @@ public sealed class PilotGst : IDisposable
             }
             finally { g_object_unref(extension); }
             AttachRtpPads("video_0", pay);
+            IntPtr audio = gst_bin_get_by_name(pipeline, "direct_audio_pay");
+            if (audio != IntPtr.Zero)
+            {
+                try
+                {
+                    IntPtr audioTransceiver;
+                    GetIndexedObject(peer, "get-transceiver", 1, out audioTransceiver);
+                    if (audioTransceiver == IntPtr.Zero)
+                        throw new InvalidOperationException("Direct audio transceiver is missing.");
+                    try { SetIntProperty(audioTransceiver, "direction", 2, IntPtr.Zero); }
+                    finally { g_object_unref(audioTransceiver); }
+                    AttachRtpPads("audio_0", audio);
+                }
+                finally { g_object_unref(audio); }
+            }
         }
         finally
         {
@@ -359,19 +374,14 @@ public sealed class PilotGst : IDisposable
         IntPtr peer = gst_bin_get_by_name(pipeline, "direct_sender");
         try
         {
-            IntPtr pad = gst_element_get_static_pad(peer, "sink_0");
-            if (pad == IntPtr.Zero) throw new InvalidOperationException("Direct sender video pad is missing.");
-            try
+            WaitForDirectCaps(peer, "sink_0");
+            IntPtr audioPad = gst_element_get_static_pad(peer, "sink_1");
+            bool hasAudio = audioPad != IntPtr.Zero;
+            if (hasAudio)
             {
-                WaitForDirectCondition(delegate
-                {
-                    IntPtr caps = gst_pad_get_current_caps(pad);
-                    if (caps == IntPtr.Zero) return false;
-                    gst_mini_object_unref(caps);
-                    return true;
-                }, "video caps");
+                g_object_unref(audioPad);
+                WaitForDirectCaps(peer, "sink_1");
             }
-            finally { g_object_unref(pad); }
             AddConsumer(IntPtr.Zero, IntPtr.Zero, peer, IntPtr.Zero);
             if (channel == IntPtr.Zero || controlChannel == IntPtr.Zero)
                 throw new InvalidOperationException("Direct sender could not create both input channels.");
@@ -409,6 +419,8 @@ public sealed class PilotGst : IDisposable
             if (!offer.Contains(TwccUri) || !offer.Contains("transport-cc") || !offer.Contains("a=candidate:"))
                 throw new InvalidOperationException("Direct SDP lacks ICE or congestion feedback.");
             string answer = ExchangeDirectOffer(offer);
+            if (hasAudio && !AcceptsDirectAudio(answer))
+                throw new InvalidOperationException("Browser did not accept the direct audio track.");
             // Chrome may reuse the offered extmap while omitting unsupported feedback formats.
             if (!answer.Contains(TwccUri) || !answer.Contains("transport-cc"))
                 throw new InvalidOperationException("Browser did not negotiate congestion feedback.");
@@ -426,6 +438,35 @@ public sealed class PilotGst : IDisposable
             Console.WriteLine("QA direct webrtcbin SDP accepted with TWCC");
         }
         finally { g_object_unref(peer); }
+    }
+
+    static bool AcceptsDirectAudio(string answer)
+    {
+        foreach (string line in answer.Split('\n'))
+        {
+            if (!line.StartsWith("m=audio ", StringComparison.Ordinal)) continue;
+            string[] fields = line.TrimEnd('\r').Split(' ');
+            uint port;
+            return fields.Length >= 4 && UInt32.TryParse(fields[1], out port) && port > 0;
+        }
+        return false;
+    }
+
+    void WaitForDirectCaps(IntPtr peer, string name)
+    {
+        IntPtr pad = gst_element_get_static_pad(peer, name);
+        if (pad == IntPtr.Zero) throw new InvalidOperationException("Direct sender pad is missing: " + name);
+        try
+        {
+            WaitForDirectCondition(delegate
+            {
+                IntPtr caps = gst_pad_get_current_caps(pad);
+                if (caps == IntPtr.Zero) return false;
+                gst_mini_object_unref(caps);
+                return true;
+            }, name + " caps");
+        }
+        finally { g_object_unref(pad); }
     }
 
     void WaitForDirectCondition(Func<bool> ready, string operation)

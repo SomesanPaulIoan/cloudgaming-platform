@@ -120,6 +120,7 @@ def main():
     parser.add_argument("--pilot-fec-percent", type=int, choices=(0, 10, 20))
     parser.add_argument("--pilot-lan", action="store_true")
     parser.add_argument("--pilot-direct-sender", action="store_true")
+    parser.add_argument("--pilot-direct-audio", action="store_true")
     parser.add_argument("--pilot-gcc-1ms", action="store_true")
     parser.add_argument("--pilot-trace", action="store_true")
     parser.add_argument("--pilot-video-only", action="store_true")
@@ -144,10 +145,12 @@ def main():
         parser.error("Timing trace requires verified GTA capture and DataChannel")
     if (args.pilot_whip_video_unsynced or args.pilot_video_only or args.pilot_opus_10ms) and not args.pilot_trace:
         parser.error("Media experiments require private pipeline tracing")
-    if (args.pilot_video_kbps or args.pilot_gcc_follow) and not args.pilot_video_only:
-        parser.error("Video rate trials require the video-only pilot")
+    if args.pilot_direct_audio and (not args.pilot_direct_sender or not args.pilot_game_only or args.pilot_video_only):
+        parser.error("Direct audio requires the private Game-Only sender")
+    if (args.pilot_video_kbps or args.pilot_gcc_follow) and not (args.pilot_video_only or args.pilot_direct_audio):
+        parser.error("Video rate trials require a fixed pilot profile")
     if args.pilot_fec_percent is not None and (
-        not args.pilot_video_only or args.pilot_video_kbps != 5000 or args.pilot_gcc_follow
+        not (args.pilot_video_only or args.pilot_direct_audio) or args.pilot_video_kbps != 5000 or args.pilot_gcc_follow
     ):
         parser.error("FEC trials require fixed 5 Mbps video-only")
     if args.pilot_direct_sender and not (
@@ -408,6 +411,8 @@ try {
                         pilot_args.extend(("-PilotFecPercent", str(args.pilot_fec_percent)))
                     if args.pilot_direct_sender:
                         pilot_args.append("-PilotDirectSender")
+                    if args.pilot_direct_audio:
+                        pilot_args.append("-PilotDirectAudio")
                     if args.pilot_gcc_1ms:
                         pilot_args.append("-PilotGcc1ms")
                     if args.pilot_lan:
@@ -418,6 +423,7 @@ try {
                         pilot_args.append("-PilotTrace")
                     if args.pilot_video_only:
                         pilot_args.append("-PilotVideoOnly")
+                    if args.pilot_video_only or args.pilot_direct_audio:
                         if args.pilot_video_kbps:
                             pilot_args.extend(("-PilotVideoKbps", str(args.pilot_video_kbps)))
                         if args.pilot_gcc_follow:
