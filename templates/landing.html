@@ -9,7 +9,7 @@
 <link rel="canonical" href="{{ public_origin }}/">
 <link rel="icon" href="/static/art/cloudgaming.png" type="image/png">
 <link rel="stylesheet" href="/static/main.css?v=legal-2026-11-24">
-<link rel="stylesheet" href="/static/landing.css?v=footer-1">
+<link rel="stylesheet" href="/static/landing.css?v=catalog-2">
 <link rel="stylesheet" href="/static/pricing.css?v=1">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="ro_RO">
@@ -68,13 +68,18 @@
         {% for game in games %}
         <article class="panel library-tile" data-genres="{{ game.genre | lower | replace(' ', '-') }}">
           <div class="game-art {{ game.style }}" aria-hidden="true"></div>
-          <div class="game-copy"><p class="kicker">{{ game.genre }} · {{ game.mode }}</p><h3>{{ game.title }}</h3><p>{{ game.description }}</p><p class="game-account">{{ game.account }}</p></div>
+          <div class="game-copy">
+            <p class="kicker">{{ game.genre }} · {{ game.mode }}</p>
+            <h3>{{ game.title }}</h3>
+            <p>{{ game.description }}</p>
+            <p class="game-account">{{ game.account }}</p>
+            <a class="button action-outline" href="/conectare?next=jocuri" data-game-entry aria-label="Vezi {{ game.title }} în bibliotecă">Vezi în bibliotecă</a>
+          </div>
         </article>
         {% else %}
         <p class="panel">Catalogul nu poate fi afișat momentan. Încearcă din nou mai târziu.</p>
         {% endfor %}
       </div>
-      <a class="button action-outline library-link" href="/conectare" data-account-link>Intră în cont</a>
     </div>
   </section>
 

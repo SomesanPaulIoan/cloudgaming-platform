@@ -119,6 +119,18 @@ class SchedulingTests(unittest.TestCase):
         self.assertEqual({item["gpu"] for item in booked},{first_gpu,second_gpu})
         self.assertTrue(all(item["flexible"] for item in booked))
 
+    def test_walk_in_automatically_allocates_without_gpu_preference(self):
+        rig, gpu = self.rig()
+        client = self.clients[0]
+        payload = {"game_app_id": GAME, "duration_seconds": 1800, "request_id": str(uuid4())}
+        response = self.post(client, "/api/sessions", payload)
+        self.assertEqual(response.status_code, 202, response.json)
+        with db() as conn:
+            allocation = conn.execute("SELECT rig,gpu FROM sessions WHERE id=%s",
+                                      (response.json["id"],)).fetchone()
+        self.assertEqual(allocation, {"rig": rig, "gpu": gpu})
+        self.assertEqual(self.post(client, "/api/sessions", payload).json["id"], response.json["id"])
+
     def test_walk_in_can_use_entire_balance_below_thirty_minutes(self):
         rig, gpu = self.rig()
         remaining = 29 * 60 + 17

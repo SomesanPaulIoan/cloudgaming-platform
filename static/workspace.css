@@ -113,6 +113,11 @@
 .workspace .game-details { padding: clamp(1rem, 2.8vw, 2rem); }
 .workspace .game-save-status { padding: .7rem .85rem; background: #172e43; color: #c4f6ef; border-radius: 8px; font-size: .9rem; }
 .workspace #game-launch-controls { display: grid; gap: .75rem; padding-top: .3rem; }
+.workspace .game-gpu-choice { border: 1px solid var(--line); border-radius: .6rem; padding: .7rem .85rem; }
+.workspace .game-gpu-choice summary { color: var(--muted); cursor: pointer; font-size: .9rem; }
+.workspace .game-gpu-choice label { display: block; margin-top: .7rem; }
+.workspace .game-gpu-choice select { width: 100%; margin-top: .35rem; }
+.workspace #game-availability:not(:empty) { margin-top: .75rem; }
 .workspace .wallet-limit { margin-bottom: 1.15rem; max-width: 65ch; color: var(--muted); line-height: 1.55; }
 .workspace #wallet-remaining { color: var(--text); }
 .workspace .package-grid:has(.package:nth-child(2):last-child) { grid-template-columns: repeat(2, minmax(0, 1fr)); max-width: 750px; }

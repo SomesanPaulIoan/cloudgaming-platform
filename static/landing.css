@@ -75,7 +75,7 @@
 .premium .game-art { aspect-ratio: 2.5; background: linear-gradient(0deg,#131d32,transparent 80%),url('/static/art/cloudgaming-hero-small.webp') center 59% / cover; }
 .premium .game-art.legacy { background: linear-gradient(115deg,#212a53cc,#c56b3c44),url('/static/art/cloudgaming-hero-small.webp') center 46% / 140% auto; }
 .premium .game-copy { padding: clamp(18px,2.8vw,29px); }
-.premium .library-link { margin-top: 18px; }
+.premium .game-copy .button { margin-top: 1rem; }
 .premium .price-layout,.premium .faq-layout { display: grid; grid-template-columns: .85fr 1.15fr; gap: clamp(22px,5vw,70px); align-items: start; }
 .premium .price-card { border-color: #5579a8; }
 .premium .price-card .button { margin-top: 1rem; }

@@ -552,6 +552,7 @@ function updateGameControls() {
   const selection = select.value;
   if (playDuration) byId('play-plan').hidden = Boolean(booking);
   const chooseModel = Boolean(playDuration && !booking);
+  if (playDuration) byId('game-gpu-choice').hidden = !chooseModel;
   const options = chooseModel ? gpuModelOptions(available) : available.map(gpu =>
     new Option(booking ? gpuModel(gpu.model) : gpuLabel(gpu), gpu.gpu));
   const offered = options.map(option => option.value);
@@ -561,7 +562,7 @@ function updateGameControls() {
     : failedCheck ? 'Disponibilitate neverificată'
     : shorterDuration ? 'Alege o durată mai scurtă'
     : 'Nicio placă disponibilă', ''));
-  else if (!booking) options.unshift(new Option(chooseModel ? 'Alege modelul' : 'Alege automat o placă liberă', ''));
+  else if (!booking) options.unshift(new Option('Alege automat o placă disponibilă', ''));
   if (select.options.length !== options.length || options.some((option, index) =>
     select.options[index]?.value !== option.value || select.options[index]?.text !== option.text)) {
     select.replaceChildren(...options);
@@ -573,7 +574,7 @@ function updateGameControls() {
   byId('game-title').textContent = gameTitles[selectedGame];
   byId('game-add-time').hidden = !profile.gta_pilot || !insufficientTime;
   byId('start-game').disabled = !profile.gta_pilot || !offered.length || insufficientTime
-    || hasActiveSession || starting || (chooseModel && !offered.includes(select.value));
+    || hasActiveSession || starting;
   byId('game-availability').textContent = starting ? 'Rezervăm placa video…'
     : !profile.gta_pilot ? 'Contul tău are nevoie de acces la sesiuni.'
     : hasActiveSession ? 'Încheie sesiunea curentă ca să pornești un joc.'
@@ -583,7 +584,6 @@ function updateGameControls() {
     : !available.length && shorterDuration ? 'Există plăci pentru intervale mai scurte. Redu durata aleasă.'
     : !available.length && booking ? 'Jocul nu este disponibil pe placa rezervată.'
     : !available.length ? 'Nu există o configurație disponibilă pentru durata aleasă.'
-    : chooseModel && !select.value ? 'Alege modelul plăcii pentru durata selectată.'
     : '';
 }
 
@@ -740,8 +740,8 @@ if (byId('start-game')) {
   bind('start-game', 'click', async () => {
     const selectedModel = playDuration && !selectedBooking ? byId('game-gpu').value : null;
     const gpu = selectedModel ? null : gpuInventory.find(item => item.gpu === byId('game-gpu').value);
-    if (!selectedGame || (selectedBooking && !gpu)
-        || (playDuration && !selectedBooking && !gpuFamilies.includes(selectedModel))) return;
+    if (starting || !selectedGame || (selectedBooking && !gpu)
+        || (selectedModel && !gpuFamilies.includes(selectedModel))) return;
     starting = true;
     updateGameControls();
     try {

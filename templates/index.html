@@ -8,10 +8,10 @@
 <meta name="robots" content="noindex">
 <link rel="icon" href="/static/art/cloudgaming.png" type="image/png">
 <link rel="stylesheet" href="/static/main.css?v=legal-2026-11-24">
-<link rel="stylesheet" href="/static/workspace.css?v=footer-1">
+<link rel="stylesheet" href="/static/workspace.css?v=game-library-3">
 <link rel="stylesheet" href="/static/pricing.css?v=1">
 <script defer src="/static/session-state.js"></script>
-<script defer src="/static/main.js?v=game-library-2"></script>
+<script defer src="/static/main.js?v=game-library-3"></script>
 {% if commercial_payments or commercial_sms or commercial_admin %}<script defer src="/static/commerce.js?v=invoice-tab-1"></script>{% endif %}
 <link rel="stylesheet" href="/static/footer.css?v=2">
 </head>
@@ -196,13 +196,16 @@
             </select>
             <p class="muted">Alege durata estimată a sesiunii. Consumi doar timpul efectiv utilizat și poți încheia sesiunea oricând.</p>
           </div>
+          <details class="game-gpu-choice" id="game-gpu-choice">
+            <summary>Preferință placă video</summary>
           {% endif %}
           <label for="game-gpu">Model placă video</label>
           <select id="game-gpu" aria-describedby="game-availability"></select>
-          <button id="start-game" type="button" class="button button-primary" disabled>Pornește jocul <span aria-hidden="true">→</span></button>
-          <p id="game-availability" class="muted" aria-live="polite"></p>
+          {% if scheduling_enabled %}</details>{% endif %}
+          <button id="start-game" type="button" class="button button-primary" disabled>Joacă <span aria-hidden="true">→</span></button>
           <a href="#ore" id="game-add-time" hidden>Vezi timpul de joc →</a>
           </div>
+          <p id="game-availability" class="muted" aria-live="polite"></p>
           <p id="game-start-message" class="form-message" role="status"></p>
         </section>
       </div>
