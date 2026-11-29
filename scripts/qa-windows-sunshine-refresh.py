@@ -1,6 +1,7 @@
 """Measure the interactive QA display without changing its mode."""
 from base64 import b64encode
 from contextlib import closing
+import json
 from pathlib import Path
 from runpy import run_path
 
@@ -62,7 +63,11 @@ def main():
         finally:
             call(io, "guest-file-close", {"handle": fd})
         try:
-            print(powershell(COMMAND).strip())
+            output = powershell(COMMAND).strip()
+            receipt = json.loads(output)
+            if "error" in receipt:
+                raise RuntimeError(receipt["error"])
+            print(output)
         finally:
             powershell(f"Remove-Item -LiteralPath '{SCRIPT}' -ErrorAction SilentlyContinue")
 

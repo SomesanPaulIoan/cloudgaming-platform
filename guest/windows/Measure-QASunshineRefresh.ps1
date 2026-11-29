@@ -1,6 +1,11 @@
 # Read-only probe for the dedicated interactive Sunshine QA console.
 $ErrorActionPreference = 'Stop'
 if ($env:USERNAME -ne 'pcgqa' -or (Get-Process -Id $PID).SessionId -eq 0) { throw 'QA console only' }
+$receipt = Join-Path $env:TEMP 'pcg-refresh-probe.json'
+trap {
+    @{error=$_.Exception.Message} | ConvertTo-Json -Compress | Set-Content -LiteralPath $receipt -Encoding Ascii
+    exit 1
+}
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type @'
 using System;
@@ -68,7 +73,9 @@ public static class QaDisplay {
 }
 '@
 $screens = @([Windows.Forms.Screen]::AllScreens)
-if ($screens.Count -ne 1) { throw 'Expected only the isolated QA output' }
+if ($screens.Count -ne 1) {
+    throw ('Expected only the isolated QA output. Active outputs: ' + ($screens.DeviceName -join ', '))
+}
 $name = $screens[0].DeviceName
 $current = [QaDisplay]::Current($name)
 $supported = @([QaDisplay]::Supported($name))
@@ -80,4 +87,4 @@ $result = @{
     dxgi_vblank_hz = [Math]::Round([QaDisplay]::ScanRate($name),2)
     supported_1080p_hz = $rates
 }
-$result | ConvertTo-Json -Compress | Set-Content -Encoding Ascii (Join-Path $env:TEMP 'pcg-refresh-probe.json')
+$result | ConvertTo-Json -Compress | Set-Content -LiteralPath $receipt -Encoding Ascii
