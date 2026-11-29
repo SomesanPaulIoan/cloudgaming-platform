@@ -104,12 +104,17 @@ def main():
         output["x11_reaction_ms"] = trials
     if (args.receipt / "av-stability.json").exists():
         output["audiovisual"] = audiovisual(read("av-stability.json"))
-    if (args.receipt / "moonlight-web.json").exists():
-        trial = read("moonlight-web.json")
-        output["moonlight_web"] = {"reaction_ms": reactions(trial["reactions"]),
-                                  **moonlight_media(trial["before"], trial["after"])}
-    if (args.receipt / "moonlight-web-stability.json").exists():
-        rows = read("moonlight-web-stability.json")
+    for filename, key in (("moonlight-web.json", "moonlight_web"),
+                          ("sunshine-direct.json", "sunshine_direct")):
+        if (args.receipt / filename).exists():
+            trial = read(filename)
+            output[key] = {"reaction_ms": reactions(trial["reactions"]),
+                           **moonlight_media(trial["before"], trial["after"])}
+    for filename, key in (("moonlight-web-stability.json", "moonlight_web_stability"),
+                          ("sunshine-direct-stability.json", "sunshine_direct_stability")):
+        if not (args.receipt / filename).exists():
+            continue
+        rows = read(filename)
         result = moonlight_media(rows[0], rows[-1])
         windows = [moonlight_media(a, b) for a, b in zip(rows, rows[1:])]
         result["minimum_window_presentation_estimate_fps"] = min(
@@ -122,14 +127,28 @@ def main():
             result["observed_audio_seconds"] = audio["seconds"]
             result["first_audio_observation_seconds"] = round(
                 (audio_rows[0]["atMs"] - rows[0]["atMs"]) / 1000, 2)
-            for key in ("audio_codec", "decoded_audio_energy", "audio_jitter_ms"):
-                if key in audio:
-                    result[key] = audio[key]
+            for field in ("audio_codec", "decoded_audio_energy", "audio_jitter_ms"):
+                if field in audio:
+                    result[field] = audio[field]
         for kind in ("video", "audio"):
-            key = f"{kind}_jitter_ms"
+            jitter = f"{kind}_jitter_ms"
             result[f"{kind}_jitter_windows_ms"] = distribution(
-                window[key] for window in windows if key in window)
-        output["moonlight_web_stability"] = result
+                window[jitter] for window in windows if jitter in window)
+        result["rtcp_audio_minus_video_ms"] = distribution(
+            row["media"]["audio"]["estimatedPlayout"] - row["media"]["video"]["estimatedPlayout"]
+            for row in rows
+            if all(isinstance((row["media"][kind] or {}).get("estimatedPlayout"), (float, int))
+                   for kind in ("video", "audio"))
+        )
+        output[key] = result
+    if (args.receipt / "av-sync.json").exists():
+        trial = read("av-sync.json")
+        output["av_sync"] = {
+            "audio_events": len(trial["audio"]),
+            "visual_events": len(trial["visual"]),
+            "audio_minus_video_ms": distribution(trial["offsetsMs"]),
+            "absolute_offset_ms": distribution([abs(value) for value in trial["offsetsMs"]]),
+        }
     if not output:
         parser.error("No browser QA receipts were found")
     print(json.dumps(output, indent=2, allow_nan=False))

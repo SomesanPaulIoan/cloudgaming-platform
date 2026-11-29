@@ -1,0 +1,85 @@
+diff --git a/src/stream/proto/audio/mod.rs b/src/stream/proto/audio/mod.rs
+index 82e3a2f..24f8d70 100644
+--- a/src/stream/proto/audio/mod.rs
++++ b/src/stream/proto/audio/mod.rs
+@@ -28,6 +28,7 @@ use crate::{
+             packet::SunshinePing,
+             ping::{PingSender, PingSenderConfig},
+             runtime::{Receive, Transmit, UdpStream},
++            soonest,
+         },
+     },
+ };
+@@ -161,17 +162,12 @@ impl UdpStream for AudioStream {
+     }
+
+     fn poll_timeout(&self) -> Option<Instant> {
+-        // Wait for first packet
+-        #[allow(clippy::question_mark)]
+-        if self.first_packet.is_none() {
+-            return None;
+-        }
+-
+-        if !self.dropped_frames {
+-            None
+-        } else {
++        let frame_deadline = if self.first_packet.is_some() && self.dropped_frames {
+             Some(self.last_frame + self.max_sample_wait)
+-        }
++        } else {
++            None
++        };
++        soonest(frame_deadline, self.ping_sender.poll_timeout())
+     }
+
+     fn poll_event(&mut self) -> Option<Self::Event> {
+@@ -199,6 +195,9 @@ impl UdpStream for AudioStream {
+
+     fn handle_timeout(&mut self, now: Instant) -> Result<(), Error> {
+         self.ping_sender.handle_timeout(now);
++        if self.first_packet.is_none() {
++            return Ok(());
++        }
+
+         if self.last_frame + self.max_sample_wait < now {
+             if !self.dropped_frames {
+diff --git a/src/stream/proto/audio/stream_tests.rs b/src/stream/proto/audio/stream_tests.rs
+index a3cea08..222658f 100644
+--- a/src/stream/proto/audio/stream_tests.rs
++++ b/src/stream/proto/audio/stream_tests.rs
+@@ -22,6 +22,35 @@ use crate::{
+
+ const ADDR: SocketAddr = SocketAddr::V4(SocketAddrV4::new(Ipv4Addr::new(192, 168, 178, 1), 48000));
+
++#[test]
++fn retries_the_initial_ping_without_an_audio_packet() {
++    let start = Instant::ZERO;
++    let mut audio_stream = AudioStream::new_unencrypted(
++        start,
++        AudioStreamConfig {
++            addr: ADDR,
++            opus_config: OpusMultistreamConfig::STEREO,
++            audio_packet_duration: Duration::from_millis(5),
++            fec: false,
++            sunshine_encryption: None,
++            sunshine_ping: None,
++        },
++    );
++
++    assert!(audio_stream.poll_transmit().is_some());
++    assert!(audio_stream.poll_transmit().is_none());
++
++    let deadline = start + Duration::from_millis(500);
++    assert_eq!(audio_stream.poll_timeout(), Some(deadline));
++    audio_stream.handle_timeout(deadline).unwrap();
++    assert!(audio_stream.poll_transmit().is_some());
++    assert!(audio_stream.poll_event().is_none());
++    assert_eq!(
++        audio_stream.poll_timeout(),
++        Some(deadline + Duration::from_millis(500)),
++    );
++}
++
+ #[test]
+ fn no_busy_loop_when_not_receiving_data() {
+     let mut now = Instant::ZERO;

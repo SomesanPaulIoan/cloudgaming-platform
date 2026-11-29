@@ -1,0 +1,170 @@
+diff --git a/src/platform/windows/display.h b/src/platform/windows/display.h
+index d35871d..2a324fe 100644
+--- a/src/platform/windows/display.h
++++ b/src/platform/windows/display.h
+@@ -766,6 +766,8 @@ namespace platf::dxgi {
+     std::variant<std::monostate, texture2d_t, std::shared_ptr<platf::img_t>> last_frame_variant;  ///< Last frame variant.
+   };
+
++  bool game_window_capture_requested();
++
+   /**
+    * Display duplicator that uses the Windows.Graphics.Capture API.
+    */
+@@ -778,6 +780,13 @@ namespace platf::dxgi {
+     winrt::Windows::Graphics::Capture::Direct3D11CaptureFrame consumed_frame {nullptr};
+     SRWLOCK frame_lock = SRWLOCK_INIT;
+     CONDITION_VARIABLE frame_present_cv;
++    HWND game_window {nullptr};
++    DWORD game_pid {0};
++    int game_width {0};
++    int game_height {0};
++    winrt::handle game_process;
++
++    bool game_window_active() const;
+
+     void on_frame_arrived(winrt::Windows::Graphics::Capture::Direct3D11CaptureFramePool const &sender, winrt::Windows::Foundation::IInspectable const &);
+
+diff --git a/src/platform/windows/display_base.cpp b/src/platform/windows/display_base.cpp
+index 99f662f..eb0f7c1 100644
+--- a/src/platform/windows/display_base.cpp
++++ b/src/platform/windows/display_base.cpp
+@@ -1084,6 +1084,11 @@ namespace platf {
+    * @param hwdevice_type enables possible use of hardware encoder
+    */
+   std::shared_ptr<display_t> display(mem_type_e hwdevice_type, const std::string &display_name, const video::config_t &config) {
++    if (dxgi::game_window_capture_requested() && config::video.capture != "wgc") {
++      BOOST_LOG(error) << "Game-window mode requires explicit WGC capture"sv;
++      return nullptr;
++    }
++
+     // OpenStreamMS RemoteIdd: only on explicit request, never part of auto-detection.
+     if (config::video.capture == "remoteidd") {
+       if (hwdevice_type == mem_type_e::dxgi) {
+diff --git a/src/platform/windows/display_wgc.cpp b/src/platform/windows/display_wgc.cpp
+index ef16b39..31fbda6 100644
+--- a/src/platform/windows/display_wgc.cpp
++++ b/src/platform/windows/display_wgc.cpp
+@@ -4,6 +4,7 @@
+  */
+ // platform includes
+ #include <dxgi1_2.h>
++#include <string>
+
+ // local includes
+ #include "display.h"
+@@ -80,6 +81,41 @@ constexpr auto __mingw_uuidof<winrt::IDirect3DDxgiInterfaceAccess>() -> GUID con
+ #endif
+
+ namespace platf::dxgi {
++  namespace {
++    constexpr wchar_t game_image_variable[] = L"PCG_WGC_GAME_IMAGE";
++
++    std::wstring approved_game_image() {
++      const DWORD size = GetEnvironmentVariableW(game_image_variable, nullptr, 0);
++      if (size <= 1) {
++        return {};
++      }
++      std::wstring value(size, L'\0');
++      const DWORD count = GetEnvironmentVariableW(game_image_variable, value.data(), size);
++      if (count != size - 1) {
++        return {};
++      }
++      value.resize(count);
++      return value;
++    }
++  }
++
++  bool game_window_capture_requested() {
++    SetLastError(ERROR_SUCCESS);
++    return GetEnvironmentVariableW(game_image_variable, nullptr, 0) != 0 ||
++           GetLastError() != ERROR_ENVVAR_NOT_FOUND;
++  }
++
++  bool wgc_capture_t::game_window_active() const {
++    if (!game_window) {
++      return true;
++    }
++    DWORD foreground_pid = 0;
++    return GetForegroundWindow() == game_window &&
++           GetWindowThreadProcessId(game_window, &foreground_pid) != 0 &&
++           foreground_pid == game_pid && IsWindowVisible(game_window) &&
++           !IsIconic(game_window) && WaitForSingleObject(game_process.get(), 0) == WAIT_TIMEOUT;
++  }
++
+   wgc_capture_t::wgc_capture_t() {
+     InitializeConditionVariable(&frame_present_cv);
+   }
+@@ -126,9 +162,43 @@ namespace platf::dxgi {
+     uwp_device = d3d_comhandle.as<winrt::IDirect3DDevice>();
+     display->output->GetDesc(&output_desc);
+
+-    auto monitor_factory = winrt::get_activation_factory<winrt::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
+-    if (monitor_factory == nullptr || FAILED(status = monitor_factory->CreateForMonitor(output_desc.Monitor, winrt::guid_of<winrt::IGraphicsCaptureItem>(), winrt::put_abi(item)))) {
+-      BOOST_LOG(error) << "Screen capture is not supported on this device for this release of Windows: failed to acquire display: [0x"sv << util::hex(status).to_string_view() << ']';
++    auto factory = winrt::get_activation_factory<winrt::GraphicsCaptureItem, IGraphicsCaptureItemInterop>();
++    if (factory == nullptr) {
++      BOOST_LOG(error) << "WGC capture item factory is unavailable"sv;
++      return -1;
++    }
++    auto iid = winrt::guid_of<winrt::IGraphicsCaptureItem>();
++    if (game_window_capture_requested()) {
++      const auto expected = approved_game_image();
++      game_window = GetForegroundWindow();
++      if (expected.empty() || !game_window || !GetWindowThreadProcessId(game_window, &game_pid)) {
++        BOOST_LOG(error) << "Approved game window is unavailable"sv;
++        return -1;
++      }
++      game_process.attach(OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION | SYNCHRONIZE, FALSE, game_pid));
++      std::wstring actual(32768, L'\0');
++      DWORD length = static_cast<DWORD>(actual.size());
++      if (!game_process || !QueryFullProcessImageNameW(game_process.get(), 0, actual.data(), &length) ||
++          CompareStringOrdinal(actual.data(), static_cast<int>(length), expected.data(), static_cast<int>(expected.size()), TRUE) != CSTR_EQUAL ||
++          !game_window_active()) {
++        BOOST_LOG(error) << "Foreground window is not the approved game"sv;
++        return -1;
++      }
++      status = factory->CreateForWindow(game_window, iid, winrt::put_abi(item));
++      if (SUCCEEDED(status)) {
++        const auto size = item.Size();
++        game_width = size.Width;
++        game_height = size.Height;
++        if (game_width != display->width || game_height != display->height) {
++          BOOST_LOG(error) << "Approved game must fill the configured capture surface"sv;
++          return -1;
++        }
++      }
++    } else {
++      status = factory->CreateForMonitor(output_desc.Monitor, iid, winrt::put_abi(item));
++    }
++    if (FAILED(status)) {
++      BOOST_LOG(error) << "WGC capture item initialization failed: [0x"sv << util::hex(status).to_string_view() << ']';
+       return -1;
+     }
+
+@@ -205,6 +275,9 @@ namespace platf::dxgi {
+   capture_e wgc_capture_t::next_frame(std::chrono::milliseconds timeout, ID3D11Texture2D **out, uint64_t &out_time) {
+     // this CONSUMER runs in the capture thread
+     release_frame();
++    if (!game_window_active()) {
++      return capture_e::capture_error;
++    }
+
+     AcquireSRWLockExclusive(&frame_lock);
+     if (produced_frame == nullptr && SleepConditionVariableSRW(&frame_present_cv, &frame_lock, timeout.count(), 0) == 0) {
+@@ -224,6 +297,15 @@ namespace platf::dxgi {
+       return capture_e::timeout;
+     }
+
++    if (!game_window_active()) {
++      return capture_e::capture_error;
++    }
++    if (game_window) {
++      const auto size = consumed_frame.ContentSize();
++      if (size.Width != game_width || size.Height != game_height) {
++        return capture_e::capture_error;
++      }
++    }
+     auto capture_access = consumed_frame.Surface().as<winrt::IDirect3DDxgiInterfaceAccess>();
+     if (capture_access == nullptr) {
+       return capture_e::capture_error;

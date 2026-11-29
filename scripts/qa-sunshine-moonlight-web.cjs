@@ -10,6 +10,7 @@ const {chromium} = require('playwright');
 const origin = 'http://127.0.0.1:18780';
 const sunshine = '192.168.1.136';
 const port = Number(process.env.PCG_SUNSHINE_QA_PORT ?? 48089);
+const reconnects = Number(process.env.PCG_QA_RECONNECTS ?? 0);
 const delay = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 async function consume(file) {
@@ -19,7 +20,8 @@ async function consume(file) {
 
 async function main() {
   const [directory] = process.argv.slice(2);
-  if (!directory || !process.env.DISPLAY || !process.env.PCG_CHROME || ![48089, 49089].includes(port))
+  if (!directory || !process.env.DISPLAY || !process.env.PCG_CHROME || ![48089, 49089].includes(port) ||
+      !Number.isInteger(reconnects) || reconnects < 0 || reconnects > 3)
     throw new Error('Usage: qa-sunshine-moonlight-web.cjs NEW_PRIVATE_DIRECTORY on the QA display');
   await fs.mkdir(directory, {mode: 0o700});
   const pinPath = path.join(directory, 'pair-pin');
@@ -89,7 +91,8 @@ async function main() {
     const app = (await appsResult.json()).apps.find(row => row.title === 'GTA Enhanced QA');
     if (!app) throw new Error('Expected dedicated GTA QA app');
     const click = performance.now();
-    await page.goto(origin + '/stream.html?' + new URLSearchParams({hostId: host.host_id, appId: app.app_id}));
+    const streamUrl = origin + '/stream.html?' + new URLSearchParams({hostId: host.host_id, appId: app.app_id});
+    await page.goto(streamUrl);
     await page.waitForFunction(() => document.querySelector('video')?.videoWidth > 0, undefined, {timeout: 60000});
     await fs.writeFile(path.join(directory, 'startup.json'), JSON.stringify({
       firstFrameMs: performance.now() - click, chromium: browser.version()}));
@@ -199,6 +202,32 @@ async function main() {
         series.push(row);
         await fs.writeFile(path.join(directory, 'moonlight-web-stability.json'), JSON.stringify(series));
       }
+    }
+
+    const attempts = [];
+    for (let attempt = 0; attempt < reconnects; attempt += 1) {
+      await page.evaluate(() => {
+        for (const peer of window.qaPeers) peer.close();
+      });
+      const reconnectStarted = performance.now();
+      await page.goto(streamUrl);
+      const state = {attempt: attempt + 1};
+      try {
+        await page.waitForFunction(() => document.querySelector('video')?.videoWidth === 1920,
+          undefined, {timeout: 20000});
+        state.videoMs = Math.round(performance.now() - reconnectStarted);
+        await page.waitForFunction(async () => {
+          const peer = window.qaPeers.find(candidate => candidate.connectionState === 'connected');
+          return peer && [...(await peer.getStats()).values()].some(
+            row => row.type === 'inbound-rtp' && row.kind === 'audio' && row.jitterBufferEmittedCount > 0);
+        }, undefined, {timeout: 8000});
+        state.audioMs = Math.round(performance.now() - reconnectStarted);
+      } catch (error) {
+        if (error.name !== 'TimeoutError') throw error;
+        state.timedOut = state.videoMs ? 'audio' : 'video';
+      }
+      attempts.push(state);
+      await fs.writeFile(path.join(directory, 'reconnects.json'), JSON.stringify(attempts));
     }
   } finally {
     await fs.unlink(pinPath).catch(() => {});
