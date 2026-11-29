@@ -55,11 +55,13 @@ export function installDiagnostics(video, details, output, download, currentPeer
       if (row.type === 'transport' && row.selectedCandidatePairId)
         pair = stats.get(row.selectedCandidatePairId);
       if (row.type !== 'inbound-rtp' || !['video', 'audio'].includes(row.kind)) continue;
-      const {framesDecoded, framesDropped, freezeCount, jitterBufferDelay, jitterBufferEmittedCount,
-        totalDecodeTime, packetsLost, estimatedPlayoutTimestamp, decoderImplementation} = row;
+      const {framesDecoded, framesDropped, freezeCount, totalFreezesDuration, jitter,
+        jitterBufferDelay, jitterBufferEmittedCount, totalDecodeTime, packetsReceived, packetsLost,
+        estimatedPlayoutTimestamp, decoderImplementation, powerEfficientDecoder} = row;
       media[row.kind] = {framesDecoded, framesDropped, freezeCount, jitterBufferDelay,
-        jitterBufferEmittedCount, totalDecodeTime, packetsLost, estimatedPlayoutTimestamp,
-        decoderImplementation, codec: stats.get(row.codecId)?.mimeType};
+        totalFreezesDuration, jitter, jitterBufferEmittedCount, totalDecodeTime, packetsReceived,
+        packetsLost, estimatedPlayoutTimestamp, decoderImplementation, powerEfficientDecoder,
+        codec: stats.get(row.codecId)?.mimeType};
     }
     const local = stats.get(pair?.localCandidateId);
     const remote = stats.get(pair?.remoteCandidateId);
@@ -68,7 +70,8 @@ export function installDiagnostics(video, details, output, download, currentPeer
       atMs: performance.now(), width: video.videoWidth, height: video.videoHeight,
       totalVideoFrames: playback?.totalVideoFrames, droppedVideoFrames: playback?.droppedVideoFrames,
       route: {localType: local?.candidateType, remoteType: remote?.candidateType,
-        protocol: local?.protocol, roundTripSeconds: pair?.currentRoundTripTime},
+        protocol: local?.protocol, relayProtocol: local?.relayProtocol,
+        roundTripSeconds: pair?.currentRoundTripTime, bytesReceived: pair?.bytesReceived},
       media,
     };
     if (samples.length === 180) samples.shift();

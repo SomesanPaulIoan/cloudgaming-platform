@@ -3,7 +3,11 @@
 import {installDiagnostics} from './diagnostics.mjs';
 
 const endpoint = 'ws://192.168.1.136:50089/';
-const requestedFps = new URLSearchParams(globalThis.location?.search).get('fps') === '120' ? 120 : 60;
+const options = new URLSearchParams(globalThis.location?.search);
+const requestedFps = options.get('fps') === '120' ? 120 : 60;
+const iceServers = options.get('ice') === 'wan-direct' ? [{urls: 'stun:31.97.46.227:27049'}] : [];
+const bitrateMbps = Number(options.get('mbps'));
+const requestedBitrateKbps = [10, 15, 20, 25].includes(bitrateMbps) ? bitrateMbps * 1000 : 10000;
 const pairingKey = 'cloudgaming-direct-qa-pairing';
 const byId = id => document.getElementById(id);
 const video = byId('video');
@@ -133,7 +137,7 @@ async function receive(message) {
     case 'offer': {
       if (peer || !Number.isSafeInteger(message.sessionId) || message.sessionId < 1 ||
           typeof message.sdp !== 'string' || message.sdp.length > 65536) throw new Error('Ofertă neașteptată');
-      const connection = new RTCPeerConnection();
+      const connection = new RTCPeerConnection({iceServers});
       peer = connection;
       streamId = message.sessionId;
       const tracks = new MediaStream();
@@ -284,7 +288,8 @@ byId('play').addEventListener('click', () => {
   byId('controls').hidden = true;
   screen.requestFullscreen().catch(() => {});
   signal('start-session', {
-    appId, video: {width: 1920, height: 1080, fps: requestedFps, codec: 'h264', bitrateKbps: 10000, hdr: false},
+    appId, video: {width: 1920, height: 1080, fps: requestedFps, codec: 'h264',
+      bitrateKbps: requestedBitrateKbps, hdr: false},
     audio: {channels: 2},
   });
 });

@@ -1,0 +1,46 @@
+diff --git a/src/config.cpp b/src/config.cpp
+index 5961776..cb77244 100644
+--- a/src/config.cpp
++++ b/src/config.cpp
+@@ -832,6 +832,7 @@ namespace config {
+     8000,  // port, the Moonlight WebRTC TV client's default
+     0,  // media_port_min, any
+     0,  // media_port_max, any
++    {},  // stun_server
+   };
+ 
+   stream_protocol_e stream_protocol_from_view(std::string_view protocol) {
+@@ -1911,6 +1912,7 @@ namespace config {
+     int_between_f(vars, "webrtc_port", webrtc.port, {1024, 65535});
+     int_between_f(vars, "webrtc_media_port_min", webrtc.media_port_min, {0, 65535});
+     int_between_f(vars, "webrtc_media_port_max", webrtc.media_port_max, {0, 65535});
++    string_f(vars, "webrtc_stun_server", webrtc.stun_server);
+ 
+     map_int_int_f(vars, "keybindings"s, input.keybindings);
+ 
+diff --git a/src/config.h b/src/config.h
+index c3e59e8..4503081 100644
+--- a/src/config.h
++++ b/src/config.h
+@@ -297,6 +297,7 @@ namespace config {
+     int port;  ///< TCP port of the TV signaling WebSocket.
+     int media_port_min;  ///< First UDP port WebRTC media may use, 0 for any.
+     int media_port_max;  ///< Last UDP port WebRTC media may use, 0 for any.
++    std::string stun_server;  ///< Optional STUN hostname and port for WebRTC ICE.
+   };
+ 
+   /**
+diff --git a/src/webrtc/webrtc_stream.cpp b/src/webrtc/webrtc_stream.cpp
+index bdcd83c..a147d33 100644
+--- a/src/webrtc/webrtc_stream.cpp
++++ b/src/webrtc/webrtc_stream.cpp
+@@ -1266,6 +1266,9 @@ namespace webrtc_stream {
+ 
+         rtc::Configuration configuration;
+         configuration.disableAutoNegotiation = true;
++        if (!config::webrtc.stun_server.empty()) {
++          configuration.iceServers.emplace_back("stun:"s + config::webrtc.stun_server);
++        }
+         if (const auto range = media_port_range(config::webrtc.media_port_min, config::webrtc.media_port_max)) {
+           configuration.portRangeBegin = range->first;
+           configuration.portRangeEnd = range->second;
