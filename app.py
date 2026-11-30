@@ -20,6 +20,7 @@ from account_services import CATALOG, TERMS_VERSION, enqueue_access_notification
 import game_vault
 import google_accounts
 import turnstile
+import windows_customer_stream
 from inventory import sample
 from browser_sessions import catalog_capacity, catalog_walk_in_available, configured_pilot, compute_performance_available, gpu_available, lock_rig_capacity, public_pilot_enabled, ready, reserve, same_rig_scope, secure_origin, session_origin
 from lifecycle import VOLUNTARY_STOP_REASON, settle, transition
@@ -1040,7 +1041,7 @@ def rig_worker(rig):
     if not isinstance(action, str) or action not in {
         "advertise", "claim", "machine", "restore-seed", "startup-failure",
         "advance", "webrtc-ready", "websocket-ready", "state", "stop", "finalize", "seed", "commit-save",
-        "pearl-window", "windows-save-grant",
+        "pearl-window", "windows-save-grant", "windows-media",
     }:
         abort(400, "Unknown worker operation")
     if action == "advance" and args[-1:] == ["READY"]:
@@ -1057,7 +1058,22 @@ def rig_worker(rig):
             if not conn.execute("SELECT 1 FROM gpu_inventory WHERE rig=%s AND gpu=%s",
                                 (rig, gpu)).fetchone():
                 abort(404)
-            if action == "pearl-window":
+            if action in {"websocket-ready", "webrtc-ready", "seed"} and args:
+                if conn.execute("SELECT 1 FROM windows_customer_streams WHERE session_id=%s", (UUID(args[0]),)).fetchone():
+                    abort(409, "Windows leases use the isolated worker")
+            if action == "windows-media":
+                media_request = payload.get("windows")
+                if len(args) != 1 or not isinstance(media_request, dict):
+                    abort(400, "Invalid Windows signaling request")
+                if os.environ.get("PCG_WINDOWS_CUSTOMER_STREAM") != "1" and media_request.get("operation") != "revoke":
+                    abort(409, "Windows streaming is disabled")
+                result = windows_customer_stream.worker(conn, rig, gpu, args[0], media_request)
+                if result is None:
+                    abort(409, "Windows lease is inactive or changed")
+                response = jsonify(result)
+                response.headers["Cache-Control"] = "no-store"
+                return response
+            elif action == "pearl-window":
                 if args or not scheduling.enabled() or rig not in scheduling.parallel_rigs():
                     abort(409, "Pearl policy is unavailable")
                 result = scheduling.pearl_restart_allowed(conn, rig, gpu)
@@ -1446,14 +1462,19 @@ def gaming(session_id):
             FROM sessions s LEFT JOIN gpu_inventory i USING (rig,gpu)
             LEFT JOIN browser_streams b ON b.session_id=s.id
             WHERE s.id=%s AND s.account_id=%s""", (session_id, g.account["id"])).fetchone()
+        windows_stream = owned and conn.execute("SELECT 1 FROM windows_customer_streams WHERE session_id=%s",
+                                                 (session_id,)).fetchone() is not None
     if not owned:
         abort(404)
+    if windows_stream and os.environ.get("PCG_WINDOWS_CUSTOMER_STREAM") != "1":
+        abort(409, "Fluxul Windows este indisponibil.")
     pilot = configured_pilot(os.environ.get("STREAM_SOCKETS")) == session_id
     allowed_public = public_pilot_enabled(os.environ.get("APP_ORIGIN"),
                                           os.environ.get("PCG_PUBLIC_WEBRTC_PILOT"), session_id)
     private_origin = os.environ.get("PCG_PRIVATE_GUEST_ORIGIN") if pilot and not allowed_public else None
     response = app.make_response(render_template("gaming.html", session_id=session_id, scheduling_enabled=scheduling.enabled(),
         enhanced=owned["game_app_id"] == game_vault.APP_ID,
+        windows_stream=windows_stream,
         customer_player=owned["game_app_id"] == game_vault.APP_ID and not owned["qa_session"] and not g.account["admin"],
         packages=available_packages(), model=owned["model"], qa_stream_tuning=owned["qa_stream_tuning"],
         qa_fullscreen=bool(owned["qa_stream_tuning"] and request.args.get("fullscreen_qa") == "1"),
@@ -1462,6 +1483,31 @@ def gaming(session_id):
                     and request.args.get("qa_compare") in ("A", "D", "E75", "E100", "E150") else ""),
         qa_default_bitrate=15000 if owned["rig"] in ("rig1", "rig2", "rig3") else 22000, webrtc_pilot=pilot or owned["transport"] == "webrtc",
         pilot_private_url=f"{private_origin}/gaming/session/{session_id}" if private_origin else None))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/api/sessions/<uuid:session_id>/windows-signal", methods=["GET", "POST"])
+def windows_signal(session_id):
+    if os.environ.get("PCG_WINDOWS_CUSTOMER_STREAM") != "1":
+        abort(404)
+    request.max_content_length = 72 * 1024
+    try:
+        with db() as conn:
+            result = windows_customer_stream.browser(conn, session_id, g.account["id"],
+                body() if request.method == "POST" else None,
+                login_hash=digest(request.cookies.get(login_cookie(), "")))
+    except LookupError:
+        abort(404)
+    except ValueError:
+        abort(400, "Semnalizare media invalidă.")
+    if result is None:
+        abort(409, "Sesiunea Windows nu mai este disponibilă.")
+    if request.method == "POST":
+        return "", 204
+    stun = os.environ.get("PCG_WINDOWS_CUSTOMER_STUN", "")
+    result["ice_servers"] = [{"urls": stun}] if stun.startswith("stun:") and not result["lan"] else []
+    response = jsonify(result)
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -1597,6 +1643,8 @@ def browser_ticket(session_id):
         abort(503, "Originea gateway-ului nu este validă.")
     ticket = secrets.token_urlsafe(32)
     with db() as conn:
+        if conn.execute("SELECT 1 FROM windows_customer_streams WHERE session_id=%s", (session_id,)).fetchone():
+            abort(404, "Sesiunea folosește playerul Windows.")
         if not ready(conn, session_id, g.account["id"]):
             abort(404, "Sesiunea de streaming nu este disponibilă.")
         conn.execute("""DELETE FROM browser_grants WHERE expires_at <= clock_timestamp()""")

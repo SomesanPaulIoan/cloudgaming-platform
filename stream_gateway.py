@@ -309,7 +309,10 @@ class Gateway:
         worker_request = (not self.public and
                           request.path in {f"/internal/rig-worker/{rig}" for rig in
                                            {"rig1", "rig3", "rig4"} | set(scheduling.parallel_rigs())})
-        if (request.path == "/internal" or request.path.startswith("/internal/")) and not worker_request:
+        save_request = (not self.public and request.path == "/internal/game-save"
+                        and request.method in {"GET", "POST"}
+                        and os.environ.get("PCG_WINDOWS_CUSTOMER_STREAM") == "1")
+        if (request.path == "/internal" or request.path.startswith("/internal/")) and not (worker_request or save_request):
             raise web.HTTPNotFound()
         if request.host != self.site.netloc:
             raise web.HTTPNotFound()
@@ -333,15 +336,16 @@ class Gateway:
                 except ValueError:
                     raise web.HTTPBadRequest() from None
             headers["X-PCG-Gateway-Peer"] = peer
-        if worker_request:
+        if worker_request or save_request:
             authorization = request.headers.get("Authorization", "")
             if not re.fullmatch(r"Bearer [A-Za-z0-9_-]{43}", authorization):
                 raise web.HTTPForbidden()
+            headers["Authorization"] = authorization
+            request = request.clone(client_max_size=MAX_UPLOAD + 8192)
+        if worker_request:
             expected = os.environ.get(f"PCG_{request.path.rsplit('/', 1)[1].upper()}_TOKEN_SHA256", "")
             if not secrets.compare_digest(expected, digest(authorization[7:])):
                 raise web.HTTPForbidden()
-            headers["Authorization"] = authorization
-            request = request.clone(client_max_size=MAX_UPLOAD + 8192)
         async with ClientSession(timeout=ClientTimeout(total=15), cookie_jar=DummyCookieJar()) as client:
             try:
                 async with client.request(request.method, url, headers=headers, data=await request.read(),

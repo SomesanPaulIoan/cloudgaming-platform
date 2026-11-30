@@ -167,7 +167,7 @@ class Handler(BaseHTTPRequestHandler):
                 if self.headers.get("X-Pilot-QA-Wire-Clock") == "1":
                     return self.reply(204, **{"X-Pilot-QA-Wire-Clock": str(time_ns())})
                 return self.reply(204)
-            if self.path != self.server.prefix + "control":
+            if self.path != self.server.prefix + "control" or not hasattr(self.server.pilot, "job"):
                 return self.reply(404)
             from windows_pilot_input import read
             pilot = self.server.pilot

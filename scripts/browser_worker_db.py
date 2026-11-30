@@ -54,6 +54,7 @@ def perform_on_device(conn, rig, gpu, action, args, *, snapshot=None):
         rows = conn.execute("""SELECT s.id,s.state,b.last_seen FROM sessions s
             JOIN browser_streams b ON b.session_id=s.id
             WHERE s.rig=%s AND s.gpu=%s AND s.state NOT IN ('REQUESTED','COMPLETED','FAILED')
+            AND NOT EXISTS (SELECT 1 FROM windows_customer_streams w WHERE w.session_id=s.id)
             ORDER BY s.requested_at""", (rig, gpu)).fetchall()
         for abandoned in rows:
             session = abandoned["id"]

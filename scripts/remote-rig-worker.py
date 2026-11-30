@@ -64,20 +64,25 @@ class Worker:
                                           defer_pearl=config.get("multi_vm_defer_pearl") is True)
 
 
-    def request(self, gpu, action, args, snapshot=None):
+    def request(self, gpu, action, args, snapshot=None, windows=None):
         payload = {"gpu": gpu, "action": action, "args": args}
         if snapshot is not None:
             payload["snapshot"] = snapshot
+        if windows is not None:
+            payload["windows"] = windows
         req = Request(f"{CONTROLLER}/internal/rig-worker/{self.rig}", method="POST",
                       headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"},
                       data=json.dumps(payload).encode())
-        with urlopen(req, timeout=18) as response:
+        with urlopen(req, timeout=4 if windows is not None else 18) as response:
             if action == "seed":
                 image = response.read(100 * 1024**2 + 1)
                 if len(image) > 100 * 1024**2 or image[32769:32774] != b"CD001":
                     raise ValueError("Unexpected guest seed")
                 return image, response.headers.get("X-PCG-Save-Parent", "")
             return json.loads(response.read())
+
+    def windows_media(self, gpu, session, **payload):
+        return self.request(gpu, "windows-media", [str(session)], windows=payload)
 
     async def api(self, gpu, action, *args, snapshot=None):
         return await asyncio.to_thread(self.request, gpu, action, args, snapshot)
