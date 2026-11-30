@@ -1,6 +1,6 @@
 """Move a Windows seat's save grant through its private QEMU guest agent."""
 import base64
-from contextlib import contextmanager
+from contextlib import ExitStack, contextmanager
 import json
 import re
 import socket
@@ -61,6 +61,23 @@ def powershell(send, args, *, timeout=30):
             return base64.b64decode(record.get("out-data", ""), validate=True).decode().strip()
         sleep(0.2)
     raise TimeoutError("Windows save action timed out")
+
+
+@contextmanager
+def ready_agent(console, timeout=100):
+    # QMP is ready before Windows boots and enables its guest agent. Retry
+    # only the channel handshake. Never replay a guest command on disconnect.
+    deadline = monotonic() + timeout
+    with ExitStack() as stack:
+        while True:
+            try:
+                send = stack.enter_context(agent(console))
+                break
+            except OSError:
+                if monotonic() >= deadline:
+                    raise
+                sleep(0.5)
+        yield send
 
 
 class WindowsSaveQga:
@@ -143,7 +160,7 @@ foreach ($name in @('{script.name}', 'save-grant.txt')) {{
     }}
 }}
 """
-        with agent(Path(runtime.sockets) / "agent.sock") as send:
+        with ready_agent(Path(runtime.sockets) / "agent.sock") as send:
             powershell(send, ["-NoProfile", "-NonInteractive", "-Command", command])
             self._write(send, script, SAVE_SCRIPT.read_bytes())
             grant = self.issue_grant(session, token)
