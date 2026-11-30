@@ -20,6 +20,8 @@ const fullscreenTime = document.getElementById('fullscreen-time');
 const fullscreenExtend = document.getElementById('fullscreen-extend');
 const player = document.getElementById('player');
 const viewport = document.getElementById('stream-viewport');
+const windowsVideo = document.getElementById('windows-video');
+const windowsCapture = document.getElementById('windows-capture');
 const status = document.getElementById('status');
 const connect = document.getElementById('connect');
 const extend = document.getElementById('extend');
@@ -540,6 +542,10 @@ function updateFullscreen() {
 
 function focusDesktopAfterFullscreen() {
   if (viewport.hidden || timeDialog.open || !document.hasFocus()) return;
+  if (windowsVideo) {
+    windowsVideo.focus({preventScroll: true});
+    return;
+  }
   player.focus({preventScroll: true});
   if (streamOrigin !== window.location.origin) return;
   const input = player.contentWindow?.webrtcInput;
@@ -590,6 +596,68 @@ let purchasePending = false;
 let statusRequest = 0;
 let appliedStatusRequest = 0;
 let lastAppliedSessionStatus = -Infinity;
+let windowsAttempted = false;
+let windowsFrame = false;
+let windowsError = '';
+const windowsPlayer = windowsVideo ? new window.CloudGamingWindowsPlayer(windowsVideo,
+  '/api/sessions/' + id + '/windows-signal', {
+    onChange: updateWindowsControls,
+    onLost: () => {
+      windowsError = 'Conexiunea cu jocul s-a întrerupt.';
+      closePlayer();
+      if (currentSession) render(currentSession);
+    },
+  }) : null;
+
+function updateWindowsControls() {
+  if (!windowsPlayer) return;
+  const interactive = windowsFrame && windowsPlayer.inputReady;
+  gameMode.disabled = !interactive;
+  windowsCapture.disabled = !interactive;
+  windowsCapture.hidden = windowsPlayer.locked;
+  windowsCapture.textContent = interactive ? 'Intră în joc' : 'Pregătim comenzile…';
+}
+
+function openWindowsFrame() {
+  if (!windowsFrame || locallyClosed || !usableSession(currentSession?.state) || currentSession.booking_not_started) return;
+  viewport.hidden = false;
+  stage.hidden = true;
+  fullscreen.disabled = !document.fullscreenEnabled || !pane.requestFullscreen;
+  updateWindowsControls();
+}
+
+function beginWindowsStream(session) {
+  if (!windowsPlayer || windowsAttempted || locallyClosed || session.booking_not_started ||
+      (!usableSession(session.state) && session.state !== 'PREPARING_STREAM')) return;
+  windowsAttempted = true;
+  void windowsPlayer.connect().then(() => {
+    if (locallyClosed || !windowsPlayer.peer) return;
+    windowsFrame = true;
+    openWindowsFrame();
+    if (currentSession) render(currentSession);
+  }).catch(error => {
+    if (locallyClosed || error.name === 'AbortError') return;
+    windowsError = error.message || 'Imaginea jocului nu a pornit.';
+    if (currentSession) render(currentSession);
+  });
+}
+
+async function enterWindowsGame() {
+  if (!windowsPlayer.inputReady || viewport.hidden || locallyClosed) return;
+  showError();
+  windowsPlayer.enableAudio();
+  const capture = windowsPlayer.capture();
+  if (document.fullscreenEnabled && !document.fullscreenElement) {
+    pane.requestFullscreen({navigationUI: 'hide'}).catch(() => {});
+  }
+  try {
+    await capture;
+  } catch {
+    showError('Browserul nu a putut captura mouse-ul. Încearcă din nou.');
+  }
+}
+windowsCapture?.addEventListener('click', enterWindowsGame);
+window.addEventListener('pagehide', () => windowsPlayer?.close());
 
 function updateClock() {
   if (!currentSession) return;
@@ -613,6 +681,10 @@ function updateClock() {
 }
 
 function closePlayer() {
+  if (windowsPlayer) {
+    windowsFrame = false;
+    windowsPlayer.close();
+  }
   if (!viewport.hidden) player.src = 'about:blank';
   if (!qualityPanel.hidden) setQuality(false);
   viewport.hidden = true;
@@ -631,7 +703,10 @@ function render(session) {
   document.getElementById('stage-title').textContent = title;
   const failure = (session.events || []).findLast(event => event.state === 'STARTUP_FAILURE');
   document.getElementById('stage-description').textContent =
-    state === 'FAILED' && startupFailures[failure?.detail] ? startupFailures[failure.detail] : description;
+    state === 'FAILED' && startupFailures[failure?.detail] ? startupFailures[failure.detail]
+      : windowsPlayer && ['PREPARING_STREAM', 'READY', 'DISCONNECTED'].includes(state)
+        ? windowsError || 'Așteptăm imaginea jocului.'
+        : description;
   renderHistory(session);
   if (!expiryDialog || !usableSession(state)) renderWarning(usableSession(state) ? session.remaining : null, Boolean(session.booking_id));
   if (expiryDialog?.open && state !== 'READY') {
@@ -645,7 +720,8 @@ function render(session) {
     if (index === step) item.setAttribute('aria-current', 'step');
     else item.removeAttribute('aria-current');
   }
-  if (!usableSession(state)) closePlayer();
+  if (!usableSession(state) && !(windowsPlayer && state === 'PREPARING_STREAM')) closePlayer();
+  if (windowsPlayer && usableSession(state)) openWindowsFrame();
   if (fullscreenSettings && locallyClosed && state === 'COMPLETED') {
     window.location.assign('/cont#jocuri');
   }
@@ -683,7 +759,7 @@ function render(session) {
   }
   stop.disabled = locallyClosed || terminalSession(state) || ['STOPPING', 'CLEANING'].includes(state);
   if (stageCancel) {
-    stageCancel.hidden = usableSession(state) || stop.disabled;
+    stageCancel.hidden = (!windowsPlayer && usableSession(state)) || stop.disabled;
     stageCancel.disabled = stop.disabled;
   }
   updateClock();
@@ -701,6 +777,7 @@ async function refreshStatus() {
     deadlineSample = {at:performance.now(),milliseconds:Date.parse(session.access_until)-Date.parse(session.server_time)};
   } else deadlineSample = undefined;
   render(session);
+  beginWindowsStream(session);
   videoBufferOption.hidden = !session.stream_benchmark;
   videoBuffer.disabled = Boolean(session.stream_benchmark?.video_buffer);
   if (previousStreamPlan && !session.stream_benchmark && !viewport.hidden && streamOrigin === location.origin) {
@@ -798,6 +875,7 @@ for (const button of packageButtons) {
 }
 
 connect.addEventListener('click', async () => {
+  if (windowsPlayer) return;
   showError();
   // Fullscreen must be requested before awaiting the session ticket.
   if ((fullscreenSettings || enhanced) && viewport.hidden && document.fullscreenEnabled && !document.fullscreenElement) {
@@ -858,6 +936,10 @@ connect.addEventListener('click', async () => {
 });
 stageEnter?.addEventListener('click', () => connect.click());
 gameMode.addEventListener('click', () => {
+  if (windowsPlayer) {
+    void enterWindowsGame();
+    return;
+  }
   showError();
   // Enter on the user's click so Chrome can grant pointer and fullscreen lock.
   const input = player.contentWindow?.webrtcInput;
@@ -885,6 +967,7 @@ fullscreen.addEventListener('click', async () => {
 });
 async function stopSession() {
   locallyClosed = true;
+  windowsPlayer?.release();
   stop.disabled = true;
   if (stageCancel) stageCancel.disabled = true;
   try {

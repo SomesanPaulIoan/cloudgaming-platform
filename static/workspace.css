@@ -262,6 +262,18 @@
 .fullscreen-settings .button { display: block; margin: .35rem; }
 .fullscreen-settings #fullscreen-time { margin: .35rem .75rem; }
 .gaming-fullscreen-controls:fullscreen .session-stage:not([hidden]) { display: grid; }
+.stream-viewport #windows-video {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  background: #080c14;
+}
+.stream-viewport .windows-capture {
+  position: absolute;
+  z-index: 3;
+  box-shadow: 0 0 0 100vmax #080c1499;
+}
+.stream-viewport:has(#windows-video) { overflow: hidden; }
 
 .workspace .session-stage-enhanced {
   min-height: min(72vh, 44rem);
