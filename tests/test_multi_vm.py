@@ -321,6 +321,22 @@ class MultiVMPlanTests(unittest.TestCase):
             store.reserve(self.first, admit=reject)
         self.assertEqual(store.active(), [])
 
+    def test_windows_reserves_full_qcow_growth_and_keeps_host_floor(self):
+        from unittest.mock import patch
+        from windows_storage import GIB, storage_report
+
+        first = replace(self.first, guest="windows11", storage_bytes=96 * GIB, media_mbps=50)
+        second = replace(first, session=uuid4())
+        usage = shutil._ntuple_diskusage(1830 * GIB, 1445 * GIB, 385 * GIB)
+        with patch("shutil.disk_usage", return_value=usage):
+            one = storage_report(self.work, [first])
+            two = storage_report(self.work, [first, second])
+            self.assertGreater(one["remaining_growth_bytes"], 96 * GIB)
+            self.assertEqual(one["host_reserve_bytes"], usage.total // 8)
+            self.assertEqual(one["status"], "ok")
+            self.assertEqual(two["status"], "blocked")
+            self.assertEqual(storage_report(self.work, [self.first])["host_reserve_bytes"], usage.total // 5)
+
     @unittest.skipUnless(shutil.which("qemu-img"), "requires qemu-img")
     def test_ubuntu_worker_copies_session_seed_and_rejects_changed_seed(self):
         from subprocess import run

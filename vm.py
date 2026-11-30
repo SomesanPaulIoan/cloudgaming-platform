@@ -7,6 +7,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from uuid import UUID
 from xml.etree import ElementTree as ET
+from windows_storage import AUXILIARY_BYTES, host_reserve, qcow_measure
 
 DISK_BYTES = 250_000_000_000
 
@@ -40,7 +41,13 @@ def validate_backing(image, qemu_img="qemu-img"):
 def overlay(image, directory, session: UUID, reserved_bytes=0, qemu_img="qemu-img"):
     directory = Path(directory).resolve(strict=True)
     disk = shutil.disk_usage(directory)
-    if disk.free - reserved_bytes - image.disk_bytes < disk.total * 20 // 100:
+    windows = image.os == "windows11"
+    reserve = host_reserve(disk.total, windows=windows)
+    required = image.disk_bytes
+    if windows:
+        reserve += AUXILIARY_BYTES
+        required = qcow_measure(image.disk_bytes, qemu_img)
+    if disk.free - reserved_bytes - required < reserve:
         raise RuntimeError("Insufficient VM storage")
     base = validate_backing(image, qemu_img)
     work = directory / str(session)

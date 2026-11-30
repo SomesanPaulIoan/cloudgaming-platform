@@ -8,6 +8,13 @@ import subprocess
 GIB = 1024**3
 # Reserve space for images, recovery, and QCOW metadata independently of data.
 AUXILIARY_BYTES = 16 * GIB
+WINDOWS_MIN_HOST_RESERVE = 128 * GIB
+
+
+def host_reserve(total, *, windows):
+    if windows:
+        return max(WINDOWS_MIN_HOST_RESERVE, total // 8)
+    return total // 5
 
 
 def guard_rig(*, ubuntu_pilot=False):
@@ -16,9 +23,9 @@ def guard_rig(*, ubuntu_pilot=False):
         raise RuntimeError("Rig 3 is protected: staging mutations are disabled")
 
 
-def qcow_measure(size):
+def qcow_measure(size, qemu_img="qemu-img"):
     return json.loads(subprocess.run(
-        ["qemu-img", "measure", "--output=json", "-O", "qcow2", "--size", str(size)],
+        [qemu_img, "measure", "--output=json", "-O", "qcow2", "--size", str(size)],
         capture_output=True, check=True, timeout=10).stdout)["fully-allocated"]
 
 
@@ -30,6 +37,8 @@ def storage_report(workspace, requests, *, golden=None):
     ceilings = 0
     virtual = 0
     overlays = []
+    requests = tuple(requests)
+    windows_only = bool(requests) and all(request.guest == "windows11" for request in requests)
     for request in requests:
         image = workspace / str(request.session) / "session.qcow2"
         allocated = 0
@@ -47,13 +56,14 @@ def storage_report(workspace, requests, *, golden=None):
         overlays.append({"session": str(request.session), "virtual_bytes": request.storage_bytes,
                          "allocated_bytes": allocated, "maximum_bytes": ceiling,
                          "warning": allocated >= ceiling * 0.8})
-    reserve = disk.total // 5 + AUXILIARY_BYTES
+    host_floor = host_reserve(disk.total, windows=windows_only)
+    reserve = host_floor + AUXILIARY_BYTES
     headroom = disk.free - reserve - growth
     golden_allocated = Path(golden).stat().st_blocks * 512 if golden is not None else None
     status = "blocked" if headroom < 0 else "warning" if headroom < AUXILIARY_BYTES else "ok"
     return {"virtual_bytes": virtual, "allocated_bytes": actual, "maximum_bytes": ceilings,
             "remaining_growth_bytes": growth, "golden_allocated_bytes": golden_allocated,
-            "temporary_reserve_bytes": AUXILIARY_BYTES, "host_reserve_bytes": disk.total // 5,
+            "temporary_reserve_bytes": AUXILIARY_BYTES, "host_reserve_bytes": host_floor,
             "status": status, "overlays": overlays,
             "available_bytes": disk.free, "reserve_bytes": reserve,
             "headroom_bytes": headroom}
