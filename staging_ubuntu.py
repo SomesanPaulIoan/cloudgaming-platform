@@ -73,6 +73,9 @@ def pin_image(source, target):
 
 
 class UbuntuResources:
+    firmware_vars = "/usr/share/OVMF/OVMF_VARS_4M.fd"
+    private_files = ("vars.fd", "session.qcow2", "browser.iso")
+
     def __init__(self, workspace, bundle, gpu_by_session, uid, gid, game_base=None, egress=False):
         self.workspace = workspace
         self.bundle = bundle
@@ -110,12 +113,12 @@ class UbuntuResources:
                            "setpriv", "--reuid", uid, "--regid", gid, "--clear-groups",
                            "--no-new-privs"), token)
         self.running[session] = runtime
-        shutil.copyfile("/usr/share/OVMF/OVMF_VARS_4M.fd", directory / "vars.fd")
+        shutil.copyfile(self.firmware_vars, directory / "vars.fd")
         os.chmod(directory, 0o750)
         os.chown(directory, 0, self.gid)
         sockets.mkdir(mode=0o700)
         os.chown(sockets, self.uid, self.gid)
-        for file in ("vars.fd", "session.qcow2", "browser.iso"):
+        for file in self.private_files:
             os.chown(directory / file, self.uid, self.gid)
         runtime.qa_gaming_placement = getattr(self, "qa_gaming_placement", False)
         runtime.steam_cache = self.steam_cache
