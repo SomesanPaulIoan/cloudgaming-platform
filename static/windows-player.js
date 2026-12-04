@@ -52,6 +52,27 @@ window.CloudGamingWindowsPlayer = (() => {
       stun_errors: stunErrors};
   }
 
+  function candidateSummary(sdp) {
+    const byType = {};
+    const byProtocol = {};
+    const byFamily = {};
+    const ports = new Set();
+    for (const line of (sdp || '').split(/\r?\n/)) {
+      if (!line.startsWith('a=candidate:')) continue;
+      const fields = line.split(/\s+/);
+      const protocol = fields[2]?.toLowerCase();
+      const address = fields[4] || '';
+      const type = fields[6] === 'typ' ? fields[7]?.toLowerCase() : undefined;
+      if (!protocol || !type) continue;
+      byType[type] = (byType[type] || 0) + 1;
+      byProtocol[protocol] = (byProtocol[protocol] || 0) + 1;
+      const family = address.includes(':') ? 'IPv6' : 'IPv4';
+      byFamily[family] = (byFamily[family] || 0) + 1;
+      if (protocol === 'udp' && /^\d{1,5}$/.test(fields[5] || '')) ports.add(Number(fields[5]));
+    }
+    return {byType, byProtocol, byFamily, ports:[...ports].sort((left, right) => left - right)};
+  }
+
   function acceptsGoldenVideo(sdp) {
     const video = sdp.split(/\r?\nm=/).find(section => section.startsWith('video '));
     return Boolean(video && !/^video 0\s/.test(video)
@@ -719,6 +740,92 @@ window.CloudGamingWindowsPlayer = (() => {
         }] : [],
         server: null,
         statsReadMs: performance.now() - started,
+      };
+    }
+
+    async diagnostics() {
+      const base = {
+        phase: this.phase,
+        hasPeer: Boolean(this.peer),
+        connectionState: this.peer?.connectionState || null,
+        iceConnectionState: this.peer?.iceConnectionState || null,
+        iceGatheringState: this.peer?.iceGatheringState || null,
+        signalingState: this.peer?.signalingState || null,
+        video: {
+          readyState: this.video.readyState,
+          width: this.video.videoWidth,
+          height: this.video.videoHeight,
+          currentTime: this.video.currentTime,
+          paused: this.video.paused,
+        },
+        inputReady: this.inputReady,
+        offerCandidates: candidateSummary(this.peer?.remoteDescription?.sdp),
+        answerCandidates: candidateSummary(this.peer?.localDescription?.sdp),
+      };
+      if (!this.peer) return base;
+      let report;
+      try {
+        report = await this.peer.getStats();
+      } catch {
+        return base;
+      }
+      const rows = [...report.values()];
+      const byId = new Map(rows.map(row => [row.id, row]));
+      const transport = rows.find(row => row.type === 'transport');
+      const pairs = rows.filter(row => row.type === 'candidate-pair');
+      const selected = pairs.find(row => row.id === transport?.selectedCandidatePairId)
+        ?? pairs.find(row => row.state === 'succeeded' && row.nominated)
+        ?? pairs.find(row => row.state === 'succeeded');
+      const pairSummary = row => {
+        if (!row) return null;
+        const local = row.localCandidateId && byId.get(row.localCandidateId);
+        const remote = row.remoteCandidateId && byId.get(row.remoteCandidateId);
+        return {
+          state: row.state,
+          nominated: Boolean(row.nominated),
+          protocol: row.protocol || local?.protocol || remote?.protocol || null,
+          currentRoundTripTimeMs: Number.isFinite(row.currentRoundTripTime)
+            ? row.currentRoundTripTime * 1000 : null,
+          availableOutgoingBitrateKbps: Number.isFinite(row.availableOutgoingBitrate)
+            ? row.availableOutgoingBitrate / 1000 : null,
+          requestsSent: row.requestsSent,
+          responsesReceived: row.responsesReceived,
+          localPort: local?.port ?? null,
+          remotePort: remote?.port ?? null,
+          localType: local?.candidateType || null,
+          remoteType: remote?.candidateType || null,
+          localFamily: local?.address?.includes(':') ? 'IPv6' : local?.address ? 'IPv4' : null,
+          remoteFamily: remote?.address?.includes(':') ? 'IPv6' : remote?.address ? 'IPv4' : null,
+        };
+      };
+      const media = rows.filter(row => row.type === 'inbound-rtp').map(row => ({
+        kind: row.kind,
+        codecId: row.codecId || null,
+        frameWidth: row.frameWidth,
+        frameHeight: row.frameHeight,
+        packetsReceived: row.packetsReceived,
+        packetsLost: row.packetsLost,
+        bytesReceived: row.bytesReceived,
+        framesDecoded: row.framesDecoded,
+        framesDropped: row.framesDropped,
+        freezeCount: row.freezeCount,
+        totalFreezesDuration: row.totalFreezesDuration,
+        jitterMs: Number.isFinite(row.jitter) ? row.jitter * 1000 : null,
+        jitterBufferDelay: row.jitterBufferDelay,
+        jitterBufferEmittedCount: row.jitterBufferEmittedCount,
+      }));
+      return {
+        ...base,
+        selectedPair: pairSummary(selected),
+        candidatePairs: pairs.slice(0, 12).map(pairSummary).filter(Boolean),
+        media,
+        transport: transport ? {
+          dtlsState: transport.dtlsState,
+          iceState: transport.iceState,
+          bytesSent: transport.bytesSent,
+          bytesReceived: transport.bytesReceived,
+          selectedCandidatePairChanges: transport.selectedCandidatePairChanges,
+        } : null,
       };
     }
 
