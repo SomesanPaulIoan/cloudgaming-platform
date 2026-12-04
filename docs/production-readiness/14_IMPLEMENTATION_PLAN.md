@@ -49,6 +49,28 @@ Calendar realist cu 3–5 ingineri: **12–18 săptămâni**. Licențele și avo
 | P0-18 | Security launch hardening | headers/firewall absent | Caddy, host, secret, CVE | headers, default deny, scanners, secret perms | 1–2 săpt. | infra window | scan clean, headers pass | retain old config |
 | P0-19 | E2E commercial canary | no volume test | whole platform | 5→10→25 users, no-sale dry run | 2–3 săpt. | all | all launch gates | stop sales, drain |
 
+### Stare după implementarea din 2026-12-04
+
+| Task | Stare sursă | Dovadă | Blocaj rămas |
+|---|---|---|---|
+| P0-01 Acces după aprobare | implementat | allowlist comercial eliminat; test acces | validare staging/live |
+| P0-02 Stare fail-closed | implementat | migrare pe clona dump-ului: 5 approved / 148 pending | aprobare operațională explicită |
+| P0-03 Email aprobare | implementat | coadă + mailer + test | email real `TEST` |
+| P0-04 Bulk approval | implementat | API bulk, audit, UI selecție | test 50 conturi reale sintetic |
+| P0-06 Startup ≥99% | parțial | instrumentare existentă | benchmark pe release-ul curent |
+| P0-07 Waitlist + ETA | implementat | ofertă atomică/TTL/email + teste | 100 simulări și load |
+| P0-08 Rezervări active | implementat | blocaj artificial eliminat; retry testat | flux complet pe hardware |
+| P0-09 Capacity admission | implementat | capacitate din sloturi sănătoase; 19 fără plafon | test 19 simultan |
+| P0-10 Incident email | implementat | incidente, dedup, resolved, monitor extern | SMTP real și host extern |
+| P0-11 Backup/DR | parțial | backup + restore DB/Vault PASS | copie off-host criptată |
+| P0-13 Pilot copy removal | implementat | copy public și câmpuri API curățate | audit vizual final |
+| P0-15 Versionare/CI | parțial | baseline commit/tag | CI remote și artifact semnat |
+| P0-16 Test suite | implementat în izolat | 120 teste, OK, 10 skipped | aceleași teste în CI |
+| P0-17 Compensation engine | implementat | refund/bonus/idempotency/5-user test | activare și drill live |
+
+Restul taskurilor P0 rămân deschise până există dovada cerută. Un rând
+`implementat` în sursă nu înseamnă `VERIFIED` în producție.
+
 ## Registru P1
 
 | ID | Titlu | Dovezi | Soluție | Efort | Acceptare |

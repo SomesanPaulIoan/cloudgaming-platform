@@ -4,6 +4,14 @@
 
 **NO-GO pentru lansare publică imediată.** Scorul general este **38/100**. Platforma este mai aproape de un serviciu comercial decât documentele vechi sugerează, însă încă funcționează ca o infrastructură tehnică bine instrumentată și nu ca un produs comercial stabil.
 
+> **Actualizare 2026-12-04:** scorul de 38/100 și indicatorii de mai jos
+> descriu auditul inițial, înainte de remedieri. În sursă au fost implementate
+> accesul fail-closed, aprobarea bulk, waitlist-ul, capacitatea fără plafon,
+> incidentele, alertarea, starea GPU/VM și compensarea de 60 minute.
+> Verdictul rămâne NO-GO deoarece aceste schimbări nu sunt încă active și
+> verificate în producție. Dovada curentă este în
+> [17_IMPLEMENTED_HARDENING.md](17_IMPLEMENTED_HARDENING.md).
+
 Nu este sigur să aprobăm mâine 200 de conturi și să permitem cumpărarea de ore. Utilizatorii ar putea plăti, dar:
 
 - majoritatea conturilor aprobate nu ar primi automat acces la pool-ul Windows;
@@ -42,7 +50,8 @@ Nu este sigur să aprobăm mâine 200 de conturi și să permitem cumpărarea de
 | Backup PostgreSQL programat | Nu |
 | Restore drill curent | Nu |
 | Alertare critică pe email | Nu |
-| Listă de așteptare | Nu |
+| Listă de așteptare la audit | Nu |
+| Listă de așteptare în sursa curentă | Da; testată izolat, neactivată live |
 | Compensare automată | Nu |
 | Validare juridică finală | Nu |
 

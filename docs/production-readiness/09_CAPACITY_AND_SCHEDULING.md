@@ -20,7 +20,8 @@ La audit:
 - conturile eligibile explicit sunt `1` și `157`;
 - un cont nou aprobat are acces comercial efectiv **0**;
 - nu există waitlist;
-- rezervările GTA noi sunt blocate;
+- rezervările pentru jocurile din catalog sunt deblocate în sursă, dar nu sunt
+  încă validate pe release-ul live;
 - rezerva hardware N+1 nu este obligatorie prin decizia fondatorului din 2026-12-04.
 
 Prin urmare:
@@ -50,24 +51,24 @@ Prin urmare:
 
 | Cerință | Stare |
 |---|---|
-| Rezervări 30–240 min | `IMPLEMENTED`, dar ruta nouă GTA e blocată |
+| Rezervări 30–240 min | `IMPLEMENTED_UNVERIFIED`; blocajul artificial a fost eliminat |
 | Alocare atomică | `PASS` în teste |
 | Double booking | `PASS` prin excluderi |
 | Joacă acum fără rezervare | `PARTIAL` |
-| Waitlist | `NOT IMPLEMENTED` |
-| Estimare de așteptare | `NOT IMPLEMENTED` |
-| Notificare slot disponibil | `NOT IMPLEMENTED` |
-| Expirare invitație din coadă | `NOT IMPLEMENTED` |
+| Waitlist | `IMPLEMENTED_UNVERIFIED` |
+| Estimare de așteptare | `IMPLEMENTED_UNVERIFIED` |
+| Notificare slot disponibil | `IMPLEMENTED_UNVERIFIED` |
+| Expirare invitație din coadă | `IMPLEMENTED_UNVERIFIED`, TTL 10 min |
 | Cancel booking | `PARTIAL` |
 | No-show | `PARTIAL` |
 | Abuz rezervări | `PARTIAL` |
 | Rezervare+sesiune conflict | `PASS` în teste |
 | Restart backend în sesiune | `NOT TESTED` |
 | Restart agent în sesiune | `NOT TESTED` |
-| Reconcilere reală DB↔GPU/VM | `PARTIAL` |
+| Reconcilere reală DB↔GPU/VM | `IMPLEMENTED_UNVERIFIED`; stări GPU/VM proiectate din heartbeat/catalog/sesiuni |
 | Notificare 5 min final | `PASS` în UI |
 | Cumpărare ore în sesiune | `PARTIAL` |
-| Fallback pe hardware echivalent | `PARTIAL` |
+| Fallback pe hardware echivalent | `IMPLEMENTED_UNVERIFIED`; retry după prima pregătire eșuată |
 | N+1 | `NOT REQUIRED`; riscul este asumat explicit |
 
 ## Model de capacitate
@@ -160,4 +161,8 @@ Nu este nevoie de rescriere acum. Este nevoie de contracte stabile, ownership pe
 
 ## Verdict
 
-Scheduler-ul este una dintre cele mai bune părți ale proiectului. Produsul de capacitate este incomplet. Nu se poate lansa un serviciu cu 19 sloturi fără waitlist, ETA, admission control dinamic și compensare, chiar dacă N+1 nu este cerut.
+Scheduler-ul este una dintre cele mai bune părți ale proiectului. În sursă
+există acum admission dinamic pentru toate GPU-urile sănătoase, waitlist, ETA,
+ofertă TTL, rezervări deblocate, retry și compensare. Blocajul rămas nu este
+absența software-ului, ci dovada live: 19 sesiuni simultane, concurență reală,
+restart de backend/agent și reconcilierea după un rig offline.

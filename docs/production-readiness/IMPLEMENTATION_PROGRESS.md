@@ -4,7 +4,8 @@ Ultima actualizare: **2026-12-04**
 
 ## Etapa curentă
 
-**Phase 0 — finalizare baseline și tranziție către accesul comercial.**
+**Phase 1 — hardening software implementat în sursă; urmează staging și
+validarea live.**
 
 ## Taskuri finalizate
 
@@ -20,6 +21,18 @@ Ultima actualizare: **2026-12-04**
   credențiale de test sau referințe la fișiere protejate.
 - Politica 19 GPU dinamice și bonusul de 60 minute a fost propagată în
   documentele de capacitate, scoring, juridic și compensare.
+- Stare de acces fail-closed și aprobare individuală/bulk implementate.
+- Allowlist-urile comerciale de cont au fost eliminate din admission.
+- Capacitatea comercială nu mai are plafon artificial de 14 GPU-uri.
+- Waitlist, oferte de 10 minute, poziție și estimare implementate.
+- Rezervările pot fi pregătite înainte de start și retry pe hardware echivalent.
+- Ledgerul de compensare separă refundul, bonusul și plata.
+- Compensarea este tranzacțională, idempotentă și persistentă.
+- Incidente, dashboard de capacitate și stări GPU/VM implementate.
+- Alertare rig offline și rezolvare automată implementate.
+- Monitor extern independent implementat ca artefact deployment.
+- Migrații repetate pe clona dump-ului real: 5 conturi `APPROVED`, 148
+  `PENDING`.
 
 ## Taskuri în lucru
 
@@ -30,9 +43,11 @@ Ultima actualizare: **2026-12-04**
 
 ## Taskuri rămase
 
+- Deployment în staging și validarea pe release-ul curent.
 - Copie off-host criptată a backup-ului și test de restaurare din aceasta.
-- Mediul de test reproductibil.
-- Fazele 1–7 din programul aprobat.
+- Benchmark WAN, startup, cleanup și 19 sesiuni simultane.
+- Test A→B→A pe hardware real.
+- Chaos tests aprobate și test de restaurare completă.
 
 ## Probleme descoperite
 
@@ -44,11 +59,15 @@ Ultima actualizare: **2026-12-04**
 - Politica aprobată nu rezervă hardware N+1; toate GPU-urile sănătoase sunt comercializabile, iar bonusul pentru terminare prematură este 60 min.
 - Backup-ul este protejat local, dar nu este încă suficient pentru disaster
   recovery: lipsește copia off-host criptată.
+- Implementarea nu este încă activă în producție; serviciile nu au fost
+  repornite și migrațiile nu au fost aplicate bazei live.
 
 ## Commit-uri
 
 - `e395e0b40bf16339bff79cfde827f31441095fea` — baseline live control plane.
 - `4965ea6df6167394d19a0b00841f45dcbaf2806f` — baseline v2 și rapoarte audit.
+- `74945ac52825ed617ab5d19c59ee4b23023d1e32` — hardening acces, capacitate,
+  incidente, waitlist și compensare.
 
 ## Teste și rezultate
 
@@ -58,6 +77,10 @@ Ultima actualizare: **2026-12-04**
 - Restore PostgreSQL izolat: `PASS`.
 - Row-count reconciliation: `PASS`.
 - Save Vault extraction: `PASS`.
+- Suita completă pe baza izolată `gaming_tests_hardening5`: **120 teste,
+  rezultat `OK`, 10 omise**. Testele omise nu sunt considerate reușite.
+- Migrații aplicate pe clona dump-ului de producție: `PASS`.
+- Verificare sintaxă Python și JavaScript: `PASS`.
 
 ## Benchmark-uri
 
@@ -73,8 +96,10 @@ Ultima actualizare: **2026-12-04**
 
 ## Următoarele acțiuni
 
-1. Crea commit-urile și tag-ul baseline.
-2. Documenta SHA-urile finale.
-3. Recalcula eșantioanele după versiunea live.
-4. Implementa accesul fail-closed și aprobarea administrativă.
-5. Implementa ledgerul de compensare cu bonus implicit de 60 minute.
+1. Crea un mediu staging pornit din commit-ul `74945ac`.
+2. Aplica migrațiile în ordinea documentată și rula smoke tests.
+3. Validarea aprobării unui cont sintetic până la sesiune completă.
+4. Rerula benchmark-urile pe release-ul curent.
+5. Testa alertarea reală cu mesaj marcat `TEST`.
+6. Instala monitorul extern pe un host independent.
+7. Continua cu A→B→A, 19 sesiuni și chaos testing aprobat.

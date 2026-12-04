@@ -57,7 +57,7 @@ Acest design este corect. Trebuie păstrat.
 | Fișierul de acceptare este group-writable | P1 | root/service `0600`, semnătură/audit |
 | Provider VPS poate fi indisponibil | P1 | health check extern, queue, dashboard |
 | Refund/chargeback nu are workflow | P1 | entitate refund, reconciliere, factură de storno |
-| Compensarea nu este automată | P0 | motor incident→compensation |
+| Compensarea automată a fost implementată în sursă | `IMPLEMENTED_UNVERIFIED` | drill live și notificare reală `TEST` |
 | Creditele gratuite și plătite nu au destinație contabilă separată | P1 | ledger cu `funding_type`, `expires_at`, liability |
 | Nu există obligație contractuală de sold vizibilă | P1 | raport hours paid vs free vs bonus |
 | Emailul facturii are SMTP personal | P1 | provider tranzacțional + SPF/DKIM/DMARC |
@@ -151,4 +151,8 @@ Trebuie afișat în cont și trimis prin email numai după commit, cu link la le
 
 ## Verdict
 
-Nu se pot încasa bani de la 200 de utilizatori cu promisiunea implicită că orice eșec este compensat. Plățile sunt aproape de producție; compensarea nu este.
+Nu se pot încasa bani de la 200 de utilizatori până când motorul implementat nu
+este activat și dovedit în staging/producție. Refundul, bonusul și ledgerul
+separat trec testele izolate, inclusiv idempotency și un incident cu mai mulți
+utilizatori. Lipsesc drill-ul live, emailul real marcat `TEST`, reconcilierea
+unei plăți reale și aprobarea comercială.

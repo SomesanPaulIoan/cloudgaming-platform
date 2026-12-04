@@ -45,7 +45,7 @@ Un scor mare nu compensează un P0 deschis.
 | Suport | 35 | 3 | contact există; fără proces incident/SLA |
 | Backup | 15 | 4 | backupuri ad-hoc locale |
 | Disaster recovery | 10 | 4 | fără restore curent/RPO/RTO |
-| Scalabilitate | 38 | 3 | onboarding manual, waitlist absent |
+| Scalabilitate | 38 | 3 | waitlist implementat în sursă, dar onboarding și validarea la scară lipsesc |
 | Pregătire juridică | 20 | 6 | ToS decent, licențe neconfirmate |
 | Pregătire comercială | 30 | 5 | prețuri/checkout există, modelul de acces nu |
 
@@ -98,7 +98,7 @@ Următoarele sunt hard blockers independent de scor:
 - izolare user;
 - salvări;
 - rezervări;
-- waitlist (absent);
+- waitlist (implementat în sursă, neverificat live);
 - notificări;
 - mobile/gaming support;
 - legal.

@@ -45,6 +45,8 @@ Audit efectuat la **2026-12-04**, între aproximativ 16:30 și 17:00 UTC, pe Rig
 13. [Scorecard](13_LAUNCH_READINESS_SCORECARD.md)
 14. [Plan de implementare](14_IMPLEMENTATION_PLAN.md)
 15. [Runbook ziua lansării](15_LAUNCH_DAY_RUNBOOK.md)
+16. [Baseline și rollback](16_BASELINE_AND_ROLLBACK.md)
+17. [Hardening implementat](17_IMPLEMENTED_HARDENING.md)
 
 ## Convenții de stare
 
@@ -59,4 +61,10 @@ Audit efectuat la **2026-12-04**, între aproximativ 16:30 și 17:00 UTC, pe Rig
 
 ## Verdict
 
-**NO-GO.** Platforma are componente tehnice serioase și un design bun în zonele de scheduling, izolare a bibliotecilor, idempotency comercială și streaming WebRTC, dar nu poate primi 200 de conturi aprobate și tranzacții comerciale reale mâine. Blocajele principale sunt accesul după aprobare, fiabilitatea pornirii, absența listei de așteptare și a alertării, lipsa backup-ului operațional, controlul insuficient al izolării Windows și lipsa validării juridice/licențelor.
+**NO-GO.** Platforma are componente tehnice serioase, iar etapa ulterioară
+auditului a implementat în sursă accesul fail-closed, aprobarea bulk, waitlist-ul,
+capacitatea dinamică, incidentele, alertarea și compensarea de 60 minute. Aceste
+schimbări nu sunt încă active în producție. Decizia rămâne NO-GO până la staging,
+deployment controlat, testarea pe release-ul curent, backup off-host, A→B→A,
+20 de sesiuni simultane, soak, chaos testing aprobat și validarea
+juridică/licențe.
