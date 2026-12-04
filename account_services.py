@@ -9,7 +9,7 @@ from email.policy import SMTP
 from email.utils import format_datetime, make_msgid, parseaddr
 from pathlib import Path
 
-TERMS_VERSION = "2026-11-24"
+TERMS_VERSION = "2026-12-04"
 CATALOG = (
     {"id": "rtx-4090", "name": "RTX 4090", "vram": 24, "status": "În selector",
      "description": "24 GB VRAM pentru jocuri și setări grafice solicitante."},

@@ -227,6 +227,29 @@ class AccessAndCompensationTests(unittest.TestCase):
                 "SELECT sent_at FROM incident_notifications WHERE incident_id=%s",
                 (incident,)).fetchone()["sent_at"])
 
+    def test_admin_can_resolve_incident_and_recovery_is_queued(self):
+        admin = self.account(admin=True, status="APPROVED")
+        incident = uuid4()
+        with db() as conn:
+            conn.execute("""INSERT INTO incidents
+                (id,severity,status,category,incident_key,title,summary)
+                VALUES (%s,'ERROR','OPEN','TEST',%s,'Test incident','Test')""",
+                (incident, f"resolve:{incident}"))
+            email = conn.execute("SELECT email FROM accounts WHERE id=%s", (admin,)).fetchone()["email"]
+        client = app.test_client()
+        self.assertEqual(client.post("/api/login", headers={"Origin": ORIGIN},
+                                     json={"email": email, "password": PASSWORD}).status_code, 200)
+        self.assertEqual(client.post(f"/api/admin/incidents/{incident}/resolve",
+                                     headers={"Origin": ORIGIN},
+                                     json={"resolution": "Componenta a revenit în parametri."}).status_code,
+                         200)
+        with db() as conn:
+            self.assertEqual(conn.execute("SELECT status FROM incidents WHERE id=%s",
+                                          (incident,)).fetchone()["status"], "RESOLVED")
+            self.assertIsNotNone(conn.execute(
+                "SELECT 1 FROM incident_notifications WHERE incident_id=%s AND event='RESOLVED'",
+                (incident,)).fetchone())
+
     def test_commercial_capacity_has_no_rig_count_allowlist(self):
         self.assertTrue(all(scheduling.commercial_rig_allowed(rig)
                             for rig in ("rig1", "rig2", "rig3", "rig4", "rig19")))

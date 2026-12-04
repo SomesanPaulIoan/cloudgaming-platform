@@ -479,6 +479,19 @@ def approve_access_bulk():
     return {"ok": True, "approved": approved, "count": len(approved)}
 
 
+@app.get("/api/admin/account-history/<int:account>")
+def account_history(account):
+    with db() as conn:
+        account_row = conn.execute("""SELECT id,email,access_status,access_decided_at,
+            access_reason FROM accounts WHERE id=%s""", (account,)).fetchone()
+        if not account_row:
+            abort(404, "Cont inexistent.")
+        history = conn.execute("""SELECT previous_status,status,reason,decided_by,decided_at
+            FROM account_access_status_audit WHERE account_id=%s ORDER BY decided_at DESC""",
+            (account,)).fetchall()
+    return {"account": account_row, "history": history}
+
+
 def approve_accounts(conn, accounts, administrator):
     placeholders = ",".join(["%s"] * len(accounts))
     rows = conn.execute(f"""SELECT a.id,a.access_status FROM accounts a
@@ -1911,6 +1924,23 @@ def admin_incidents():
     return {"incidents": incidents, "compensation_rules": rules}
 
 
+@app.post("/api/admin/incidents/<uuid:incident_id>/resolve")
+def resolve_incident(incident_id):
+    resolution = body().get("resolution")
+    if not isinstance(resolution, str) or not 5 <= len(resolution.strip()) <= 500:
+        abort(400, "Descrie rezolvarea în maximum 500 de caractere.")
+    with db() as conn:
+        row = conn.execute("""UPDATE incidents SET status='RESOLVED',
+            resolved_at=coalesce(resolved_at,clock_timestamp()),updated_at=clock_timestamp(),
+            recovery_result=%s WHERE id=%s AND status<>'RESOLVED' RETURNING id""",
+            (resolution.strip(), incident_id)).fetchone()
+        if not row:
+            abort(409, "Incidentul nu există sau este deja rezolvat.")
+        conn.execute("""INSERT INTO incident_notifications(incident_id,event)
+            VALUES (%s,'RESOLVED') ON CONFLICT DO NOTHING""", (incident_id,))
+    return {"ok": True}
+
+
 @app.get("/api/admin/capacity")
 def admin_capacity():
     with db() as conn:
@@ -2083,6 +2113,8 @@ if __name__ == "__main__":
         parser.error("Email sau parolă invalidă")
     with db() as connection:
         connection.execute(Path(__file__).with_name("schema.sql").read_text())
-        connection.execute("""INSERT INTO accounts(username,password,admin,email,email_verified_at)
-                           VALUES (%s,%s,true,%s,now())""",
+        connection.execute("""INSERT INTO accounts
+                           (username,password,admin,email,email_verified_at,access_status,
+                            access_decided_at,access_reason)
+                           VALUES (%s,%s,true,%s,now(),'APPROVED',now(),'Cont administrator inițial')""",
                            ("email-" + uuid4().hex, generate_password_hash(password), email))

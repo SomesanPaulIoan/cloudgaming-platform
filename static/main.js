@@ -18,6 +18,7 @@ let gpuInventory = [];
 let gameBuilds = [];
 let gameSaves = [];
 let compensationRules = [];
+let accessReviewOffset = 0;
 let selectedGame;
 let selectedBooking;
 const gameTitles = {730: 'Counter-Strike 2', 271590: 'GTA V Legacy', 3240220: 'GTA V Enhanced'};
@@ -469,12 +470,16 @@ async function refreshAccessRequests() {
   const list = byId('access-requests');
   if (!list) return;
   const query = byId('access-review-search')?.value.trim() || '';
-  const requests = await api('access-review?q=' + encodeURIComponent(query) + '&limit=100');
+  const pageSize = 50;
+  const requests = await api('access-review?q=' + encodeURIComponent(query)
+    + '&limit=' + pageSize + '&offset=' + accessReviewOffset);
   const count = byId('access-review-count');
   if (count) {
     const verified = requests.filter(request => request.verified).length;
     count.textContent = verified + ' gata de aprobare · ' + (requests.length - verified) + ' așteaptă confirmarea';
   }
+  byId('access-review-prev').disabled = accessReviewOffset === 0;
+  byId('access-review-next').disabled = requests.length < pageSize;
   list.replaceChildren(...(requests.length ? requests.map(request => {
     const item = row(request.email, request.message,
       request.verified ? 'Email confirmat' : 'Așteaptă confirmarea emailului');
@@ -507,9 +512,18 @@ async function refreshAccessRequests() {
 }
 
 byId('access-review-search')?.addEventListener('input', () => {
+  accessReviewOffset = 0;
   clearTimeout(byId('access-review-search').searchTimer);
   byId('access-review-search').searchTimer = setTimeout(
     () => refreshAccessRequests().catch(error => notice(error.message, 'access-review-message')), 250);
+});
+byId('access-review-prev')?.addEventListener('click', () => {
+  accessReviewOffset = Math.max(0, accessReviewOffset - 50);
+  refreshAccessRequests().catch(error => notice(error.message, 'access-review-message'));
+});
+byId('access-review-next')?.addEventListener('click', () => {
+  accessReviewOffset += 50;
+  refreshAccessRequests().catch(error => notice(error.message, 'access-review-message'));
 });
 byId('access-review-bulk')?.addEventListener('click', async event => {
   const button = event.currentTarget;
@@ -573,12 +587,27 @@ async function refreshAdmin() {
   if (incidentList) {
     const {incidents, compensation_rules: rules} = await api('admin/incidents');
     compensationRules = rules;
-    incidentList.replaceChildren(...(incidents.length ? incidents.map(incident =>
-      row(incident.title,
+    incidentList.replaceChildren(...(incidents.length ? incidents.map(incident => {
+      const item = row(incident.title,
         date.format(new Date(incident.opened_at)) + ' · ' + incident.affected_users
           + ' utilizatori · bonus ' + formatTime(incident.bonus_seconds),
-        incident.severity + ' · ' + incident.status))
-      : [row('Niciun incident înregistrat', '', '')]));
+        incident.severity + ' · ' + incident.status);
+      if (incident.status !== 'RESOLVED' && profile.admin) {
+        const resolve = document.createElement('button');
+        resolve.type = 'button';
+        resolve.className = 'button button-quiet';
+        resolve.textContent = 'Marchează rezolvat';
+        resolve.addEventListener('click', async () => {
+          const resolution = prompt('Descrie rezolvarea incidentului:');
+          if (!resolution) return;
+          await api('admin/incidents/' + incident.id + '/resolve', {resolution});
+          notice('Incidentul a fost marcat ca rezolvat.', 'notice');
+          await refreshAdmin();
+        });
+        item.append(resolve);
+      }
+      return item;
+    }) : [row('Niciun incident înregistrat', '', '')]));
     const ruleSelect = byId('compensation-rule-code');
     if (ruleSelect) {
       ruleSelect.replaceChildren(...rules.map(rule =>
