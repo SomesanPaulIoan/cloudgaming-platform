@@ -28,11 +28,11 @@ Există trei surse care trebuie reconciliate înainte de orice implementare:
 
 | Sursă | Rol | Problemă |
 |---|---|---|
-| `cloudgaming-v2` | dezvoltare, teste, player, worker Windows, release-uri | commit `da7173f`, tag r5 |
-| `private-cloud-gaming` | control plane public/privat, bază de date, plăți, ingress | commit `1540d9e`, tag r5 |
+| `cloudgaming-v2` | dezvoltare, teste, player, worker Windows, release-uri | tag r5 |
+| `private-cloud-gaming` | control plane public/privat, bază de date, plăți, ingress | tag r5 |
 | `/opt/cloudgaming-windows-all-20261204T2205Z` | runtime canary pe Rig 2 `warm01` | 601 fișiere, SHA-256 verificat |
 
-Control plane-ul public şi intern a fost reîncărcat din `1540d9e`. Slotul
+Control plane-ul public şi intern a fost reîncărcat din tag-ul r5. Slotul
 canary Rig 2 `warm01` rulează pachetul construit din `74005ea`. Celelalte 18
 VM-uri rulează în continuare pachetul anterior `20261204T2036Z`; trecerea lor
 este blocată de autentificarea SSH către Rig 1, 3 şi 4.

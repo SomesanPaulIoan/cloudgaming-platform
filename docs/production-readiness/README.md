@@ -17,10 +17,10 @@ Dovada curentă este în
 | Element | Valoare |
 |---|---|
 | Worktree auditat | `cloudgaming-v2` |
-| Commit Git worktree / tag | `da7173f` / `production-hardening-20261204-r5` |
+| Tag Git worktree | `production-hardening-20261204-r5` |
 | Worktree `cloudgaming-v2` | curat la ultima verificare |
 | Sursa control plane live | `/home/paul-ioan-somesan-rig-ai-2/private-cloud-gaming` |
-| Commit control plane live | `1540d9e`, tag `production-hardening-20261204-r5-control-plane` |
+| Tag control plane live | `production-hardening-20261204-r5-control-plane` |
 | Release Windows canary | `/opt/cloudgaming-windows-all-20261204T2205Z` |
 | Verificare release | `SHA256SUMS` verificat pe Rig 2; celelalte hosturi aşteaptă acces SSH |
 | Domeniu public | `https://cloudgaming.ro` |

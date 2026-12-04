@@ -13,8 +13,8 @@ toate hosturile și validarea juridică/licențele.
 
 | Componentă | Versiune / dovadă |
 |---|---|
-| Control plane | commit `1540d9e`, tag `production-hardening-20261204-r5-control-plane` |
-| Windows worker source | pachetul din commit `74005ea`; stare repo/tag `da7173f` / `production-hardening-20261204-r5` |
+| Control plane | tag `production-hardening-20261204-r5-control-plane` |
+| Windows worker source | pachetul din commit `74005ea`; repo/tag `production-hardening-20261204-r5` |
 | UI compensation/artwork | commit `69533fc`, inclus în control plane |
 | Audit / release tag v2 | `production-hardening-20261204-r4` |
 | Pachet Windows canary | `/opt/cloudgaming-windows-all-20261204T2205Z` |
