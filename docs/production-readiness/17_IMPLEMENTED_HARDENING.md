@@ -97,6 +97,8 @@ Valoarea implicită este configurabilă din dashboard între 0 și 240 minute.
   comercială;
 - un incident `RIG_OFFLINE` este deschis o singură dată și rezolvat automat
   când heartbeat-ul revine;
+- administratorul poate închide un incident cu rezoluție auditată, iar
+  notificarea `RESOLVED` este pusă în coada de email;
 - emailurile folosesc subiectul
   `Eroare critica la cloudgaming.ro {descriere}`;
 - notificările conțin utilizatorii, sesiunile, capacitatea, refundul, bonusul,
@@ -114,7 +116,7 @@ Valoarea implicită este configurabilă din dashboard între 0 și 240 minute.
 Rezultat pe o bază PostgreSQL goală și izolată, release curent:
 
 ```text
-Ran 122 tests
+Ran 123 tests
 OK
 skipped 10
 ```
@@ -135,6 +137,11 @@ Testele noi acoperă:
 - monitor extern, deduplicare și recovery.
 - alertă de certificat HTTPS aproape de expirare și recovery.
 - metrici de tranziție pentru startup și cleanup.
+- închidere manuală de incident cu notificare de recovery.
+
+Termenii comerciali au fost actualizați la versiunea `2026-12-04` pentru
+aprobarea manuală, capacitatea dinamică, lista de așteptare și compensația de
+60 minute. Textul rămâne supus validării avocatului.
 
 Smoke test WSGI într-un proces izolat, conectat la clona DB restaurată:
 

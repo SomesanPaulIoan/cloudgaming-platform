@@ -47,6 +47,7 @@ Audit efectuat la **2026-12-04**, între aproximativ 16:30 și 17:00 UTC, pe Rig
 15. [Runbook ziua lansării](15_LAUNCH_DAY_RUNBOOK.md)
 16. [Baseline și rollback](16_BASELINE_AND_ROLLBACK.md)
 17. [Hardening implementat](17_IMPLEMENTED_HARDENING.md)
+18. [Staging și activare controlată](18_HARDENING_STAGING_DEPLOYMENT.md)
 
 ## Convenții de stare
 

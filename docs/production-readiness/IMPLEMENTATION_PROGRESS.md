@@ -77,7 +77,7 @@ validarea live.**
 - Restore PostgreSQL izolat: `PASS`.
 - Row-count reconciliation: `PASS`.
 - Save Vault extraction: `PASS`.
-- Suita completă pe baza izolată `gaming_tests_hardening7`: **122 teste,
+- Suita completă pe baza izolată `gaming_tests_hardening8`: **123 teste,
   rezultat `OK`, 10 omise**. Testele omise nu sunt considerate reușite.
 - Migrații aplicate pe clona dump-ului de producție: `PASS`.
 - Verificare sintaxă Python și JavaScript: `PASS`.
