@@ -56,6 +56,7 @@ window.CloudGamingWindowsPlayer = (() => {
     const byType = {};
     const byProtocol = {};
     const byFamily = {};
+    const ports = new Set();
     for (const line of (sdp || '').split(/\r?\n/)) {
       if (!line.startsWith('a=candidate:')) continue;
       const fields = line.split(/\s+/);
@@ -67,8 +68,9 @@ window.CloudGamingWindowsPlayer = (() => {
       byProtocol[protocol] = (byProtocol[protocol] || 0) + 1;
       const family = address.includes(':') ? 'IPv6' : 'IPv4';
       byFamily[family] = (byFamily[family] || 0) + 1;
+      if (protocol === 'udp' && /^\d{1,5}$/.test(fields[5] || '')) ports.add(Number(fields[5]));
     }
-    return {byType, byProtocol, byFamily};
+    return {byType, byProtocol, byFamily, ports:[...ports].sort((left, right) => left - right)};
   }
 
   function acceptsGoldenVideo(sdp) {
