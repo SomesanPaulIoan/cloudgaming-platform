@@ -126,7 +126,8 @@ def parked_gpu(gpu, registry, gid, *, host_mining=False):
                 namespace = f"pcg-staging-{item.session}"
                 if namespace in subprocess.check_output(["ip", "netns", "list"], text=True):
                     subprocess.run(["ip", "netns", "delete", namespace], timeout=20)
-            gpu = PilotGPU.recover(gpu.journal, rig=gpu.rig)
+            gpu = PilotGPU.recover(gpu.journal, rig=gpu.rig,
+                                   approved_boot=gpu.approved_boot)
             gpu.restore(restart_miner if host_mining else None)
             for attempt in range(60 if host_mining else 1):
                 try:

@@ -60,9 +60,9 @@ class PilotGPU:
             os.close(parent)
 
     @classmethod
-    def recover(cls, journal, *, rig="rig4"):
+    def recover(cls, journal, *, rig="rig4", approved_boot=False):
         state = json.loads(journal.read_text())
-        gpu = cls(state["bdf"], journal, rig)
+        gpu = cls(state["bdf"], journal, rig, approved_boot=approved_boot)
         detached = [tuple(item) for item in state["detached"]]
         if detached != list(gpu.devices())[:len(detached)] or type(state["miner_stopped"]) is not bool:
             raise RuntimeError("Invalid recovery journal")
