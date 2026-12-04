@@ -471,6 +471,12 @@ public sealed class PilotGst : IDisposable
         {
             SetUIntProperty(agent, "min-rtp-port", (uint)minPort, IntPtr.Zero);
             SetUIntProperty(agent, "max-rtp-port", (uint)maxPort, IntPtr.Zero);
+            uint actualMin, actualMax;
+            GetUIntProperty(agent, "min-rtp-port", out actualMin, IntPtr.Zero);
+            GetUIntProperty(agent, "max-rtp-port", out actualMax, IntPtr.Zero);
+            if (actualMin != (uint)minPort || actualMax != (uint)maxPort)
+                throw new InvalidOperationException(
+                    "WebRTC ICE ignored the authorized UDP port range.");
             Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
                 "QA direct ICE UDP port range {0}-{1}", minPort, maxPort));
         }
