@@ -15,6 +15,15 @@ def load_monitor():
 
 
 class ExternalMonitorTests(unittest.TestCase):
+    def test_self_test_is_clearly_marked(self):
+        monitor = load_monitor()
+        sent = []
+        with patch.dict(os.environ, SMTP_FROM="CloudGaming.ro <alerts@example.test>"):
+            monitor.self_test("admin@example.test", send_fn=sent.append)
+        self.assertEqual(sent[0]["Subject"],
+                         "Eroare critica la cloudgaming.ro TEST monitor extern")
+        self.assertIn("TEST al monitorului", sent[0].get_content())
+
     def test_three_failures_alert_once_then_recovery_is_sent(self):
         monitor = load_monitor()
         sent = []

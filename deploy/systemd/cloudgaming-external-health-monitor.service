@@ -5,7 +5,13 @@ Wants=network-online.target
 
 [Service]
 Type=oneshot
-WorkingDirectory=%h/cloudgaming-external/private-cloud-gaming
-EnvironmentFile=%h/.config/cloudgaming/external-monitor.env
-ExecStart=%h/cloudgaming-external/private-cloud-gaming/.venv/bin/python scripts/external-health-monitor.py
+User=paul-ioan-somesan-rig-ai-4
+Group=paul-ioan-somesan-rig-ai-4
+WorkingDirectory=/opt/cloudgaming-external/private-cloud-gaming
+Environment=PYTHONPATH=/opt/cloudgaming-external/private-cloud-gaming
+EnvironmentFile=/etc/cloudgaming-external-monitor.env
+LoadCredential=smtp-password:/etc/cloudgaming-external-monitor/smtp-password
+StateDirectory=cloudgaming-external-monitor
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -B scripts/external-health-monitor.py
 UMask=0077

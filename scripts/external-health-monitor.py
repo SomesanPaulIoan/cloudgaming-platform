@@ -63,11 +63,17 @@ def save_state(path, state):
     temporary.replace(target)
 
 
-def message(recipient, *, recovery):
+def message(recipient, *, recovery, test=False):
     value = EmailMessage()
     value["From"] = os.environ["SMTP_FROM"]
     value["To"] = recipient
-    if recovery:
+    if test:
+        value["Subject"] = "Eroare critica la cloudgaming.ro TEST monitor extern"
+        value.set_content(
+            "TEST al monitorului independent CloudGaming.ro.\n"
+            "Livrarea confirmă că alertarea poate porni de pe hostul extern."
+        )
+    elif recovery:
         value["Subject"] = "CloudGaming.ro — serviciu restabilit"
         value.set_content("Monitorizarea externă confirmă că https://cloudgaming.ro răspunde din nou.")
     else:
@@ -78,6 +84,10 @@ def message(recipient, *, recovery):
             "Alerta este deduplicată și va fi retrimisă doar la intervale controlate."
         )
     return value
+
+
+def self_test(recipient, *, send_fn=send_mail):
+    send_fn(message(recipient, recovery=False, test=True))
 
 
 def certificate_message(recipient, days, *, renewed=False):
@@ -132,4 +142,7 @@ if __name__ == "__main__":
         raise SystemExit("PCG_ALERT_NOTIFICATION_TO is invalid")
     state_path = os.environ.get("PCG_EXTERNAL_MONITOR_STATE",
                                 "/var/lib/cloudgaming-external-monitor/state.json")
-    check(state_path=state_path, url=monitor_url, recipient=recipient)
+    if os.environ.get("PCG_EXTERNAL_MONITOR_SELF_TEST") == "1":
+        self_test(recipient)
+    else:
+        check(state_path=state_path, url=monitor_url, recipient=recipient)
