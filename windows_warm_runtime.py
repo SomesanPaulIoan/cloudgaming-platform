@@ -156,13 +156,14 @@ for ($attempt = 0; $attempt -lt 20; $attempt++) {{
 class WindowsWarmRuntime:
     def __init__(self, runtime, seat, profiles, guest, subnet, save_upstream, *,
                  profile_bus, library_bus, games, qemu_uid, qemu_gid, verify_owner,
-                 idle_username, username):
+                 idle_username, username, ice_port_range=None):
         self.runtime = runtime
         self.seat = seat
         self.profiles = profiles
         self.guest = guest
         self.idle_username = idle_username
         self.username = username
+        self.ice_port_range = ice_port_range
         self.subnet = subnet
         self.save_upstream = save_upstream
         self.profile_bus = profile_bus
@@ -269,8 +270,12 @@ class WindowsWarmLease:
                 steam_selected - console_ready, monotonic() - steam_selected,
                 monotonic() - started)
         self.volume.verify_user_profile(self.username, portable=True)
+        ice_port_range = getattr(host, "ice_port_range", None)
+        if not isinstance(ice_port_range, tuple):
+            ice_port_range = None
         return WindowsSender(
-            host.runtime, self.username, host.subnet, app_id=self.app_id), network
+            host.runtime, self.username, host.subnet, app_id=self.app_id,
+            ice_port_range=ice_port_range), network
 
     def launch_game(self):
         if not self._owns_network(self.session):

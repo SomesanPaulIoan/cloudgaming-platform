@@ -32,10 +32,16 @@ param(
     [switch]$PilotOpus10ms,
     [switch]$PilotWhipVideoUnsynced,
     [switch]$PilotDataChannel,
+    [ValidateRange(0,65535)][int]$IceMinPort = 0,
+    [ValidateRange(0,65535)][int]$IceMaxPort = 0,
     [ValidateRange(-1,15)][int]$AdapterIndex = -1,
     [ValidateRange(90,14700)][int]$DurationSeconds = 90
 )
 $ErrorActionPreference = 'Stop'
+if (($IceMinPort -eq 0) -ne ($IceMaxPort -eq 0) -or
+    ($IceMinPort -ne 0 -and ($IceMinPort -lt 1024 -or $IceMinPort -gt $IceMaxPort))) {
+    throw 'Invalid WebRTC UDP port range.'
+}
 if (($PilotWidth -eq 1920 -and $PilotHeight -ne 1080) -or
     ($PilotWidth -eq 2560 -and $PilotHeight -ne 1440)) {
     throw 'Unsupported customer display resolution.'
@@ -407,6 +413,10 @@ try {
         $pipeline += @('-PilotStopEvent', $stopEventName)
     }
     Trace-Startup 'sender-starting'
+    if ($IceMinPort) {
+        $env:PCG_WEBRTC_PORT_MIN = [string]$IceMinPort
+        $env:PCG_WEBRTC_PORT_MAX = [string]$IceMaxPort
+    }
     $proc = Start-Process -FilePath $program -ArgumentList $pipeline -NoNewWindow -PassThru -RedirectStandardError $probeLog -RedirectStandardOutput $stdout
     Trace-Startup 'sender-started'
 } finally {

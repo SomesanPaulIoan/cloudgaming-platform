@@ -1,13 +1,25 @@
 import os
+from ipaddress import IPv4Network
 from unittest import TestCase
 from unittest.mock import Mock, patch
 
-from staging_topology import RIG_SLOTS
+from staging_topology import RIG_SLOTS, WEBRTC_UDP_PORT_RANGES
 from windows_customer_stream import cs2_build, persistent_account, private_slots
-from windows_sender import cs2_media_profile
+from windows_sender import WindowsSender, cs2_media_profile
 
 
 class WindowsCS2PilotTests(TestCase):
+    def test_webrtc_media_uses_the_rig_transport_port_ranges(self):
+        self.assertEqual(WEBRTC_UDP_PORT_RANGES, {
+            "rig1": (50000, 50999),
+            "rig2": (51000, 51999),
+            "rig3": (52000, 52999),
+            "rig4": (50000, 50999),
+        })
+        with self.assertRaisesRegex(ValueError, "port range"):
+            WindowsSender(None, "pcg-client", IPv4Network("172.31.22.0/30"),
+                          ice_port_range=(51999, 51000))
+
     def test_warm_gta_uses_the_portable_profile_home(self):
         from windows_interactive import WindowsInteractiveSeat
 

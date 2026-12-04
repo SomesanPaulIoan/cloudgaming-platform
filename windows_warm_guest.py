@@ -145,7 +145,11 @@ class _CustomerLease:
         self.setup = setup
         self.app_id = app_id
         self.token = uuid4()
-        self.sender = WindowsSender(host.runtime, username, host.egress)
+        ice_port_range = getattr(host, "ice_port_range", None)
+        if not isinstance(ice_port_range, tuple):
+            ice_port_range = None
+        self.sender = WindowsSender(host.runtime, username, host.egress,
+                                    ice_port_range=ice_port_range)
         self.interactive = WindowsInteractiveSeat(
             username, lambda *_: self.sender.stop(),
             home=r"P:\Profile\Windows",
@@ -286,7 +290,11 @@ class _CS2CustomerLease:
         self.username = username
         self.setup = setup
         self.app_id = app_id
-        self.sender = WindowsSender(host.runtime, username, host.egress, app_id=730)
+        ice_port_range = getattr(host, "ice_port_range", None)
+        if not isinstance(ice_port_range, tuple):
+            ice_port_range = None
+        self.sender = WindowsSender(host.runtime, username, host.egress, app_id=730,
+                                    ice_port_range=ice_port_range)
         self.interactive = WindowsInteractiveSeat(
             username, lambda *_: self.sender.stop(),
             home=r"P:\Profile\Windows",

@@ -25,7 +25,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from game_vault import PILOT_BUILD
 from multi_vm import Budget, Request, Slot
 from multi_vm_leases import LocalLeases
-from staging_topology import RIG_SLOTS, session_media_port, session_subnet
+from staging_topology import RIG_SLOTS, WEBRTC_UDP_PORT_RANGES, session_media_port, session_subnet
 from staging_vfio import PilotGPU
 from windows_catalog_worker import WindowsCatalogWorker, prepare_catalog_guest, prepare_cs2_guest
 from windows_golden import inspect
@@ -375,7 +375,8 @@ if ($active.Count -ne 1) {
                                           library_bus="warmusb.0",
                                           games=games, qemu_uid=identity.pw_uid,
                                           qemu_gid=qemu_gid, verify_owner=verify_owner,
-                                          idle_username=idle_user, username=username)
+                                          idle_username=idle_user, username=username,
+                                          ice_port_range=WEBRTC_UDP_PORT_RANGES[rig])
                 mining.start_idle(machine, 1)
                 return warm
 

@@ -50,7 +50,7 @@ def cs2_media_profile():
 
 
 class WindowsSender:
-    def __init__(self, runtime, username, egress, *, app_id=3240220):
+    def __init__(self, runtime, username, egress, *, app_id=3240220, ice_port_range=None):
         if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", username):
             raise ValueError("Expected the limited Windows username")
         if (not isinstance(egress, IPv4Network) or egress.prefixlen != 30
@@ -61,7 +61,13 @@ class WindowsSender:
         self.egress = egress
         if app_id not in (3240220, 730):
             raise ValueError("Unsupported Windows catalog title")
+        if ice_port_range is not None:
+            if (not isinstance(ice_port_range, tuple) or len(ice_port_range) != 2
+                    or any(type(port) is not int for port in ice_port_range)
+                    or not 1024 <= ice_port_range[0] <= ice_port_range[1] <= 65535):
+                raise ValueError("Invalid WebRTC UDP port range")
         self.app_id = app_id
+        self.ice_port_range = ice_port_range
 
     def invoke(self, code, *, boot_timeout=20, command_timeout=25):
         command = "$ErrorActionPreference='Stop';" + code
@@ -651,6 +657,8 @@ $folders = @"
                 f'{"-PilotSeparateAudioSync " if media["PCG_CS2_SEPARATE_AUDIO_SYNC"] else ""}'
                 f'-PilotWidth {media["PCG_CS2_WIDTH"]} '
                 f'-PilotHeight {media["PCG_CS2_HEIGHT"]} -DurationSeconds {duration}')
+        if self.ice_port_range:
+            args += f' -IceMinPort {self.ice_port_range[0]} -IceMaxPort {self.ice_port_range[1]}'
         command = f"""
 $principal = Get-LocalUser -Name '{self.username}'
 if (!$principal.Enabled -or $principal.SID -in @((Get-LocalGroupMember -SID 'S-1-5-32-544').SID)) {{

@@ -46,6 +46,13 @@ RIG_SLOTS = {
     },
 }
 
+WEBRTC_UDP_PORT_RANGES = {
+    "rig1": (50000, 50999),
+    "rig2": (51000, 51999),
+    "rig3": (52000, 52999),
+    "rig4": (50000, 50999),
+}
+
 
 def pci_blockers(pci_devices, bdf, slot, *, can_limit_reset=False, allow_boot=False):
     if slot.quarantine_reason:

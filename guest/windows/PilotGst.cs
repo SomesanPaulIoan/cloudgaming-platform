@@ -88,6 +88,8 @@ public sealed class PilotGst : IDisposable
         IntPtr obj, string property, out long value, IntPtr end);
     [DllImport(GObject, CallingConvention=C, EntryPoint="g_object_set")] static extern void SetIntProperty(
         IntPtr obj, string property, int value, IntPtr end);
+    [DllImport(GObject, CallingConvention=C, EntryPoint="g_object_set")] static extern void SetUIntProperty(
+        IntPtr obj, string property, uint value, IntPtr end);
     [DllImport(GObject, CallingConvention=C, EntryPoint="g_object_set")] static extern void SetStringProperty(
         IntPtr obj, string property, string value, IntPtr end);
     [DllImport(GObject, CallingConvention=C)] static extern int g_type_check_instance_is_a(IntPtr instance, UIntPtr type);
@@ -382,6 +384,7 @@ public sealed class PilotGst : IDisposable
         {
             if (peer == IntPtr.Zero || pay == IntPtr.Zero)
                 throw new InvalidOperationException("Direct sender or packetizer is missing.");
+            ConfigureIcePortRange(peer);
             directPacer = gst_element_factory_make("rtpgccbwe", "rtpgccbwe_direct");
             if (directPacer == IntPtr.Zero)
                 throw new InvalidOperationException("GCC is required for the direct sender.");
@@ -450,6 +453,28 @@ public sealed class PilotGst : IDisposable
             if (pay != IntPtr.Zero) g_object_unref(pay);
             if (peer != IntPtr.Zero) g_object_unref(peer);
         }
+    }
+
+    static void ConfigureIcePortRange(IntPtr peer)
+    {
+        string minimum = Environment.GetEnvironmentVariable("PCG_WEBRTC_PORT_MIN");
+        string maximum = Environment.GetEnvironmentVariable("PCG_WEBRTC_PORT_MAX");
+        if (String.IsNullOrEmpty(minimum) && String.IsNullOrEmpty(maximum)) return;
+        int minPort, maxPort;
+        if (!Int32.TryParse(minimum, out minPort) || !Int32.TryParse(maximum, out maxPort) ||
+            minPort < 1024 || minPort > maxPort || maxPort > 65535)
+            throw new InvalidOperationException("Invalid authorized WebRTC UDP port range.");
+        IntPtr agent;
+        g_object_get(peer, "ice-agent", out agent, IntPtr.Zero);
+        if (agent == IntPtr.Zero) throw new InvalidOperationException("WebRTC ICE agent is unavailable.");
+        try
+        {
+            SetUIntProperty(agent, "min-rtp-port", (uint)minPort, IntPtr.Zero);
+            SetUIntProperty(agent, "max-rtp-port", (uint)maxPort, IntPtr.Zero);
+            Console.WriteLine(string.Format(CultureInfo.InvariantCulture,
+                "QA direct ICE UDP port range {0}-{1}", minPort, maxPort));
+        }
+        finally { g_object_unref(agent); }
     }
 
     static void RequirePromise(IntPtr promise)
