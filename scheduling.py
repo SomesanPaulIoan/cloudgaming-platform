@@ -16,7 +16,7 @@ ELIGIBLE = """
     SELECT r.rig,r.gpu,i.model,r.equivalence_group FROM browser_rigs r
     JOIN gpu_inventory i USING (rig,gpu)
     WHERE r.heartbeat>clock_timestamp()-interval '20 seconds'
-      AND (r.available OR EXISTS (SELECT 1 FROM sessions s WHERE s.rig=r.rig AND s.gpu=r.gpu
+      AND (r.available OR r.windows_catalog OR EXISTS (SELECT 1 FROM sessions s WHERE s.rig=r.rig AND s.gpu=r.gpu
           AND s.state IN ('READY','DISCONNECTED')))
       AND (i.boot_vga IS DISTINCT FROM true OR r.boot_passthrough_validated)
       AND EXISTS (SELECT 1 FROM game_library_builds l

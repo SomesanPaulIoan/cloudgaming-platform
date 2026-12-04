@@ -445,8 +445,9 @@ async function refresh() {
     setAccount(account);
     renderSessions(sessions);
     renderInventory();
-    const compensation = sessions.find(session => session.compensation_claim_id &&
-      ['POSTED', 'NOTIFIED'].includes(session.compensation_status));
+    const compensation = sessions.find(session => session.compensation_claim_id
+      && ['POSTED', 'NOTIFIED'].includes(session.compensation_status)
+      && (session.refund_seconds > 0 || session.bonus_seconds > 0));
     if (compensation) {
       const acknowledged = 'cloudgaming-compensation-' + compensation.compensation_claim_id;
       if (!localStorage.getItem(acknowledged)) {

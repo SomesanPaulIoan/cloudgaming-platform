@@ -81,7 +81,7 @@ def send_access_approved(address):
         "disponibil în cont și poți începe o sesiune direct din browser.\n\n"
         "Accesul rămâne supus disponibilității normale a infrastructurii, soldului "
         "și regulilor de securitate.\n\n"
-        f"Intră în cont: {os.environ['APP_ORIGIN']}/conectare\n"
+        f"Intră în cont: {os.environ.get('APP_ORIGIN', 'https://cloudgaming.ro')}/conectare\n"
     )
     send_mail(message)
 

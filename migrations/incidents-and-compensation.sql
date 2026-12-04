@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS compensation_rules (
 );
 INSERT INTO compensation_rules(code,cause_class,description,bonus_seconds)
 VALUES
- ('SESSION_NOT_STARTED','PLATFORM','Sesiunea nu a devenit utilizabilă',0),
+ ('SESSION_NOT_STARTED','PLATFORM','Sesiunea nu a devenit utilizabilă',3600),
  ('SESSION_PREMATURE_TECHNICAL','PLATFORM','Sesiune închisă prematur din cauză tehnică',3600),
  ('SESSION_PREMATURE_UNKNOWN','UNKNOWN','Sesiune închisă prematur, cauză necunoscută',3600),
  ('BOOKING_PLATFORM_FAILURE','PLATFORM','Rezervare neonorată din vina platformei',3600)

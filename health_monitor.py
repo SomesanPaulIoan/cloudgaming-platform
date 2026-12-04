@@ -62,7 +62,7 @@ def sweep(conn):
 def reconcile_assets(conn):
     """Project real worker/session/catalog evidence into the GPU and VM state model."""
     rows = conn.execute("""SELECT i.rig,i.gpu,r.rig IS NOT NULL AS registered,
-               coalesce(r.available,false) AS available,r.heartbeat,
+               coalesce(r.available,false) OR coalesce(r.windows_catalog,false) AS available,r.heartbeat,
                w.state AS catalog_state,w.last_seen AS catalog_seen,
                EXISTS (SELECT 1 FROM sessions s WHERE s.rig=i.rig AND s.gpu=i.gpu
                        AND s.state IN ('ALLOCATING','STOPPING_MINER','PREPARING_GPU',

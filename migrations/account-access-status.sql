@@ -22,6 +22,15 @@ CREATE TABLE IF NOT EXISTS account_access_status_bootstrap (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
     applied_at timestamptz NOT NULL DEFAULT clock_timestamp()
 );
+CREATE TABLE IF NOT EXISTS account_approved_notifications (
+    account_id bigint PRIMARY KEY REFERENCES accounts ON DELETE CASCADE,
+    queued_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    next_attempt_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    attempts integer NOT NULL DEFAULT 0,
+    sent_at timestamptz
+);
+CREATE INDEX IF NOT EXISTS account_approved_notifications_due
+ ON account_approved_notifications(next_attempt_at) WHERE sent_at IS NULL;
 
 -- Existing admins and explicitly approved requests are the only historical
 -- accounts approved automatically. All other accounts remain fail-closed.

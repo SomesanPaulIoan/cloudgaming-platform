@@ -14,7 +14,8 @@ def available_slots(conn, app_id):
         FROM windows_catalog_slots w JOIN browser_rigs r USING (rig,gpu)
         WHERE %s=ANY(w.apps) AND w.state='idle'
           AND w.last_seen>clock_timestamp()-interval '15 seconds'
-          AND r.available AND r.heartbeat>clock_timestamp()-interval '20 seconds'
+          AND (r.available OR r.windows_catalog)
+          AND r.heartbeat>clock_timestamp()-interval '20 seconds'
         ORDER BY w.rig,w.gpu""", (app_id,)).fetchall()
 
 

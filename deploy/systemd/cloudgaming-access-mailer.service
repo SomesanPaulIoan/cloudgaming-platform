@@ -12,6 +12,7 @@ Environment=SMTP_PORT=465
 Environment=SMTP_USER=zecelainfo@gmail.com
 Environment="SMTP_FROM=CloudGaming.ro <zecelainfo@gmail.com>"
 Environment="PCG_ALERT_NOTIFICATION_TO=paul.somesan02@gmail.com"
+Environment=APP_ORIGIN=https://cloudgaming.ro
 LoadCredential=smtp-password:%h/.config/cloudgaming/domain-smtp-password
 Restart=on-failure
 RestartSec=15s

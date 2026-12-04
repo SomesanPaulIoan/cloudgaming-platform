@@ -131,6 +131,33 @@ class AccessAndCompensationTests(unittest.TestCase):
                          "Actualizare importantă despre sesiunea ta CloudGaming.ro")
         self.assertIn("Timp bonus oferit: 60 minute", message.get_content())
 
+    def test_failure_before_first_frame_is_not_billed_but_grants_sixty_minutes(self):
+        account = self.account(status="APPROVED")
+        session = uuid4()
+        with db() as conn:
+            conn.execute("""INSERT INTO sessions
+                (id,account_id,rig,gpu,state)
+                VALUES (%s,%s,'fixture-rig','GPU-%s','REQUESTED')""",
+                (session, account, uuid4()))
+            transition(conn, session, "STOPPING", reason="Fluxul media nu a pornit")
+            transition(conn, session, "CLEANING")
+            self.assertEqual(settle(conn, session, "FAILED", cleanup_confirmed=True), 0)
+            claim = conn.execute("""SELECT rule_code,cause_class,refund_seconds,bonus_seconds,status
+                FROM compensation_claims WHERE session_id=%s""", (session,)).fetchone()
+            self.assertEqual(claim, {
+                "rule_code": "SESSION_NOT_STARTED",
+                "cause_class": "PLATFORM",
+                "refund_seconds": 0,
+                "bonus_seconds": 3600,
+                "status": "POSTED",
+            })
+            self.assertEqual(conn.execute("""SELECT kind,delta,funding_type
+                FROM ledger WHERE account_id=%s""", (account,)).fetchall(),
+                [{"kind": "COMPENSATION", "delta": 3600, "funding_type": "BONUS"}])
+            self.assertEqual(settle(conn, session, "FAILED", cleanup_confirmed=True), 0)
+            self.assertEqual(conn.execute("""SELECT count(*) AS count FROM compensation_claims
+                WHERE session_id=%s""", (session,)).fetchone()["count"], 1)
+
     def test_one_fault_creates_individual_claims_for_each_user(self):
         rig, gpu = f"rig-{uuid4()}", f"GPU-{uuid4()}"
         accounts = [self.account(status="APPROVED"), self.account(status="APPROVED")]
@@ -303,7 +330,8 @@ class AccessAndCompensationTests(unittest.TestCase):
             offered = waitlist.offer_next(conn)
             self.assertEqual((offered["account_id"], offered["rig"], offered["gpu"]),
                              (first, rig, gpu))
-            with patch.dict(os.environ, PCG_WINDOWS_CUSTOMER_STREAM="1"):
+            with patch.dict(os.environ, PCG_WINDOWS_CUSTOMER_STREAM="1",
+                            PCG_WINDOWS_CUSTOMER_ACCOUNTS="1,157"):
                 self.assertIn((rig, gpu), private_slots(conn, first, 3240220))
                 self.assertNotIn((rig, gpu), private_slots(conn, second, 3240220))
             waitlist.enqueue(conn, second, 3240220)

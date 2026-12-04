@@ -23,13 +23,21 @@ def record_session_failure(conn, row, billed):
     if row["state"] != "FAILED":
         return None
     usable = row["ready_at"] is not None
+    if row["booking_id"] and not usable:
+        # An unfulfilled reservation is compensated once by
+        # record_booking_failure after the bounded retry path. Compensating
+        # each failed attempt would multiply the bonus for one reservation.
+        return None
     rule_code = "SESSION_PREMATURE_TECHNICAL" if usable else "SESSION_NOT_STARTED"
     rule = conn.execute("""SELECT bonus_seconds,enabled,cause_class FROM compensation_rules
         WHERE code=%s""", (rule_code,)).fetchone()
     if not rule or not rule["enabled"]:
         raise RuntimeError(f"Compensation rule {rule_code} is unavailable")
     refund_seconds = int(billed) if usable else 0
-    bonus_seconds = int(rule["bonus_seconds"]) if usable else 0
+    # A technical failure that prevents the session from becoming usable is
+    # still a customer-facing platform outage. Billing remains zero, while the
+    # mandatory inconvenience bonus is granted once per affected session.
+    bonus_seconds = int(rule["bonus_seconds"])
     opened = conn.execute("SELECT clock_timestamp() AS at").fetchone()["at"]
     bucket = int(opened.replace(tzinfo=timezone.utc).timestamp()) // 600
     incident_key = f"session-failure:{row['rig']}:{row['gpu']}:{bucket}"
@@ -70,11 +78,15 @@ def record_session_failure(conn, row, billed):
         ON CONFLICT (session_id,booking_id,account_id,rule_code) DO NOTHING
         RETURNING id""",
         (claim_id, incident_id, row["account_id"], row["id"], rule_code,
-         rule["cause_class"] if usable else "UNKNOWN", refund_seconds, bonus_seconds,
+         rule["cause_class"], refund_seconds, bonus_seconds,
          "Sesiune închisă prematur din cauză tehnică"
-         if usable else "Sesiunea nu a devenit utilizabilă")).fetchone()
+         if usable else "Sesiunea nu a devenit utilizabilă din cauză tehnică")).fetchone()
     if not claim:
         return None
+    if refund_seconds == 0 and bonus_seconds == 0:
+        conn.execute("UPDATE compensation_claims SET status='VOID' WHERE id=%s", (claim_id,))
+        return {"incident_id": incident_id, "claim_id": claim_id,
+                "refund_seconds": 0, "bonus_seconds": 0}
 
     if refund_seconds:
         conn.execute("""INSERT INTO ledger

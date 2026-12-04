@@ -1210,6 +1210,12 @@ def rig_worker(rig):
                     ON CONFLICT (rig,gpu) DO UPDATE SET state=excluded.state,
                       apps=excluded.apps,detail=NULL,last_seen=excluded.last_seen""",
                     (rig, gpu, "busy" if result else "idle", applications))
+                conn.execute("""INSERT INTO browser_rigs(rig,gpu,available,heartbeat,windows_catalog)
+                    VALUES (%s,%s,%s,clock_timestamp(),true)
+                    ON CONFLICT (rig,gpu) DO UPDATE SET
+                      available=excluded.available,heartbeat=excluded.heartbeat,
+                      windows_catalog=true""",
+                    (rig, gpu, result is None))
                 response = jsonify(result)
                 response.headers["Cache-Control"] = "no-store"
                 return response

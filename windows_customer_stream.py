@@ -29,7 +29,8 @@ def private_slots(conn, account, app_id=3240220):
         JOIN browser_rigs r USING (rig,gpu)
         WHERE %s=ANY(w.apps) AND w.state='idle'
           AND w.last_seen>clock_timestamp()-interval '15 seconds'
-          AND r.available AND r.heartbeat>clock_timestamp()-interval '20 seconds'
+          AND (r.available OR r.windows_catalog)
+          AND r.heartbeat>clock_timestamp()-interval '20 seconds'
           AND (NOT EXISTS (
                 SELECT 1 FROM waitlist_entries held
                 WHERE held.rig=w.rig AND held.gpu=w.gpu AND held.status='OFFERED'
