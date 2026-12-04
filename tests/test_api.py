@@ -52,6 +52,7 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(client.post("/api/login", headers=HEADERS,
             json={"email": username + "@example.test", "password": PASSWORD}).status_code, 200)
         payload = {"connectionState": "checking", "offerCandidates": {"byType": {"srflx": 1}},
+                   "selectedPair": {"localPort": 51234, "remotePort": 51987},
                    "localAddress": "86.125.131.3"}
         first = client.post(f"/api/sessions/{session}/stream-telemetry", headers=HEADERS, json=payload)
         second = client.post(f"/api/sessions/{session}/stream-telemetry", headers=HEADERS, json=payload)
@@ -61,6 +62,8 @@ class ApiTests(unittest.TestCase):
                 WHERE session_id=%s""", (session,)).fetchall()
         self.assertEqual(len(rows), 1)
         self.assertEqual(rows[0]["metrics"]["localAddress"], "[redacted]")
+        self.assertEqual(rows[0]["metrics"]["selectedPair"],
+                         {"localPort": 51234, "remotePort": 51987})
 
     def test_login_credit_concurrency_permissions_and_blocked_start(self):
         os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]

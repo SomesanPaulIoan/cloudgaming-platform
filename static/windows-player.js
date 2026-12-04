@@ -788,6 +788,8 @@ window.CloudGamingWindowsPlayer = (() => {
             ? row.availableOutgoingBitrate / 1000 : null,
           requestsSent: row.requestsSent,
           responsesReceived: row.responsesReceived,
+          localPort: local?.port ?? null,
+          remotePort: remote?.port ?? null,
           localType: local?.candidateType || null,
           remoteType: remote?.candidateType || null,
           localFamily: local?.address?.includes(':') ? 'IPv6' : local?.address ? 'IPv4' : null,
