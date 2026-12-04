@@ -7,14 +7,15 @@ import socket
 import ssl
 import time
 from urllib.parse import urlsplit
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 from account_services import normalize_email, send_mail
 from email.message import EmailMessage
 
 
 def probe(url):
-    with urlopen(url, timeout=10) as response:
+    request = Request(url, headers={"User-Agent": "CloudGamingMonitor/1.0"})
+    with urlopen(request, timeout=10) as response:
         body = response.read(4096)
         return response.status == 200 and b'"ok":true' in body.replace(b" ", b"")
 
