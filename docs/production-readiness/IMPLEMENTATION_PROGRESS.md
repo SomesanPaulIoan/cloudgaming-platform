@@ -137,27 +137,26 @@ Textul afișat, verificat în browser:
   independentă de rețeaua rigurilor.
 - Chrome-ul standard din container nu expune H.264; testul a folosit binarul
   Chrome verificat deja pentru probele CloudGaming, nu un codec de rezervă.
-- Prima sesiune canary pe release-ul `2205Z` a ajuns la `READY` în 196,18 s
-  de la cerere; browserul a decodat primul cadru la 191,79 s după intrarea în
+- Ultima sesiune canary pe release-ul `2205Z` a ajuns la `READY` în 184,0 s
+  de la cerere; browserul a decodat primul cadru la 175,59 s după intrarea în
   pagina sesiunii.
 - Video: 1920×1080, H.264, `readyState=4`.
 - Audio: Opus, pachete recepţionate, fără pierderi în eşantioanele colectate.
-- Ultimele trei eşantioane: 251 → 519 → 790 cadre decodate în 10 s
-  (aproximativ 54 FPS), 0 cadre abandonate, 0 freeze-uri, 0 pachete pierdute.
-- RTT perechii ICE selectate: 32–34 ms. Perechea a fost UDP
+- Ultimele trei eşantioane au decodat 625 de cadre, cu 0 cadre abandonate,
+  0 freeze-uri, 0 pachete video pierdute şi 754 pachete audio recepţionate.
+- RTT perechii ICE selectate: 33–35 ms. Perechea a fost UDP
   `srflx → prflx`, conectată, cu DTLS `connected`.
 - Input channel: `inputReady=true`.
-- Porturile ICE se raportează separat, fără adrese. În probele de dinaintea
-  verificării fail-closed, endpoint-urile mediei din guest au fost observate în
-  banda Rig 2. După adăugarea citirii inverse a proprietăţilor GStreamer,
-  sesiunea a refuzat să continue dacă valorile `min-rtp-port` şi
-  `max-rtp-port` nu sunt cele configurate.
-- Cleanup-ul sesiunilor finalizate a fost 108,47 s, 112,29 s şi 149,57 s.
-  Ultima sesiune de validare a consumat 15 secunde din contul owner, pentru
+- Porturile ICE ale ofertei senderului au fost `51124`, `51542`, `51741` şi
+  `51837`, toate în banda Rig 2 `51000–51999`. Telemetria păstrează porturile,
+  dar elimină adresele. Sesiunea refuză să continue dacă valorile
+  `min-rtp-port` şi `max-rtp-port` nu pot fi citite înapoi exact.
+- Cleanup-ul sesiunilor finalizate a fost 108,47 s, 112,29 s, 114,68 s şi
+  149,57 s. Sesiunea finală de validare a consumat 10 secunde din contul owner, pentru
   fereastra în care jocul a fost efectiv utilizabil; nu a fost o tranzacţie
   financiară.
 - Dovada vizuală:
-  `runtime/production-hardening-test/screenshots/external-first-frame-port-validation-20261204.png`.
+  `runtime/production-hardening-test/screenshots/external-first-frame-final-20261204.png`.
 
 Intervalele configurate în runtime sunt:
 
