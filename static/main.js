@@ -451,9 +451,16 @@ async function refresh() {
     if (compensation) {
       const acknowledged = 'cloudgaming-compensation-' + compensation.compensation_claim_id;
       if (!localStorage.getItem(acknowledged)) {
-        notice('Ne pare rău pentru întreruperea sesiunii tale. Timpul afectat a fost restituit automat, '
-          + 'iar pentru inconvenient ți-am oferit ' + formatTime(compensation.bonus_seconds)
-          + ' suplimentare. Soldul actualizat este ' + formatTime(account.seconds)
+        const refund = compensation.refund_seconds > 0
+          ? ' Timpul afectat (' + formatTime(compensation.refund_seconds) + ') a fost restituit automat în contul tău.'
+          : ' Sesiunea nu a consumat timp.';
+        const bonus = compensation.bonus_seconds > 0
+          ? (compensation.bonus_seconds === 3600
+            ? ' În plus, pentru inconvenientul creat, ți-am oferit o oră suplimentară de gaming, din partea noastră.'
+            : ' În plus, ți-am oferit ' + formatTime(compensation.bonus_seconds) + ' suplimentare de gaming.')
+          : '';
+        notice('Ne pare rău pentru întreruperea sesiunii tale.' + refund + bonus
+          + ' Soldul actualizat este ' + formatTime(account.seconds)
           + '. Poți relua jocul dacă există capacitate disponibilă sau poți face o nouă rezervare.');
         localStorage.setItem(acknowledged, '1');
       }

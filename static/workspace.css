@@ -45,14 +45,18 @@
   content: '';
   position: absolute;
   inset: 0;
-  z-index: -2;
-  background: var(--game-art, none) center top / 100% auto no-repeat;
+  z-index: 0;
+  background: var(--game-art, none) center / cover no-repeat;
 }
 .workspace .game-card[data-app-id="730"] { --game-art: url('/static/art/library-730.jpg'); }
 .workspace .game-card[data-app-id="3240220"] { --game-art: url('/static/art/library-3240220.jpg'); }
 .workspace .game-card[data-app-id="271590"] { --game-art: url('/static/art/library-271590.jpg'); }
-.workspace .game-card::after { inset: 10% 0 0; background: linear-gradient(transparent,#0f1217 95%); }
-.workspace .game-card strong { font-size: clamp(.95rem, 2.4vw, 1.7rem); inset: auto .85rem .9rem; }
+.workspace .game-card::after {
+  inset: 58% 0 0;
+  z-index: 1;
+  background: linear-gradient(transparent, #0f1217d9 92%, #0f1217 100%);
+}
+.workspace .game-card strong { z-index: 2; font-size: clamp(.95rem, 2.4vw, 1.7rem); inset: auto .85rem .9rem; }
 .workspace .game-card[aria-pressed=true] { border-color: #b8fd56; box-shadow: inset 0 0 0 1px #b8fd56, 0 0 0 2px #b8fd5635; }
 .workspace .game-details { border-color: #4a5261; align-content: start; scroll-margin-top: 8rem; }
 .workspace .game-details h2 { letter-spacing: -.05em; }
@@ -115,7 +119,7 @@
 .workspace .library-hero .section-heading h1 { font-size: clamp(2.2rem, 5vw, 4.4rem); }
 .workspace .library-hero #name { color: #d4d9e2; }
 .workspace .game-card { aspect-ratio: 1.28; }
-.workspace .game-card-caption { position: absolute; inset: auto 1rem 1rem; display: grid; gap: .35rem; }
+.workspace .game-card-caption { position: absolute; inset: auto 1rem 1rem; z-index: 2; display: grid; gap: .35rem; }
 .workspace .game-card-caption strong { position: static; }
 .workspace .game-card-caption small { color: #ced4de; font-weight: 680; }
 .workspace .game-details { padding: clamp(1rem, 2.8vw, 2rem); }

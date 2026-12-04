@@ -203,9 +203,9 @@ input,select { background: #121316; border: 1px solid #3a3d43; border-radius: .5
 .game-card { position: relative; isolation: isolate; overflow: hidden; aspect-ratio: 2/3; padding: 0; border: 2px solid var(--line); border-radius: 1rem; background: var(--surface); color: var(--text); text-align: left; transition: border-color .18s ease, transform .18s ease; }
 .game-card:hover { transform: translateY(-3px); }
 .game-card[aria-pressed="true"] { border-color: var(--accent); box-shadow: 0 0 0 3px #b8fd5626; }
-.game-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: -2; }
-.game-card::after { content: ""; position: absolute; inset: 40% 0 0; z-index: -1; background: linear-gradient(transparent, #111317 88%); }
-.game-card strong { position: absolute; inset: auto .85rem .85rem; font-size: clamp(1rem, 2vw, 1.4rem); line-height: 1.07; }
+.game-card img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; z-index: 0; }
+.game-card::after { content: ""; position: absolute; inset: 40% 0 0; z-index: 1; background: linear-gradient(transparent, #111317 88%); }
+.game-card strong { position: absolute; inset: auto .85rem .85rem; z-index: 2; font-size: clamp(1rem, 2vw, 1.4rem); line-height: 1.07; }
 .game-details { display: grid; gap: .9rem; padding: clamp(1rem, 3vw, 1.65rem); }
 .game-details h2 { font-size: clamp(1.6rem, 4vw, 2.45rem); }
 .game-details label { font-size: .9rem; font-weight: 650; }
