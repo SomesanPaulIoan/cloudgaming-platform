@@ -8,6 +8,14 @@ from staging_vfio import PilotGPU
 
 
 class VFIORecoveryTests(unittest.TestCase):
+    def test_recovery_preserves_the_reviewed_boot_gpu_exception(self):
+        with TemporaryDirectory() as temp:
+            journal = Path(temp) / "gpu-65.json"
+            gpu = PilotGPU("0000:65:00.0", journal, rig="rig1", approved_boot=True)
+            gpu.persist()
+            restored = PilotGPU.recover(journal, rig="rig1", approved_boot=True)
+            self.assertTrue(restored.approved_boot)
+
     def test_persists_recovery_intent_and_refuses_foreign_device(self):
         with TemporaryDirectory() as temp:
             journal = Path(temp) / "gpu-30.json"
