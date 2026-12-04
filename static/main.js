@@ -586,6 +586,20 @@ async function refreshAdmin() {
       ruleSelect.dispatchEvent(new Event('change'));
     }
   }
+  const startupList = byId('startup-metrics');
+  if (startupList) {
+    const metrics = await api('admin/startup-metrics');
+    const totals = metrics.totals;
+    startupList.replaceChildren(
+      row('Request → READY', totals.ready_samples + ' sesiuni',
+        'P50 ' + (totals.request_to_ready_p50 ?? '—') + ' s · P95 '
+        + (totals.request_to_ready_p95 ?? '—') + ' s'),
+      row('Cleanup', totals.cleanup_samples + ' sesiuni',
+        'P50 ' + (totals.cleanup_p50 ?? '—') + ' s · P95 '
+        + (totals.cleanup_p95 ?? '—') + ' s'),
+      ...metrics.transitions.map(item => row(item.state, item.samples + ' mostre',
+        'P50 ' + (item.p50 ?? '—') + ' s · P95 ' + (item.p95 ?? '—') + ' s')));
+  }
   if (!profile.admin || !byId('credit')) return;
   const [{accounts, devices, sessions, builds}, messages] = await Promise.all([api('admin/overview'), api('admin/contact')]);
   byId('contact-inbox').replaceChildren(...(messages.length ? messages.map(message =>

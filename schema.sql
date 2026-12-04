@@ -345,6 +345,12 @@ CREATE TABLE IF NOT EXISTS asset_health (
     PRIMARY KEY(asset_kind,asset_id)
 );
 CREATE INDEX IF NOT EXISTS asset_health_state ON asset_health(state,rig);
+CREATE OR REPLACE VIEW session_transition_timings AS
+SELECT session_id,state,at,
+       lag(at) OVER (PARTITION BY session_id ORDER BY id) AS previous_at,
+       EXTRACT(epoch FROM at-lag(at) OVER (PARTITION BY session_id ORDER BY id))::double precision
+           AS duration_seconds
+FROM events;
 -- Additive rollout. Check existing overlaps and obtain approval before deploying.
 ALTER TABLE gpu_bookings ADD COLUMN IF NOT EXISTS game_app_id integer;
 ALTER TABLE gpu_bookings ADD COLUMN IF NOT EXISTS released_at timestamptz;

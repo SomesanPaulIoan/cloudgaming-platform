@@ -232,6 +232,40 @@ class AccessAndCompensationTests(unittest.TestCase):
                             for rig in ("rig1", "rig2", "rig3", "rig4", "rig19")))
         self.assertEqual(scheduling.commercial_rig_sql("i"), "TRUE")
 
+    def test_startup_metrics_expose_transition_durations(self):
+        admin = self.account(admin=True, status="APPROVED")
+        session = uuid4()
+        with db() as conn:
+            conn.execute("""INSERT INTO sessions
+                (id,account_id,state,requested_at,ready_at)
+                VALUES (%s,%s,'READY',now()-interval '100 seconds',now()-interval '40 seconds')""",
+                (session, admin))
+            conn.execute("INSERT INTO events(session_id,state,at) VALUES (%s,'REQUESTED',now()-interval '100 seconds')",
+                         (session,))
+            conn.execute("INSERT INTO events(session_id,state,at) VALUES (%s,'ALLOCATING',now()-interval '90 seconds')",
+                         (session,))
+            conn.execute("INSERT INTO events(session_id,state,at) VALUES (%s,'PREPARING_STREAM',now()-interval '50 seconds')",
+                         (session,))
+            conn.execute("INSERT INTO events(session_id,state,at) VALUES (%s,'READY',now()-interval '40 seconds')",
+                         (session,))
+            durations = conn.execute("""SELECT state,duration_seconds
+                FROM session_transition_timings
+                WHERE session_id=%s AND state<>'REQUESTED' ORDER BY at""",
+                (session,)).fetchall()
+            self.assertEqual([row["state"] for row in durations],
+                             ["ALLOCATING", "PREPARING_STREAM", "READY"])
+            self.assertEqual(durations[0]["duration_seconds"], 10)
+            self.assertEqual(durations[1]["duration_seconds"], 40)
+            self.assertEqual(durations[2]["duration_seconds"], 10)
+        with db() as conn:
+            email = conn.execute("SELECT email FROM accounts WHERE id=%s", (admin,)).fetchone()["email"]
+        client = app.test_client()
+        self.assertEqual(client.post("/api/login", headers={"Origin": ORIGIN},
+                                     json={"email": email, "password": PASSWORD}).status_code, 200)
+        response = client.get("/api/admin/startup-metrics")
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json["window_days"], 30)
+
     def test_waitlist_offers_each_healthy_slot_once_and_expires_invitations(self):
         first, second = self.account(status="APPROVED"), self.account(status="APPROVED")
         rig, gpu = f"rig-{uuid4()}", f"GPU-{uuid4()}"

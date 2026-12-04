@@ -1968,6 +1968,41 @@ def update_compensation_rule(code):
     return {"ok": True, "code": code, "bonus_seconds": bonus}
 
 
+@app.get("/api/admin/startup-metrics")
+def startup_metrics():
+    with db() as conn:
+        transitions = conn.execute("""SELECT state,count(*) AS samples,
+            round(percentile_cont(0.5) WITHIN GROUP (ORDER BY duration_seconds)::numeric,3) AS p50,
+            round(percentile_cont(0.95) WITHIN GROUP (ORDER BY duration_seconds)::numeric,3) AS p95,
+            round(max(duration_seconds)::numeric,3) AS maximum
+            FROM session_transition_timings
+            WHERE duration_seconds>=0 AND at>now()-interval '30 days'
+              AND state IN ('ALLOCATING','STOPPING_MINER','PREPARING_GPU','CREATING_VM',
+                            'BOOTING_VM','PREPARING_STREAM','READY','STOPPING','CLEANING')
+            GROUP BY state ORDER BY state""").fetchall()
+        totals = conn.execute("""SELECT
+            count(*) FILTER (WHERE ready_at IS NOT NULL) AS ready_samples,
+            round(percentile_cont(0.5) WITHIN GROUP (
+              ORDER BY EXTRACT(epoch FROM ready_at-requested_at))::numeric,3) AS request_to_ready_p50,
+            round(percentile_cont(0.95) WITHIN GROUP (
+              ORDER BY EXTRACT(epoch FROM ready_at-requested_at))::numeric,3) AS request_to_ready_p95,
+            round(max(EXTRACT(epoch FROM ready_at-requested_at))::numeric,3) AS request_to_ready_max,
+            count(*) FILTER (WHERE ended_at IS NOT NULL) AS cleanup_samples,
+            round(percentile_cont(0.5) WITHIN GROUP (
+              ORDER BY EXTRACT(epoch FROM ended_at-stopping.at))::numeric,3) AS cleanup_p50,
+            round(percentile_cont(0.95) WITHIN GROUP (
+              ORDER BY EXTRACT(epoch FROM ended_at-stopping.at))::numeric,3) AS cleanup_p95,
+            round(max(EXTRACT(epoch FROM ended_at-stopping.at))::numeric,3) AS cleanup_max
+            FROM sessions s
+            LEFT JOIN LATERAL (
+              SELECT max(at) AS at FROM events
+              WHERE session_id=s.id AND state='STOPPING'
+            ) stopping ON true
+            WHERE requested_at>now()-interval '30 days'
+        """).fetchone()
+    return {"window_days": 30, "totals": totals, "transitions": transitions}
+
+
 @app.post("/api/admin/accounts")
 def create_account():
     data = body()
