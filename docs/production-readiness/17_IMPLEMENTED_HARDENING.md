@@ -99,6 +99,8 @@ Valoarea implicită este configurabilă din dashboard între 0 și 240 minute.
   retry-urile și acțiunile automate;
 - dashboard-ul afișează capacitatea fizică, sănătoasă, comercială, rezervată,
   ocupată, disponibilă și starea fiecărui asset;
+- dashboard-ul afișează durata fiecărei tranziții de startup, request→READY și
+  cleanup, ca P50/P95/max pe 30 de zile;
 - monitorul extern rulează separat, necesită trei eșecuri consecutive,
   deduplică alerta, verifică expirarea certificatului HTTPS și trimite mesaj
   de revenire.
@@ -108,7 +110,7 @@ Valoarea implicită este configurabilă din dashboard între 0 și 240 minute.
 Rezultat pe o bază PostgreSQL goală și izolată, release curent:
 
 ```text
-Ran 121 tests
+Ran 122 tests
 OK
 skipped 10
 ```
@@ -128,6 +130,7 @@ Testele noi acoperă:
 - subiectul și conținutul emailului critic;
 - monitor extern, deduplicare și recovery.
 - alertă de certificat HTTPS aproape de expirare și recovery.
+- metrici de tranziție pentru startup și cleanup.
 
 Smoke test WSGI într-un proces izolat, conectat la clona DB restaurată:
 
