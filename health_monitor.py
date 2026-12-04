@@ -6,8 +6,13 @@ from uuid import uuid4
 
 
 def _remaining_capacity(conn):
-    return conn.execute("""SELECT count(*) AS count FROM browser_rigs
-        WHERE available AND heartbeat>clock_timestamp()-interval '60 seconds'""").fetchone()["count"]
+    return conn.execute("""SELECT count(*) AS count
+        FROM browser_rigs r
+        LEFT JOIN windows_catalog_slots w USING (rig,gpu)
+        WHERE r.heartbeat>clock_timestamp()-interval '60 seconds'
+          AND ((r.windows_catalog AND w.state='idle'
+                AND w.last_seen>clock_timestamp()-interval '15 seconds')
+               OR (NOT r.windows_catalog AND r.available))""").fetchone()["count"]
 
 
 def sweep(conn):
@@ -24,6 +29,7 @@ def sweep(conn):
         match = re.fullmatch(r"rig([0-9]+)", rig)
         label = f"Rig {int(match.group(1)):02d}" if match else rig
         stale = all((now - device["heartbeat"]).total_seconds() > 60 for device in devices)
+        fresh = all((now - device["heartbeat"]).total_seconds() <= 60 for device in devices)
         open_incident = conn.execute("""SELECT id FROM incidents
             WHERE category='RIG_OFFLINE' AND rig=%s AND status<>'RESOLVED'
             ORDER BY opened_at DESC LIMIT 1 FOR UPDATE""", (rig,)).fetchone()
@@ -45,7 +51,10 @@ def sweep(conn):
                 SELECT id,'OPENED' FROM incidents WHERE incident_key=%s
                 ON CONFLICT DO NOTHING""", (key,))
             changed += 1
-        elif not stale and open_incident:
+        elif stale:
+            conn.execute("""UPDATE incidents SET capacity_remaining=%s,updated_at=clock_timestamp()
+                WHERE id=%s""", (_remaining_capacity(conn), open_incident["id"]))
+        elif fresh and open_incident:
             conn.execute("""UPDATE incidents SET status='RESOLVED',
                 resolved_at=clock_timestamp(),updated_at=clock_timestamp(),
                 recovery_result='Worker online și heartbeat valid',

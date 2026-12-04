@@ -24,6 +24,7 @@ import turnstile
 import waitlist
 import windows_customer_stream
 import windows_ipv4_proof
+import windows_turn
 from staging_topology import RIG_SLOTS
 from inventory import sample
 from browser_sessions import catalog_capacity, catalog_walk_in_available, configured_pilot, compute_performance_available, gpu_available, lock_rig_capacity, public_pilot_enabled, ready, reserve, same_rig_scope, secure_origin, session_origin
@@ -1680,10 +1681,9 @@ def windows_signal(session_id):
                            session_id, *counts)
     if request.method == "POST":
         return "", 204
-    stun = os.environ.get("PCG_WINDOWS_CUSTOMER_STUN", "")
-    result["ice_servers"] = [{"urls": stun}] if stun.startswith("stun:") and not result["lan"] else []
-    if stun == "stun:31.97.46.227:27049" and not result["lan"]:
-        result["ice_servers"].append({"urls": "stun:31.97.46.227:3478"})
+    result["ice_servers"] = windows_turn.ice_servers(session_id, lan=result["lan"])
+    if request.args.get("transport") == "relay" and g.account["admin"]:
+        result["ice_transport_policy"] = "relay"
     response = jsonify(result)
     response.headers["Cache-Control"] = "no-store"
     return response

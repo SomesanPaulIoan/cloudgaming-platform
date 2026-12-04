@@ -493,7 +493,10 @@ window.CloudGamingWindowsPlayer = (() => {
         if (!generationReady || !Number.isInteger(reply.generation) || typeof reply.candidate_ipv4 !== 'string') {
           throw new Error('Conexiunea de joc nu a fost pregătită la timp.');
         }
-        const peer = new RTCPeerConnection({iceServers: reply.ice_servers || []});
+        const peer = new RTCPeerConnection({
+          iceServers: reply.ice_servers || [],
+          iceTransportPolicy: reply.ice_transport_policy === 'relay' ? 'relay' : 'all',
+        });
         this.peer = peer;
         const phase = reply.phase === 'auth' ? 'auth' : 'game';
         this.input = inputControls(this.video, peer, signal, this.onChange, phase,

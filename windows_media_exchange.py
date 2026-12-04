@@ -1,17 +1,18 @@
 """Bridge the native Windows sender to its assigned customer WebRTC lease."""
 from contextlib import ExitStack
+from ipaddress import IPv4Address
 from threading import Event, Lock
 from time import monotonic
 from urllib.error import HTTPError
 
-from windows_pilot_signaling import SignalingConflict, media_endpoint
+from windows_pilot_signaling import SignalingConflict
 
 
 class WindowsMediaExchange:
-    def __init__(self, call, generation, permit_media):
+    def __init__(self, call, generation, permit_media_endpoints):
         self.call = call
         self.generation = generation
-        self.permit_media = permit_media
+        self.permit_media_endpoints = permit_media_endpoints
         self.closed = Event()
         self.media_permitted = Event()
         self.media = ExitStack()
@@ -32,11 +33,23 @@ class WindowsMediaExchange:
         while not self.closed.is_set() and monotonic() < deadline:
             row = self.request("poll")
             if row["answer"]:
-                ip, port = media_endpoint(row["answer"], row["candidate_ipv4"], lan=row["lan"])
+                endpoints = set()
+                for item in row.get("media_endpoints") or ():
+                    try:
+                        address = IPv4Address(item["ip"])
+                        port = item["port"]
+                    except (KeyError, TypeError, ValueError):
+                        raise RuntimeError("Invalid authorized media endpoint") from None
+                    if ((not row.get("lan") and not address.is_global) or address.is_multicast
+                            or type(port) is not int or not 1024 <= port <= 65535):
+                        raise RuntimeError("Invalid authorized media endpoint")
+                    endpoints.add((str(address), port))
+                if not endpoints:
+                    raise RuntimeError("No authorized media endpoint")
                 with self.lock:
                     if self.closed.is_set():
                         raise SignalingConflict("Windows media has been closed")
-                    self.media.enter_context(self.permit_media(ip, port))
+                    self.media.enter_context(self.permit_media_endpoints(endpoints))
                     self.media_permitted.set()
                 return row["answer"]
             self.closed.wait(0.25)

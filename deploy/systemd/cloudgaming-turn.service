@@ -1,0 +1,23 @@
+[Unit]
+Description=CloudGaming scoped TURN relay
+After=network-online.target docker.service
+Wants=network-online.target
+Requires=docker.service
+
+[Service]
+Type=simple
+ExecStartPre=-/usr/bin/docker rm -f cloudgaming-turn
+ExecStart=/usr/bin/docker run --rm --name cloudgaming-turn --network host \
+  --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
+  --read-only --tmpfs /tmp:rw,exec,size=16m \
+  --mount type=bind,source=/etc/cloudgaming-turn/turnserver.conf,target=/etc/turnserver.conf,readonly \
+  --entrypoint /bin/sh \
+  coturn/coturn@sha256:71c3c990283385567f11794ee692e3a47b66fd9b0bb39e42afbe776e331dd888 \
+  -c "cp /usr/bin/turnserver /tmp/turn && exec /tmp/turn -c /etc/turnserver.conf"
+ExecStop=-/usr/bin/docker stop -t 10 cloudgaming-turn
+Restart=on-failure
+RestartSec=5s
+TimeoutStopSec=20s
+
+[Install]
+WantedBy=multi-user.target

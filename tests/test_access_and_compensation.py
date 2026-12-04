@@ -386,6 +386,50 @@ class AccessAndCompensationTests(unittest.TestCase):
             self.assertEqual(conn.execute("""SELECT count(*) AS n FROM asset_health
                 WHERE rig=%s AND state='AVAILABLE'""", (rig,)).fetchone()["n"], 4)
 
+    def test_power_recovery_requires_all_five_windows_slots_then_resolves(self):
+        rig = f"rig{uuid4().int % 900000 + 100000}"
+        with db() as conn:
+            conn.execute("UPDATE browser_rigs SET heartbeat=clock_timestamp()")
+            conn.execute("UPDATE windows_catalog_slots SET last_seen=clock_timestamp()")
+            health_monitor.sweep(conn)
+            baseline = health_monitor._remaining_capacity(conn)
+            for index in range(5):
+                gpu = f"GPU-{uuid4()}"
+                conn.execute("""INSERT INTO browser_rigs
+                    (rig,gpu,available,heartbeat,windows_catalog)
+                    VALUES (%s,%s,false,clock_timestamp()-interval '2 minutes',true)""",
+                    (rig, gpu))
+                conn.execute("""INSERT INTO gpu_inventory(rig,gpu,pci_bdf,model)
+                    VALUES (%s,%s,%s,'RTX 5080')""",
+                    (rig, gpu, f"0000:{index + 1:02x}:00.0"))
+                conn.execute("""INSERT INTO windows_catalog_slots(rig,gpu,state,apps,last_seen)
+                    VALUES (%s,%s,'idle',ARRAY[3240220],clock_timestamp()-interval '2 minutes')""",
+                    (rig, gpu))
+            self.assertEqual(health_monitor.sweep(conn), 1)
+            incident = conn.execute("""SELECT id,status,capacity_lost,capacity_remaining
+                FROM incidents WHERE category='RIG_OFFLINE' AND rig=%s""", (rig,)).fetchone()
+            self.assertEqual((incident["status"], incident["capacity_lost"],
+                              incident["capacity_remaining"]), ("OPEN", 5, baseline))
+
+            conn.execute("""UPDATE browser_rigs SET heartbeat=clock_timestamp()
+                WHERE rig=%s AND gpu<>(
+                    SELECT gpu FROM browser_rigs WHERE rig=%s ORDER BY gpu DESC LIMIT 1)""",
+                (rig, rig))
+            self.assertEqual(health_monitor.sweep(conn), 0)
+            self.assertEqual(conn.execute("SELECT status FROM incidents WHERE id=%s",
+                                          (incident["id"],)).fetchone()["status"], "OPEN")
+
+            conn.execute("UPDATE browser_rigs SET heartbeat=clock_timestamp() WHERE rig=%s", (rig,))
+            conn.execute("UPDATE windows_catalog_slots SET last_seen=clock_timestamp() WHERE rig=%s", (rig,))
+            self.assertEqual(health_monitor.sweep(conn), 1)
+            recovered = conn.execute("""SELECT status,capacity_remaining
+                FROM incidents WHERE id=%s""", (incident["id"],)).fetchone()
+            self.assertEqual(recovered["status"], "RESOLVED")
+            self.assertEqual(recovered["capacity_remaining"], baseline + 5)
+            self.assertIsNotNone(conn.execute("""SELECT 1 FROM incident_notifications
+                WHERE incident_id=%s AND event='RESOLVED' AND sent_at IS NULL""",
+                (incident["id"],)).fetchone())
+
 
 if __name__ == "__main__":
     unittest.main()
