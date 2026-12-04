@@ -160,7 +160,7 @@ class AccessAndCompensationTests(unittest.TestCase):
 
     def test_one_fault_creates_individual_claims_for_each_user(self):
         rig, gpu = f"rig-{uuid4()}", f"GPU-{uuid4()}"
-        accounts = [self.account(status="APPROVED"), self.account(status="APPROVED")]
+        accounts = [self.account(status="APPROVED") for _ in range(5)]
         for account in accounts:
             session = uuid4()
             with db() as conn:
@@ -177,8 +177,8 @@ class AccessAndCompensationTests(unittest.TestCase):
             incidents = conn.execute("""SELECT id,affected_users,interrupted_sessions
                 FROM incidents WHERE rig=%s AND gpu=%s""", (rig, gpu)).fetchall()
             self.assertEqual(len(incidents), 1)
-            self.assertEqual(incidents[0]["affected_users"], 2)
-            self.assertEqual(incidents[0]["interrupted_sessions"], 2)
+            self.assertEqual(incidents[0]["affected_users"], 5)
+            self.assertEqual(incidents[0]["interrupted_sessions"], 5)
             claims = conn.execute("""SELECT account_id,refund_seconds,bonus_seconds
                 FROM compensation_claims WHERE incident_id=%s ORDER BY account_id""",
                 (incidents[0]["id"],)).fetchall()
