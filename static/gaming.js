@@ -267,6 +267,7 @@ function startWindowsTelemetry() {
   void sample();
   telemetryRequest = setInterval(sample, 5000);
 }
+
 let streamOrigin;
 let lastBenchmarkSample = 0;
 let benchmarkPeerTarget;
