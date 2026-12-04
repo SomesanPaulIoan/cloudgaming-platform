@@ -22,7 +22,8 @@ class ExternalMonitorTests(unittest.TestCase):
                 patch.dict(os.environ, SMTP_FROM="CloudGaming.ro <alerts@example.test>"):
             state = str(Path(directory) / "state.json")
             common = dict(state_path=state, url="https://example.test/health",
-                          recipient="admin@example.test", send_fn=sent.append)
+                          recipient="admin@example.test", send_fn=sent.append,
+                          cert_fn=lambda _: None)
             monitor.check(**common, probe_fn=lambda _: False, now=100)
             monitor.check(**common, probe_fn=lambda _: False, now=110)
             self.assertEqual(sent, [])
@@ -37,6 +38,25 @@ class ExternalMonitorTests(unittest.TestCase):
             self.assertIn("restabilit", sent[1]["Subject"])
             monitor.check(**common, probe_fn=lambda _: True, now=150)
             self.assertEqual(len(sent), 2)
+
+    def test_expiring_certificate_alerts_and_renewal_recovers(self):
+        monitor = load_monitor()
+        sent = []
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict(os.environ, SMTP_FROM="CloudGaming.ro <alerts@example.test>"):
+            common = dict(state_path=str(Path(directory) / "state.json"),
+                          url="https://example.test/health",
+                          recipient="admin@example.test", send_fn=sent.append,
+                          probe_fn=lambda _: True)
+            monitor.check(**common, cert_fn=lambda _: 9, now=100)
+            self.assertEqual(len(sent), 1)
+            self.assertEqual(sent[0]["Subject"],
+                             "Eroare critica la cloudgaming.ro certificat HTTPS expira in 9 zile")
+            monitor.check(**common, cert_fn=lambda _: 8, now=110)
+            self.assertEqual(len(sent), 1)
+            monitor.check(**common, cert_fn=lambda _: 90, now=120)
+            self.assertEqual(len(sent), 2)
+            self.assertIn("reînnoit", sent[1]["Subject"])
 
 
 if __name__ == "__main__":

@@ -3,7 +3,10 @@
 import json
 import os
 from pathlib import Path
+import socket
+import ssl
 import time
+from urllib.parse import urlsplit
 from urllib.request import urlopen
 
 from account_services import normalize_email, send_mail
@@ -14,6 +17,17 @@ def probe(url):
     with urlopen(url, timeout=10) as response:
         body = response.read(4096)
         return response.status == 200 and b'"ok":true' in body.replace(b" ", b"")
+
+
+def certificate_days(url):
+    target = urlsplit(url)
+    if target.scheme != "https" or not target.hostname:
+        return None
+    context = ssl.create_default_context()
+    with socket.create_connection((target.hostname, target.port or 443), timeout=10) as raw:
+        with context.wrap_socket(raw, server_hostname=target.hostname) as secure:
+            expires = ssl.cert_time_to_seconds(secure.getpeercert()["notAfter"])
+    return max(0, int((expires - time.time()) // 86400))
 
 
 def transition(state, healthy, *, now=None, threshold=3, cooldown=900):
@@ -66,15 +80,47 @@ def message(recipient, *, recovery):
     return value
 
 
-def check(*, state_path, url, recipient, probe_fn=probe, send_fn=send_mail, now=None):
+def certificate_message(recipient, days, *, renewed=False):
+    value = EmailMessage()
+    value["From"] = os.environ["SMTP_FROM"]
+    value["To"] = recipient
+    if renewed:
+        value["Subject"] = "CloudGaming.ro — certificat HTTPS reînnoit"
+        value.set_content("Monitorizarea externă confirmă că certificatul HTTPS este valid pentru cel puțin 14 zile.")
+    else:
+        value["Subject"] = f"Eroare critica la cloudgaming.ro certificat HTTPS expira in {days} zile"
+        value.set_content(
+            f"Certificatul HTTPS pentru cloudgaming.ro expiră în aproximativ {days} zile.\n"
+            "Reînnoiește certificatul și verifică automatizarea."
+        )
+    return value
+
+
+def check(*, state_path, url, recipient, probe_fn=probe, cert_fn=certificate_days,
+          send_fn=send_mail, now=None, certificate_threshold_days=14):
     previous = load_state(state_path)
     healthy = bool(probe_fn(url))
     state, should_alert = transition(previous, healthy, now=now)
     recovery = healthy and bool(previous.get("alerted"))
+    certificate = cert_fn(url)
+    certificate_alerted = bool(previous.get("certificate_alerted", False))
+    certificate_alert = certificate is not None and certificate < certificate_threshold_days
+    certificate_recovery = (certificate is not None and certificate >= certificate_threshold_days
+                            and certificate_alerted)
+    if certificate is not None:
+        state["certificate_days"] = certificate
+        state["certificate_alerted"] = certificate_alert
+    else:
+        state["certificate_days"] = previous.get("certificate_days")
+        state["certificate_alerted"] = certificate_alerted
     state["checked_at"] = time.time() if now is None else now
     save_state(state_path, state)
     if should_alert or recovery:
         send_fn(message(recipient, recovery=recovery))
+    if certificate_alert and not certificate_alerted:
+        send_fn(certificate_message(recipient, certificate))
+    elif certificate_recovery:
+        send_fn(certificate_message(recipient, certificate, renewed=True))
     return state
 
 

@@ -21,6 +21,11 @@ let compensationRules = [];
 let selectedGame;
 let selectedBooking;
 const gameTitles = {730: 'Counter-Strike 2', 271590: 'GTA V Legacy', 3240220: 'GTA V Enhanced'};
+const gameLoadingArt = {
+  730: '/static/art/library-730.jpg',
+  271590: '/static/art/library-271590.jpg',
+  3240220: '/static/art/library-3240220.jpg',
+};
 let pendingBooking;
 const pendingPackages = new Map();
 
@@ -908,12 +913,19 @@ if (byId('start-game')) {
     let sessionShell;
     let sessionFrame;
     let sessionLoading;
-    if ((selectedGame === 3240220 || selectedGame === 730) && profile?.game_access) {
+    if (gameTitles[selectedGame] && profile?.game_access) {
       sessionShell = document.createElement('div');
       sessionShell.className = 'catalog-session-shell';
+      const loadingArt = gameLoadingArt[selectedGame];
+      if (loadingArt) {
+        sessionShell.style.setProperty('--loading-art', `url("${loadingArt}")`);
+        const preload = new Image();
+        preload.src = loadingArt;
+      }
       sessionLoading = document.createElement('p');
       sessionLoading.setAttribute('role', 'status');
-      sessionLoading.textContent = 'Pregătim sesiunea de gaming…';
+      sessionLoading.textContent = 'Îți pregătim ' + gameTitles[selectedGame]
+        + '. Sistemul pornește, apoi conectăm jocul la browser.';
       sessionFrame = document.createElement('iframe');
       sessionFrame.title = 'Sesiune ' + gameTitles[selectedGame];
       sessionFrame.allow = 'fullscreen; autoplay; gamepad';

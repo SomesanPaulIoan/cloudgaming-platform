@@ -130,6 +130,11 @@ def error(exc):
     return jsonify(error=exc.description), exc.code
 
 
+@app.errorhandler(500)
+def internal_error(_exc):
+    return jsonify(error="Am întâmpinat o problemă temporară. Încearcă din nou peste câteva momente."), 500
+
+
 def public_missing_page():
     return (request.method in {"GET", "HEAD"} and request.url_rule is None
             and not request.path.startswith(("/api/", "/internal/", "/gaming/", "/static/", "/s/"))
