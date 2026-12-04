@@ -97,13 +97,28 @@ Release-ul Windows live este un checkout separat în `/opt`. Identitatea lui est
 fixată prin manifestul `SHA256SUMS`; acesta a fost verificat anterior identic pe
 toate cele patru hosturi.
 
+## Identitatea Git
+
+Cele două checkout-uri sunt worktree-uri ale aceluiași repository Git. Pentru
+claritate, baseline-ul folosește tag-uri distincte:
+
+| Checkout | Branch | Commit | Tag |
+|---|---|---|---|
+| `private-cloud-gaming` | `master` | `e395e0b40bf16339bff79cfde827f31441095fea` | `production-live-baseline-20261204` |
+| `cloudgaming-v2` | `cloudgaming-v2` | `4965ea6df6167394d19a0b00841f45dcbaf2806f` | `production-v2-baseline-20261204` |
+
+Tag-ul generic `production-baseline-20261204` rămâne alias pentru baseline-ul
+`cloudgaming-v2`; pentru rollback se folosesc tag-urile explicite de mai sus.
+
 ## Rollback
 
 Procedura de rollback software este:
 
 1. Intrarea în maintenance mode și oprirea alocărilor noi.
 2. Drenarea sesiunilor; nu se repornește un host cu VM-uri active.
-3. Checkout la tag-ul `production-baseline-20261204`.
+3. Checkout la tag-ul explicit al worktree-ului:
+   `production-live-baseline-20261204` sau
+   `production-v2-baseline-20261204`.
 4. Restaurarea configurațiilor systemd/Caddy din backup, dacă acestea au fost
    modificate.
 5. Migrații compatibile înapoi sau restaurarea bazei din dump-ul verificat,

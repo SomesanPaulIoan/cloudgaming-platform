@@ -23,7 +23,9 @@ Ultima actualizare: **2026-12-04**
 
 ## Taskuri în lucru
 
-- Commit-ul baseline și tag-ul Git în ambele checkout-uri.
+- Commit-ul baseline și tag-ul Git în ambele checkout-uri:
+  `e395e0b40bf16339bff79cfde827f31441095fea` (live) și
+  `4965ea6df6167394d19a0b00841f45dcbaf2806f` (v2).
 - Înregistrarea SHA-urilor finale și a diferențelor production↔repository.
 
 ## Taskuri rămase
@@ -45,7 +47,8 @@ Ultima actualizare: **2026-12-04**
 
 ## Commit-uri
 
-- Baseline inițial: commit-uri urmează imediat după scanarea finală.
+- `e395e0b40bf16339bff79cfde827f31441095fea` — baseline live control plane.
+- `4965ea6df6167394d19a0b00841f45dcbaf2806f` — baseline v2 și rapoarte audit.
 
 ## Teste și rezultate
 
