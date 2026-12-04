@@ -16,12 +16,13 @@ sau modificarea bazei de producție:
 - monitor extern independent.
 
 Commit software curent:
-`84f877a484b8c58253458a919d769c9d5189554c`.
-Tag curent: `production-hardening-20261204-r2`.
+`8f27529b56f4f44b6938686ab9e79ce12e78b5d6`.
+Tag curent: `production-hardening-20261204-r3`.
 
 Commit-urile anterioare din aceeași etapă:
 `74945ac52825ed617ab5d19c59ee4b23023d1e32` și
-`5048aa460de414b5b9079c71bb5af32929341337`.
+`5048aa460de414b5b9079c71bb5af32929341337`,
+`84f877a484b8c58253458a919d769c9d5189554c`.
 
 ## Acces
 

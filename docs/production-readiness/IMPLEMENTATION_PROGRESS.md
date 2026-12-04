@@ -68,6 +68,8 @@ validarea live.**
   states și copy tehnic generic; tag `production-hardening-20261204`.
 - `84f877a484b8c58253458a919d769c9d5189554c` — startup/cleanup metrics; tag
   `production-hardening-20261204-r2`.
+- `8f27529b56f4f44b6938686ab9e79ce12e78b5d6` — incident resolution, admin
+  pagination, termeni comerciali; tag `production-hardening-20261204-r3`.
 
 ## Teste și rezultate
 
