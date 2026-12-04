@@ -34,8 +34,8 @@ Un scor mare nu compensează un P0 deschis.
 | Rezervări | 75 | 4 | scheduling, buffer, retry și overlap testate |
 | Scheduler | 78 | 4 | alocare atomică, waitlist și capacitate dinamică |
 | Recuperare automată | 60 | 4 | quarantine/reconcile/recovery implementate; chaos real parțial |
-| Monitorizare | 45 | 4 | incidente, dashboard, startup metrics; monitor extern neinstalat |
-| Alertare | 65 | 3 | email TEST livrat; dead-man extern neinstalat |
+| Monitorizare | 65 | 4 | dashboard, startup metrics și monitor extern pe Rig 4 |
+| Alertare | 75 | 3 | email TEST livrat și monitor independent pe Rig 4 |
 | Plăți | 68 | 5 | pipeline solid; o singură tranzacție live |
 | Facturare | 74 | 3 | GAM funcțional; reconciliere/review manual |
 | Compensare | 82 | 4 | 5 utilizatori verificați, 60 min fiecare, idempotent |
@@ -61,7 +61,8 @@ Următoarele sunt hard blockers independent de scor:
 2. A→B→A cu Steam/profil/salvare/token nu este dovedit;
 3. backup-ul criptat off-host și restore-ul complet lipsesc;
 4. licențele Windows/NVIDIA/Steam/Rockstar/GTA/CS2 nu sunt validate;
-5. monitorul extern independent nu este instalat;
+5. monitorul extern rulează pe Rig 4, dar nu există redundanță în afara
+   rețelei CloudGaming;
 6. nu s-a executat fereastra de 19 sesiuni comerciale simultane.
 
 ## Stare implementare
@@ -108,12 +109,12 @@ Următoarele sunt hard blockers independent de scor:
 
 ### Neimplementat
 
-- external dead-man;
 - AppLocker integration;
 - off-site backup;
 - public status;
 - refund workflow;
 - A→B→A și primul cadru WAN.
+- al doilea dead-man extern, independent de rețeaua CloudGaming.
 
 ### Blocat
 

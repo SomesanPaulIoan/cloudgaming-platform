@@ -15,7 +15,8 @@ Blocajele rămase sunt:
 2. A→B→A cu Steam, profil, salvări, clipboard și token nu a fost dovedit;
 3. nu există backup criptat off-host cu restore complet;
 4. drepturile comerciale Windows/NVIDIA/Steam/Rockstar/GTA/CS2 nu sunt validate;
-5. monitorul extern independent nu este instalat pe un host autorizat;
+5. monitorul rulează pe Rig 4, dar nu există încă un al doilea host în afara
+   rețelei CloudGaming pentru dezastre la nivel de ISP;
 6. nu s-a executat fereastra de 19 sesiuni comerciale simultane.
 
 Rezultatele curente și comenzile sunt în

@@ -13,6 +13,7 @@ Pe lângă hardening-ul inițial:
   notificări;
 - UI-ul de compensare și artwork-ul jocurilor au fost corectate;
 - 19/19 VM-uri au supraviețuit a cinci cicluri simultane de pornire/oprire.
+- monitorul extern rulează pe Rig 4 și a trimis self-testul SMTP marcat `TEST`.
 
 ## Stare
 

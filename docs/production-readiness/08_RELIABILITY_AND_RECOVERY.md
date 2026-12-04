@@ -11,7 +11,11 @@
   următorul lease îl quiescează înainte de atașarea profilului.
 - Emailul de alertă `TEST` a fost livrat; deduplicarea și recovery notification
   au teste automate.
-- Monitorul extern independent și backup-ul off-host rămân neoperaționale.
+- Monitorul extern rulează pe Rig 4, verifică la fiecare minut
+  `https://cloudgaming.ro/health` și certificatul HTTPS; self-testul SMTP a
+  ieșit cu succes și a fost marcat `TEST`.
+- Un al doilea monitor în afara rețelei CloudGaming și backup-ul off-host rămân
+  recomandări obligatorii pentru dezastre la nivel de ISP/regiune.
 
 ## Verdict
 

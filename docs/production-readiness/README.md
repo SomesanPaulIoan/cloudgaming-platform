@@ -7,8 +7,8 @@ Audit efectuat la **2026-12-04**, între aproximativ 16:30 și 17:00 UTC, pe Rig
 La **2026-12-04 21:00 UTC**, producția rulează codul versionat, cele 19 VM-uri
 sunt active pe release-ul Windows curent și catalogul public este disponibil.
 Au fost executate 5 cicluri de pornire/oprire. Verdictul rămâne **NO-GO**
-pentru motivele de streaming WAN, A→B→A, backup off-host, monitor extern și
-licențiere. Dovada curentă este în
+pentru motivele de streaming WAN, A→B→A, backup off-host, redundanța
+monitorului în afara rețelei și licențiere. Dovada curentă este în
 [IMPLEMENTATION_PROGRESS.md](IMPLEMENTATION_PROGRESS.md).
 
 ## Identități auditate
@@ -74,5 +74,6 @@ licențiere. Dovada curentă este în
 **NO-GO.** Accesul fail-closed, aprobarea bulk, waitlist-ul, capacitatea
 dinamică, incidentele, alertarea și compensarea de 60 minute sunt active în
 producție. Decizia rămâne NO-GO până la primul cadru WAN dovedit pe release-ul
-curent, A→B→A, backup off-host cu restore, monitor extern independent și
-validarea juridică/licențe. Testul artificial de 72 ore nu mai este launch gate.
+curent, A→B→A, backup off-host cu restore, un al doilea monitor în afara
+rețelei CloudGaming și validarea juridică/licențe. Testul artificial de 72 ore
+nu mai este launch gate.

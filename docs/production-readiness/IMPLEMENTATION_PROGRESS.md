@@ -96,6 +96,8 @@ automat niciun cont necunoscut. Cele 5 aprobări istorice au fost păstrate.
 | Health public | `200 {"ok":true}` |
 | UI responsive | fără overflow orizontal la 390 px |
 | Scanare copy public | fără `pilot`, `beta`, `early access`, `experimental` |
+| Monitor extern pe Rig 4 | **activ**, verificare la 1 minut; certificat 77 zile |
+| Self-test SMTP monitor extern | **PASS**, subiect marcat `TEST` |
 
 Testele omise necesită hardware sau contracte care nu sunt disponibile în
 același mediu; nu sunt considerate reușite.
@@ -167,7 +169,8 @@ publică independentă.
 
 ### P1
 
-1. Monitorul extern independent nu este instalat pe un host autorizat.
+1. Monitorul rulează independent pe Rig 4; un al doilea host în afara rețelei
+   CloudGaming rămâne recomandat pentru dezastre la nivel de ISP.
 2. Latența input-to-display WAN curentă nu este măsurată.
 3. Nu s-a executat fereastra de 19 sesiuni comerciale simultane.
 4. Steam Guard, update-ul de joc și launcher-ele suplimentare nu sunt testate.
