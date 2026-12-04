@@ -13,10 +13,10 @@
   <video id="pilot-video" muted playsinline autoplay aria-label="Imaginea jocului"></video>
   <p id="pilot-status" role="status">Pregătim sesiunea Windows.</p>
   <label>Buffer video
-    <select id="pilot-buffer"><option value="">Auto</option><option value="75">75 ms (probă)</option></select>
+    <select id="pilot-buffer"><option value="">Auto</option><option value="75">75 ms (avansat)</option></select>
   </label>
   {% if media_profiles and data_channel and input_enabled %}
-  <label>Profil media QA
+  <label>Setări media
     <select id="pilot-media-profile">
       {% if direct_peer or not relay_enabled %}
       <option value="golden-performance">GOLDEN PERFORMANCE · Video, UDP direct</option>
@@ -24,7 +24,7 @@
       <option value="synchronized">Audio sincronizat</option>
       <option value="video-only">A · Video fără audio</option>
       <option value="separate">B · Grupuri RTP separate</option>
-      <option value="audio-10ms">C · Audio sincronizat, Opus 10 ms (probă)</option>
+      <option value="audio-10ms">C · Audio sincronizat, Opus 10 ms</option>
     </select>
   </label>
   {% endif %}

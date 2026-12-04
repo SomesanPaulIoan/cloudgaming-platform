@@ -84,7 +84,7 @@ document.querySelector('#pilot-export')?.addEventListener('click', () => {
   const url = URL.createObjectURL(new Blob([JSON.stringify(data)], {type: 'application/json'}));
   const link = document.createElement('a');
   link.href = url;
-  link.download = 'cloudgaming-pilot-diagnostic.json';
+  link.download = 'cloudgaming-diagnostic.json';
   link.click();
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 });
@@ -195,7 +195,7 @@ async function signal(action, fields = {}, timeout = 8000) {
   });
   if (!response.ok) {
     const reply = await response.json().catch(() => null);
-    const error = new Error(reply?.error || 'Sesiunea pilot nu este disponibilă.');
+    const error = new Error(reply?.error || 'Sesiunea nu este disponibilă.');
     error.status = response.status;
     throw error;
   }
@@ -235,7 +235,7 @@ function gather(pc, expectedPeer, relayed) {
       }
       if (pc.iceGatheringState === 'complete') {
         finish();
-        reject(new Error('Chrome nu a găsit un candidat UDP aprobat pentru pilot.'));
+        reject(new Error('Chrome nu a găsit un candidat UDP aprobat.'));
       }
     }
     const timer = setTimeout(() => {

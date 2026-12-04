@@ -1650,7 +1650,7 @@ def browser_ticket(session_id):
     if (os.environ.get("PCG_PUBLIC_GATEWAY") == "1"
             and configured_pilot(os.environ.get("STREAM_SOCKETS")) == session_id
             and not public_pilot_enabled(stream, os.environ.get("PCG_PUBLIC_WEBRTC_PILOT"), session_id)):
-        abort(403, "Această sesiune WebRTC se deschide din dashboardul privat Tailscale.")
+        abort(403, "Sesiunea nu este disponibilă din această origine.")
     try:
         origin = secure_origin(stream)
         dashboard = secure_origin(os.environ["APP_ORIGIN"])

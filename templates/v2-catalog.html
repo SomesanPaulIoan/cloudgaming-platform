@@ -29,7 +29,7 @@
     <p class="platform">Windows · Steam + Rockstar Games</p>
     <h1 id="feature-title">{{ featured.title }}</h1>
     <p>{{ featured.description }}</p>
-    <p class="availability">Pilot Windows · În validare</p>
+    <p class="availability">Windows · Disponibil pentru sesiuni</p>
     {% if windows_pilot %}
     <a class="primary" href="{{ url_for('gaming_v2.windows_player') }}">Joacă</a>
     {% else %}
@@ -75,7 +75,7 @@ Steam conectat · <a href="https://steamcommunity.com/profiles/{{ steam.steam_id
 <h3>{{ game.title }}</h3><p>{{ game.description }}</p>
 {% if game.owned %}<p>În biblioteca ta Steam</p>{% endif %}
 <p>{{ game.genre }} · {{ 'Steam și Rockstar Games' if game.launcher == 'steam-rockstar' else 'Steam' }}</p>
-<p>{{ {'AVAILABLE':'Validat în catalog', 'LICENSE_PENDING':'Drepturi comerciale în curs de verificare', 'TESTING':'În testare', 'INSTALLING':'În instalare', 'UPDATING':'În actualizare', 'MAINTENANCE':'În mentenanță', 'UNSUPPORTED':'Incompatibil'}[game.state] }}</p>
+<p>{{ {'AVAILABLE':'Validat în catalog', 'LICENSE_PENDING':'Drepturi comerciale în curs de verificare', 'TESTING':'În pregătire', 'INSTALLING':'În instalare', 'UPDATING':'În actualizare', 'MAINTENANCE':'În mentenanță', 'UNSUPPORTED':'Incompatibil'}[game.state] }}</p>
 <button type="button" aria-pressed="{{ 'true' if game.favorite else 'false' }}" data-favorite-id="{{ game.app_id }}">Favorit</button>
 </div>
 </article>
