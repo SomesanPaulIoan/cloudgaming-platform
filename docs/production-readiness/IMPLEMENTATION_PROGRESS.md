@@ -66,6 +66,8 @@ validarea live.**
   incidente, waitlist și compensare.
 - `5048aa460de414b5b9079c71bb5af32929341337` — certificate alerts, loading
   states și copy tehnic generic; tag `production-hardening-20261204`.
+- `84f877a484b8c58253458a919d769c9d5189554c` — startup/cleanup metrics; tag
+  `production-hardening-20261204-r2`.
 
 ## Teste și rezultate
 

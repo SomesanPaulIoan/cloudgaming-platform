@@ -15,9 +15,13 @@ sau modificarea bazei de producție:
 - alertare pentru rig offline și rezolvare;
 - monitor extern independent.
 
-Commit software:
+Commit software curent:
+`84f877a484b8c58253458a919d769c9d5189554c`.
+Tag curent: `production-hardening-20261204-r2`.
+
+Commit-urile anterioare din aceeași etapă:
+`74945ac52825ed617ab5d19c59ee4b23023d1e32` și
 `5048aa460de414b5b9079c71bb5af32929341337`.
-Tag: `production-hardening-20261204`.
 
 ## Acces
 
