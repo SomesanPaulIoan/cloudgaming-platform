@@ -1,0 +1,16 @@
+[Unit]
+Description=CloudGaming.ro independent monitor on Hostinger
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+WorkingDirectory=/opt/cloudgaming-external
+Environment=PYTHONPATH=/opt/cloudgaming-external
+EnvironmentFile=/etc/cloudgaming-external-monitor.env
+LoadCredential=smtp-password:/etc/cloudgaming-external-monitor/smtp-password
+StateDirectory=cloudgaming-external-monitor
+StateDirectoryMode=0700
+ExecStart=/usr/bin/python3 -B /opt/cloudgaming-external/external-health-monitor.py
+UMask=0077
