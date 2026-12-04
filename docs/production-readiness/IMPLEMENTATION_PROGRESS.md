@@ -97,8 +97,9 @@ automat niciun cont necunoscut. Cele 5 aprobări istorice au fost păstrate.
 | Health public | `200 {"ok":true}` |
 | UI responsive | fără overflow orizontal la 390 px |
 | Scanare copy public | fără `pilot`, `beta`, `early access`, `experimental` |
-| Monitor extern pe Rig 4 | **activ**, verificare la 1 minut; certificat 77 zile |
-| Self-test SMTP monitor extern | **PASS**, subiect marcat `TEST` |
+| Monitor extern pe Hostinger | **activ**, verificare la 1 minut; certificat 77 zile |
+| Monitor extern pe Rig 4 | instalat, dar nodul este temporar offline |
+| Self-test SMTP monitor Hostinger | **PASS**, mesaj marcat `TEST` |
 | External monitor failure handling | **5 teste OK** pentru HTTP/TLS outage |
 
 Testele omise necesită hardware sau contracte care nu sunt disponibile în
@@ -220,9 +221,8 @@ poate fi executată din acest host fără acces SSH direct la Rig 4.
 
 ### P1
 
-1. Monitorul rulează pe Rig 4, dar acelaşi nod este acum offline; un al doilea
-   host în afara rețelei CloudGaming rămâne obligatoriu pentru dezastre la
-   nivel de ISP sau pierdere a locaţiei.
+1. Monitorul Hostinger este independent de Rig 1–4 şi funcţionează; monitorul
+   de pe Rig 4 va reveni în circuit odată cu nodul.
 2. Latența input-to-display WAN curentă nu este măsurată.
 3. Nu s-a executat fereastra de 19 sesiuni comerciale simultane.
 4. Steam Guard, update-ul de joc și launcher-ele suplimentare nu sunt testate.
@@ -245,7 +245,6 @@ incidente după lansare.
    trimiterea notificării de rezolvare.
 3. Rulează A→B→A pe același rig și pe alt rig.
 4. Configurează storage off-host criptat și testează restore.
-5. Instalează al doilea monitor extern într-o locaţie independentă.
-6. Rezolvă incidentele sintetice şi păstrează dashboard-ul operațional curat.
-7. Finalizează validarea juridică şi licențele.
-8. Repetă scorecard-ul numai pe dovezi noi.
+5. Rezolvă incidentele sintetice şi păstrează dashboard-ul operațional curat.
+6. Finalizează validarea juridică şi licențele.
+7. Repetă scorecard-ul numai pe dovezi noi.

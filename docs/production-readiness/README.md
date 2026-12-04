@@ -8,7 +8,7 @@ La **2026-12-04 22:10 UTC**, canary-ul Rig 2 rulează release-ul cu benzile UDP
 per rig, iar un browser public independent a decodat video 1080p H.264, audio
 Opus şi input channel. Au fost executate 5 cicluri de pornire/oprire. Verdictul
 rămâne **NO-GO** pentru A→B→A, backup off-host, aplicarea release-ului pe toate
-hosturile, redundanţa monitorului în afara reţelei CloudGaming şi licenţiere.
+hosturile şi licenţiere.
 Dovada curentă este în
 [IMPLEMENTATION_PROGRESS.md](IMPLEMENTATION_PROGRESS.md).
 
@@ -74,7 +74,7 @@ Dovada curentă este în
 
 **NO-GO.** Accesul fail-closed, aprobarea bulk, waitlist-ul, capacitatea
 dinamică, incidentele, alertarea, compensarea de 60 minute şi primul cadru WAN
-sunt dovedite. Decizia rămâne NO-GO până la A→B→A, backup off-host cu restore,
-deployment-ul verificat pe toate hosturile, monitor independent de locaţia
-CloudGaming şi validarea juridică/licenţe. Testul artificial de 72 ore nu mai
-este launch gate.
+sunt dovedite, iar monitorul extern rulează pe Hostinger. Decizia rămâne NO-GO
+până la A→B→A, backup off-host cu restore, deployment-ul verificat pe toate
+hosturile şi validarea juridică/licenţe. Testul artificial de 72 ore nu mai este
+launch gate.

@@ -81,7 +81,8 @@ este blocată de autentificarea SSH către Rig 1, 3 şi 4.
 4. Stocarea profilelor și Save Vault pe un singur host.
 5. Lipsa unui al doilea control plane sau standby PostgreSQL.
 6. Lipsa N+1: un rig reprezintă 21–26% din capacitate.
-7. Lipsa unui alerting extern independent de backend.
+7. Monitorul Hostinger este independent; monitorul secundar de pe Rig 4 este
+   indisponibil cât timp nodul rămâne offline.
 8. Lipsa unui deployment și backup automat verificat.
 9. Lipsa Redis nu produce dependență separată, dar nici nu există un rate limiter/cache distribuit.
 
