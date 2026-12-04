@@ -1,5 +1,6 @@
 import hashlib
 import json
+import math
 import os
 import re
 import secrets
@@ -1416,6 +1417,7 @@ def start():
         try:
             return start_private_windows(data, slots, rig, gpu, model)
         except (psycopg.errors.ExclusionViolation, psycopg.errors.UniqueViolation):
+            app.logger.exception("Windows session insertion rejected")
             abort(409, "Configurația Windows este ocupată.")
     if data.get("qa") is True or data.get("qa_transport") is not None or model or data.get("all_time") is True:
         abort(400, "Alege o configurație disponibilă.")
@@ -1745,6 +1747,56 @@ def stream_sample(session_id):
                 os.write(fd, (json.dumps(log) + "\n").encode())
         finally:
             os.close(fd)
+    return "", 204
+
+
+def compact_telemetry(value, *, depth=0):
+    if depth > 4:
+        return None
+    if value is None or type(value) is bool:
+        return value
+    if type(value) in (int, float):
+        return value if math.isfinite(value) and abs(value) <= 10**12 else None
+    if isinstance(value, str):
+        value = value[:80]
+        return "[redacted]" if re.search(
+            r"(?:\d{1,3}\.){3}\d{1,3}|[0-9a-f]{0,4}(?::[0-9a-f]{0,4}){2,}", value, re.I
+        ) else value
+    if isinstance(value, list):
+        return [item for raw in value[:32] if (item := compact_telemetry(raw, depth=depth + 1)) is not None]
+    if isinstance(value, dict):
+        result = {}
+        for key, raw in list(value.items())[:64]:
+            if not isinstance(key, str) or not re.fullmatch(r"[A-Za-z][A-Za-z0-9]{0,63}", key):
+                continue
+            item = compact_telemetry(raw, depth=depth + 1)
+            if item is not None:
+                result[key] = item
+        return result
+    return None
+
+
+@app.post("/api/sessions/<uuid:session_id>/stream-telemetry")
+def stream_telemetry(session_id):
+    request.max_content_length = 24 * 1024
+    metrics = compact_telemetry(body())
+    encoded = json.dumps(metrics, separators=(",", ":")).encode()
+    if not metrics or len(encoded) > 16 * 1024:
+        abort(400, "Telemetrie media invalidă.")
+    with db() as conn:
+        row = conn.execute("""SELECT state FROM sessions
+            WHERE id=%s AND account_id=%s""", (session_id, g.account["id"])).fetchone()
+        if not row:
+            abort(404)
+        if row["state"] not in ("PREPARING_STREAM", "READY", "DISCONNECTED"):
+            return "", 204
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext(%s))", (str(session_id),))
+        recent = conn.execute("""SELECT 1 FROM session_stream_telemetry
+            WHERE session_id=%s AND sampled_at>clock_timestamp()-interval '2 seconds'
+            LIMIT 1""", (session_id,)).fetchone()
+        if not recent:
+            conn.execute("""INSERT INTO session_stream_telemetry(session_id,metrics)
+                VALUES (%s,%s)""", (session_id, Jsonb(metrics)))
     return "", 204
 
 

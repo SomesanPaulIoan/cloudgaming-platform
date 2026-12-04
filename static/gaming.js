@@ -238,6 +238,35 @@ const startupFailures = {
 let warningLevel;
 let warningTimer;
 let statsRequest;
+let telemetryRequest;
+
+function stopWindowsTelemetry() {
+  clearInterval(telemetryRequest);
+  telemetryRequest = undefined;
+}
+
+function startWindowsTelemetry() {
+  if (telemetryRequest || !windowsPlayer || !currentSession) return;
+  const sample = async () => {
+    const session = currentSession;
+    if (!session || terminalSession(session.state) || locallyClosed || !windowsPlayer) {
+      stopWindowsTelemetry();
+      return;
+    }
+    try {
+      const diagnostics = await windowsPlayer.diagnostics();
+      if (!diagnostics) return;
+      await fetch('/api/sessions/' + encodeURIComponent(session.id) + '/stream-telemetry', {
+        method: 'POST', headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify(diagnostics), keepalive: true,
+      });
+    } catch {
+      // Telemetry must never interrupt gameplay or reconnection.
+    }
+  };
+  void sample();
+  telemetryRequest = setInterval(sample, 5000);
+}
 let streamOrigin;
 let lastBenchmarkSample = 0;
 let benchmarkPeerTarget;
@@ -702,6 +731,7 @@ function beginWindowsStream(session, retry = false) {
   windowsAttempted = true;
   windowsConnecting = true;
   windowsError = '';
+  startWindowsTelemetry();
   if (stageEnter) stageEnter.disabled = true;
   void windowsPlayer.connect().then(() => {
     if (locallyClosed || !windowsPlayer.peer) return;
@@ -891,6 +921,7 @@ function closePlayer() {
     windowsFrame = false;
     windowsPlayer.close();
   }
+  stopWindowsTelemetry();
   if (!viewport.hidden) player.src = 'about:blank';
   if (!qualityPanel.hidden) setQuality(false);
   viewport.hidden = true;

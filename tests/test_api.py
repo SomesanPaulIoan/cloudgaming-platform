@@ -7,15 +7,61 @@ from uuid import uuid4
 
 from werkzeug.security import generate_password_hash
 
-from app import app, db
+from app import app, compact_telemetry, db
 
 ORIGIN = "http://127.0.0.1:8873"
 HEADERS = {"Origin": ORIGIN}
 PASSWORD = "test-only-password"
 
 
+class TelemetrySanitizerTests(unittest.TestCase):
+    def test_telemetry_removes_addresses_invalid_keys_and_non_finite_numbers(self):
+        value = compact_telemetry({
+            "connectionState": "failed",
+            "localAddress": "86.125.131.3",
+            "candidateId": "fe80::1234:5678",
+            "bad key": "discard",
+            "ratio": float("inf"),
+            "nested": {"remoteType": "srflx", "address": "192.168.1.20"},
+        })
+        self.assertEqual(value["connectionState"], "failed")
+        self.assertEqual(value["localAddress"], "[redacted]")
+        self.assertEqual(value["candidateId"], "[redacted]")
+        self.assertNotIn("bad key", value)
+        self.assertNotIn("ratio", value)
+        self.assertEqual(value["nested"], {"remoteType": "srflx", "address": "[redacted]"})
+
+
 @unittest.skipUnless(os.environ.get("TEST_DATABASE_URL"), "dedicated PostgreSQL database required")
 class ApiTests(unittest.TestCase):
+    def test_stream_telemetry_is_owned_sanitized_and_rate_limited(self):
+        os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
+        os.environ["APP_ORIGIN"] = ORIGIN
+        username = "u-" + uuid4().hex
+        session = uuid4()
+        with db() as conn:
+            conn.execute(Path("schema.sql").read_text())
+            account = conn.execute("""INSERT INTO accounts
+                (username,password,email,email_verified_at,access_status)
+                VALUES (%s,%s,%s,now(),'APPROVED') RETURNING id""",
+                (username, generate_password_hash(PASSWORD), username + "@example.test")).fetchone()["id"]
+            conn.execute("""INSERT INTO sessions(id,account_id,rig,gpu,state,game_app_id)
+                VALUES (%s,%s,'rig-telemetry','GPU-telemetry','PREPARING_STREAM',3240220)""",
+                (session, account))
+        client = app.test_client()
+        self.assertEqual(client.post("/api/login", headers=HEADERS,
+            json={"email": username + "@example.test", "password": PASSWORD}).status_code, 200)
+        payload = {"connectionState": "checking", "offerCandidates": {"byType": {"srflx": 1}},
+                   "localAddress": "86.125.131.3"}
+        first = client.post(f"/api/sessions/{session}/stream-telemetry", headers=HEADERS, json=payload)
+        second = client.post(f"/api/sessions/{session}/stream-telemetry", headers=HEADERS, json=payload)
+        self.assertEqual((first.status_code, second.status_code), (204, 204))
+        with db() as conn:
+            rows = conn.execute("""SELECT metrics FROM session_stream_telemetry
+                WHERE session_id=%s""", (session,)).fetchall()
+        self.assertEqual(len(rows), 1)
+        self.assertEqual(rows[0]["metrics"]["localAddress"], "[redacted]")
+
     def test_login_credit_concurrency_permissions_and_blocked_start(self):
         os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
         os.environ["APP_ORIGIN"] = ORIGIN
