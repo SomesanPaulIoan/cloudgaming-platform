@@ -4,6 +4,7 @@ from pathlib import Path
 import tempfile
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
 
 
 def load_monitor():
@@ -15,6 +16,32 @@ def load_monitor():
 
 
 class ExternalMonitorTests(unittest.TestCase):
+    def test_http_failure_is_a_probe_result_not_a_crash(self):
+        monitor = load_monitor()
+        with patch.object(
+                monitor, "urlopen",
+                side_effect=HTTPError("https://example.test/health", 502, "Bad Gateway", {}, None)):
+            self.assertFalse(monitor.probe("https://example.test/health"))
+
+    def test_outage_alerts_even_when_certificate_lookup_fails(self):
+        monitor = load_monitor()
+        sent = []
+        with tempfile.TemporaryDirectory() as directory, \
+                patch.dict(os.environ, SMTP_FROM="CloudGaming.ro <alerts@example.test>"):
+            common = dict(
+                state_path=str(Path(directory) / "state.json"),
+                url="https://example.test/health",
+                recipient="admin@example.test",
+                send_fn=sent.append,
+                probe_fn=lambda _: False,
+                cert_fn=lambda _: (_ for _ in ()).throw(OSError("offline")),
+            )
+            for now in (100, 110, 120):
+                monitor.check(**common, now=now)
+        self.assertEqual(len(sent), 1)
+        self.assertEqual(sent[0]["Subject"],
+                         "Eroare critica la cloudgaming.ro backend indisponibil")
+
     def test_self_test_is_clearly_marked(self):
         monitor = load_monitor()
         sent = []

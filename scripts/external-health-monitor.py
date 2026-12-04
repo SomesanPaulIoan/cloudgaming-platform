@@ -7,6 +7,7 @@ import socket
 import ssl
 import time
 from urllib.parse import urlsplit
+from urllib.error import HTTPError, URLError
 from urllib.request import Request, urlopen
 
 from account_services import normalize_email, send_mail
@@ -15,9 +16,12 @@ from email.message import EmailMessage
 
 def probe(url):
     request = Request(url, headers={"User-Agent": "CloudGamingMonitor/1.0"})
-    with urlopen(request, timeout=10) as response:
-        body = response.read(4096)
-        return response.status == 200 and b'"ok":true' in body.replace(b" ", b"")
+    try:
+        with urlopen(request, timeout=10) as response:
+            body = response.read(4096)
+            return response.status == 200 and b'"ok":true' in body.replace(b" ", b"")
+    except (HTTPError, URLError, TimeoutError, OSError):
+        return False
 
 
 def certificate_days(url):
@@ -113,7 +117,10 @@ def check(*, state_path, url, recipient, probe_fn=probe, cert_fn=certificate_day
     healthy = bool(probe_fn(url))
     state, should_alert = transition(previous, healthy, now=now)
     recovery = healthy and bool(previous.get("alerted"))
-    certificate = cert_fn(url)
+    try:
+        certificate = cert_fn(url)
+    except (OSError, ssl.SSLError, TimeoutError, ValueError):
+        certificate = None
     certificate_alerted = bool(previous.get("certificate_alerted", False))
     certificate_alert = certificate is not None and certificate < certificate_threshold_days
     certificate_recovery = (certificate is not None and certificate >= certificate_threshold_days
