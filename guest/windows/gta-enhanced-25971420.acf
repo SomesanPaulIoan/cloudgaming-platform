@@ -1,0 +1,60 @@
+"AppState"
+{
+	"appid"		"3240220"
+	"Universe"		"1"
+	"name"		"Grand Theft Auto V Enhanced"
+	"StateFlags"		"4"
+	"installdir"		"Grand Theft Auto V Enhanced"
+	"LastUpdated"		"1795196572"
+	"SizeOnDisk"		"103265684584"
+	"StagingSize"		"0"
+	"buildid"		"25971420"
+	"DownloadType"		"3"
+	"UpdateResult"		"0"
+	"BytesToDownload"		"2063712"
+	"BytesDownloaded"		"2063712"
+	"BytesToStage"		"32721339"
+	"BytesStaged"		"32721339"
+	"TargetBuildID"		"0"
+	"AutoUpdateBehavior"		"0"
+	"AllowOtherDownloadsWhileRunning"		"0"
+	"ScheduledAutoUpdate"		"0"
+	"InstalledDepots"
+	{
+		"3240221"
+		{
+			"manifest"		"7738940149188702855"
+			"size"		"600"
+		}
+		"3240222"
+		{
+			"manifest"		"8737726049140786475"
+			"size"		"34299685325"
+		}
+		"3240223"
+		{
+			"manifest"		"619408595394031782"
+			"size"		"9154916352"
+		}
+		"3240224"
+		{
+			"manifest"		"7913232881396830533"
+			"size"		"55641487360"
+		}
+		"3240225"
+		{
+			"manifest"		"862898123192382483"
+			"size"		"3883897875"
+		}
+		"1899671"
+		{
+			"manifest"		"4635231945872575760"
+			"size"		"285697072"
+		}
+	}
+	"InstallScripts"
+	{
+		"3240221"		"installscript.vdf"
+		"1899671"		"installscript_sdk.vdf"
+	}
+}

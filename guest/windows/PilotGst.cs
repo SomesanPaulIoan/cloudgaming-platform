@@ -121,10 +121,32 @@ public sealed class PilotGst : IDisposable
     [DllImport(GstWebRTC, CallingConvention=C)] static extern void gst_webrtc_session_description_free(IntPtr description);
     [DllImport(GstRtp, CallingConvention=C)] static extern IntPtr gst_rtp_header_extension_create_from_uri(string uri);
     [DllImport(GstRtp, CallingConvention=C)] static extern void gst_rtp_header_extension_set_id(IntPtr extension, uint id);
+    [DllImport(Gst, CallingConvention=C)] static extern int gst_mini_object_is_writable(IntPtr obj);
+    [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_mini_object_copy(IntPtr obj);
+    [DllImport(Gst, CallingConvention=C)] static extern void gst_pad_probe_info_set_buffer(IntPtr info, IntPtr buffer);
+    [DllImport(Gst, CallingConvention=C)] static extern void gst_pad_probe_info_set_buffer_list(IntPtr info, IntPtr list);
+    [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_buffer_list_get_writable(IntPtr list, uint index);
+    [DllImport(GstRtp, CallingConvention=C)] static extern int gst_rtp_buffer_map(IntPtr buffer, int flags, ref RtpBuffer rtp);
+    [DllImport(GstRtp, CallingConvention=C)] static extern void gst_rtp_buffer_unmap(ref RtpBuffer rtp);
+    [DllImport(GstRtp, CallingConvention=C)] static extern byte gst_rtp_buffer_get_payload_type(ref RtpBuffer rtp);
+    [DllImport(GstRtp, CallingConvention=C)] static extern int gst_rtp_buffer_add_extension_onebyte_header(
+        ref RtpBuffer rtp, byte id, byte[] data, uint size);
+
+    // Public GStreamer 1.28 x64 ABI: pointer/state, eight pointer-sized slots,
+    // and four 104-byte GstMapInfo entries.
+    [StructLayout(LayoutKind.Sequential, Size=496)]
+    struct RtpBuffer { public IntPtr buffer; }
 
     readonly AuxSender onDirectAux;
+    readonly PadProbe onPlayout;
     IntPtr directPacer;
     bool directSender;
+    bool directAudio;
+    bool separateAudioSync;
+    int playoutMaxMs;
+    int playoutNegotiated;
+    const byte PlayoutId = 3;
+    const string PlayoutUri = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay";
     const string TwccUri = "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01";
 
     [StructLayout(LayoutKind.Sequential)]
@@ -172,6 +194,7 @@ public sealed class PilotGst : IDisposable
     IntPtr encodedQueue;
     IntPtr videoEncoder, gccEstimator;
     bool followGcc;
+    int requestedVideoKbps;
     long lastRateSample;
     long packetizerBytes, pacerBytes, pacerInputBytes;
     readonly long[] pacerPayloadTypeBytes = new long[128];
@@ -207,6 +230,7 @@ public sealed class PilotGst : IDisposable
     {
         consumer = AddConsumer;
         onDirectAux = DirectAux;
+        onPlayout = WritePlayout;
         onMessage = Receive;
         onOpen = OpenChannel;
         onClose = CloseChannel;
@@ -230,8 +254,66 @@ public sealed class PilotGst : IDisposable
             throw new InvalidOperationException("GStreamer signal unavailable: " + signal);
     }
 
-    public void Start(string description, string privateEndpoint, bool unsyncedVideo, bool lan, int requestedFecPercent)
+    int WritePlayout(IntPtr pad, IntPtr info, IntPtr user)
     {
+        if (Volatile.Read(ref playoutNegotiated) == 0) return 1;
+        uint kind = (uint)Marshal.ReadInt32(info);
+        if ((kind & 16) != 0)
+        {
+            IntPtr buffer = gst_pad_probe_info_get_buffer(info);
+            if (buffer == IntPtr.Zero) return 1;
+            if (gst_mini_object_is_writable(buffer) == 0)
+            {
+                buffer = gst_mini_object_copy(buffer);
+                if (buffer == IntPtr.Zero) return 1;
+                gst_pad_probe_info_set_buffer(info, buffer);
+            }
+            WritePlayoutPacket(buffer);
+        }
+        else if ((kind & 32) != 0)
+        {
+            IntPtr list = gst_pad_probe_info_get_buffer_list(info);
+            if (list == IntPtr.Zero) return 1;
+            if (gst_mini_object_is_writable(list) == 0)
+            {
+                list = gst_mini_object_copy(list);
+                if (list == IntPtr.Zero) return 1;
+                gst_pad_probe_info_set_buffer_list(info, list);
+            }
+            for (uint index = 0; index < gst_buffer_list_length(list); index++)
+                WritePlayoutPacket(gst_buffer_list_get_writable(list, index));
+        }
+        return 1;
+    }
+
+    void WritePlayoutPacket(IntPtr buffer)
+    {
+        var rtp = new RtpBuffer();
+        if (buffer == IntPtr.Zero || gst_rtp_buffer_map(buffer, 3, ref rtp) == 0) return;
+        try
+        {
+            byte payloadType = gst_rtp_buffer_get_payload_type(ref rtp);
+            if (payloadType != 96 && payloadType != 97 && payloadType != 111) return;
+            byte[] limits = { 0, 0, (byte)(playoutMaxMs / 10) };
+            gst_rtp_buffer_add_extension_onebyte_header(ref rtp, PlayoutId, limits, 3);
+        }
+        finally { gst_rtp_buffer_unmap(ref rtp); }
+    }
+
+    static bool HasPlayout(string sdp)
+    {
+        return Array.Exists(sdp.Split('\n'), line =>
+            line.TrimEnd('\r') == "a=extmap:" + PlayoutId + " " + PlayoutUri);
+    }
+
+    public void Start(string description, string privateEndpoint, bool unsyncedVideo, bool lan,
+                      int requestedFecPercent, int videoKbps, int playoutDelayMs,
+                      bool separateAudio)
+    {
+        if (playoutDelayMs != 0 && playoutDelayMs != 20 && playoutDelayMs != 30)
+            throw new InvalidOperationException("Unsupported RTP playout-delay limit.");
+        playoutMaxMs = playoutDelayMs;
+        separateAudioSync = separateAudio;
         endpoint = privateEndpoint;
         fecPercent = requestedFecPercent;
         gst_init(IntPtr.Zero, IntPtr.Zero);
@@ -240,6 +322,9 @@ public sealed class PilotGst : IDisposable
         if (error != IntPtr.Zero) throw new InvalidOperationException(TakeError(error));
         if (pipeline == IntPtr.Zero) throw new InvalidOperationException("GStreamer pipeline unavailable.");
         directSender = description.Contains("name=direct_sender ");
+        directAudio = directSender && description.Contains("name=direct_audio_pay ");
+        if ((playoutMaxMs > 0 || separateAudioSync) && !directAudio)
+            throw new InvalidOperationException("Audio tuning requires the direct audio track.");
         // A 24-command diagnostic spans longer than the default trace ring.
         if ((lan || directSender) && requestedFecPercent == 10) frameTraceCapacity = 65536;
         bool directStun = directSender && description.Contains("stun-server=stun://31.97.46.227:27049 ");
@@ -258,6 +343,7 @@ public sealed class PilotGst : IDisposable
         Attach("encode_rate", "notify::last-message", onRate);
         tracing = description.Contains("name=trace_dxgi");
         unsyncedWhipVideo = tracing && unsyncedVideo;
+        requestedVideoKbps = videoKbps;
         if (tracing)
         {
             videoEncoder = gst_bin_get_by_name(pipeline, "pilot_adaptive_nvenc");
@@ -300,8 +386,9 @@ public sealed class PilotGst : IDisposable
             if (directPacer == IntPtr.Zero)
                 throw new InvalidOperationException("GCC is required for the direct sender.");
             SetIntProperty(directPacer, "min-bitrate", 1000, IntPtr.Zero);
-            SetIntProperty(directPacer, "estimated-bitrate", 2048000, IntPtr.Zero);
-            SetIntProperty(directPacer, "max-bitrate", 6250000, IntPtr.Zero);
+            int pacedKbps = requestedVideoKbps > 0 ? requestedVideoKbps : 5000;
+            SetIntProperty(directPacer, "estimated-bitrate", Math.Max(1000000, pacedKbps * 800), IntPtr.Zero);
+            SetIntProperty(directPacer, "max-bitrate", pacedKbps * 1250, IntPtr.Zero);
             Connect(peer, "request-aux-sender", onDirectAux);
             IntPtr transceiver;
             GetIndexedObject(peer, "get-transceiver", 0, out transceiver);
@@ -325,21 +412,37 @@ public sealed class PilotGst : IDisposable
                 AddExtension(pay, "add-extension", extension);
             }
             finally { g_object_unref(extension); }
+            if (playoutMaxMs > 0)
+            {
+                IntPtr output = gst_element_get_static_pad(directPacer, "src");
+                if (output == IntPtr.Zero)
+                    throw new InvalidOperationException("Direct pacer RTP output is missing.");
+                try { gst_pad_add_probe(output, 16 | 32, onPlayout, IntPtr.Zero, IntPtr.Zero); }
+                finally { g_object_unref(output); }
+            }
             AttachRtpPads("video_0", pay);
-            IntPtr audio = gst_bin_get_by_name(pipeline, "direct_audio_pay");
-            if (audio != IntPtr.Zero)
+            IntPtr audioPay = gst_bin_get_by_name(pipeline, "direct_audio_pay");
+            if (audioPay != IntPtr.Zero)
             {
                 try
                 {
+                    if (separateAudioSync)
+                    {
+                        IntPtr audioPad = gst_element_get_static_pad(peer, "sink_1");
+                        if (audioPad == IntPtr.Zero)
+                            throw new InvalidOperationException("Direct audio pad is missing.");
+                        try { SetStringProperty(audioPad, "msid", "pcg-cs2-audio", IntPtr.Zero); }
+                        finally { g_object_unref(audioPad); }
+                    }
                     IntPtr audioTransceiver;
                     GetIndexedObject(peer, "get-transceiver", 1, out audioTransceiver);
                     if (audioTransceiver == IntPtr.Zero)
                         throw new InvalidOperationException("Direct audio transceiver is missing.");
                     try { SetIntProperty(audioTransceiver, "direction", 2, IntPtr.Zero); }
                     finally { g_object_unref(audioTransceiver); }
-                    AttachRtpPads("audio_0", audio);
+                    AttachRtpPads("audio_0", audioPay);
                 }
-                finally { g_object_unref(audio); }
+                finally { g_object_unref(audioPay); }
             }
         }
         finally
@@ -418,9 +521,15 @@ public sealed class PilotGst : IDisposable
 
             if (!offer.Contains(TwccUri) || !offer.Contains("transport-cc") || !offer.Contains("a=candidate:"))
                 throw new InvalidOperationException("Direct SDP lacks ICE or congestion feedback.");
+            if (separateAudioSync && !offer.Contains("msid:pcg-cs2-audio"))
+                throw new InvalidOperationException("Direct audio SDP lacks the separate stream ID.");
+            if (playoutMaxMs > 0 && !HasPlayout(offer))
+                throw new InvalidOperationException("Direct SDP lacks the playout-delay extension.");
             string answer = ExchangeDirectOffer(offer);
             if (hasAudio && !AcceptsDirectAudio(answer))
                 throw new InvalidOperationException("Browser did not accept the direct audio track.");
+            if (playoutMaxMs > 0 && !HasPlayout(answer))
+                throw new InvalidOperationException("Browser did not negotiate the playout-delay extension.");
             // Chrome may reuse the offered extmap while omitting unsupported feedback formats.
             if (!answer.Contains(TwccUri) || !answer.Contains("transport-cc"))
                 throw new InvalidOperationException("Browser did not negotiate congestion feedback.");
@@ -435,6 +544,11 @@ public sealed class PilotGst : IDisposable
             }
             try { ApplyDescription(peer, "set-remote-description", desc); }
             finally { gst_webrtc_session_description_free(desc); }
+            if (playoutMaxMs > 0)
+            {
+                Volatile.Write(ref playoutNegotiated, 1);
+                Console.WriteLine("QA direct RTP playout-delay negotiated: 0-" + playoutMaxMs + " ms");
+            }
             Console.WriteLine("QA direct webrtcbin SDP accepted with TWCC");
         }
         finally { g_object_unref(peer); }
@@ -515,6 +629,7 @@ public sealed class PilotGst : IDisposable
             request.KeepAlive = false;
             request.Timeout = 500;
             request.AllowAutoRedirect = false;
+            if (directSender) request.Headers["X-PCG-Media-Connected"] = "1";
             if (directSender && tracing) request.Headers["X-Pilot-QA-Wire-Clock"] = "1";
             long sent = Stopwatch.GetTimestamp();
             using (var response = (HttpWebResponse)request.GetResponse())

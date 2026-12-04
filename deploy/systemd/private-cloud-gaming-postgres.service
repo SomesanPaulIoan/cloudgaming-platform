@@ -1,0 +1,11 @@
+[Unit]
+Description=CloudGaming existing authentication PostgreSQL
+
+[Service]
+ExecStart=%h/private-cloud-gaming/runtime/tools/usr/lib/postgresql/16/bin/postgres -D %h/private-cloud-gaming/runtime/db -c listen_addresses= -k %h/private-cloud-gaming/runtime/socket -p 55432
+KillSignal=SIGINT
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=default.target

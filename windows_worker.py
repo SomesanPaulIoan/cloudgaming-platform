@@ -14,7 +14,11 @@ from xml.etree import ElementTree as ET
 
 from multi_vm import plan
 from vm import Image, overlay
-from windows_storage import attach_readonly_library, guard_rig, inspect_capacity
+from windows_storage import attach_readonly_library, guard_rig, inspect_capacity, qcow_measure
+
+
+class WindowsGameCloseTimeout(RuntimeError):
+    """The verified GTA process did not close its own window."""
 
 
 class StagingWorker:
@@ -52,7 +56,7 @@ class StagingWorker:
         elif seed is not None:
             raise ValueError("Windows staging does not accept an Ubuntu seed")
         with self._exclusive_session(request.session):
-            token = self.leases.reserve(request, admit=lambda requests: inspect_capacity(self.workspace, requests))
+            token = self.leases.reserve(request, admit=self.admit)
             domain, = plan([request], self.leases.budget, self.leases.backing,
                            self.workspace, sysfs=self.leases.sysfs,
                            approved_boot_gpu=getattr(self.leases, "approved_boot_gpu", None))
@@ -93,6 +97,9 @@ class StagingWorker:
             self.leases.mark_running(request.session, token)
             return token
 
+    def admit(self, requests):
+        return inspect_capacity(self.workspace, requests)
+
     def stop(self, session, token):
         with self._exclusive_session(session):
             if not self.leases.begin_cleanup(session, token):
@@ -119,7 +126,7 @@ class WindowsSaveSeat(NamedTuple):
     build: str
 
     def args(self, action):
-        return ["-NoProfile", "-NonInteractive", "-File", self.script,
+        return ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-File", self.script,
                 "-Action", action, "-ProfilesDirectory", self.profiles,
                 "-SessionDirectory", self.state_directory,
                 "-Endpoint", self.endpoint, "-Build", self.build]
@@ -128,18 +135,41 @@ class WindowsSaveSeat(NamedTuple):
 class WindowsWorker(StagingWorker):
     guest = "windows11"
 
-    def __init__(self, leases, launcher, *, library=None, save_seat=None):
+    def __init__(self, leases, launcher, *, library=None, save_seat=None, game_overlay_bytes=None,
+                 authenticate_first=False):
         super().__init__(leases, launcher, library=library)
         self.save_seat = save_seat
+        self.game_overlay_bytes = game_overlay_bytes
+        self.authenticate_first = authenticate_first
+
+    def admit(self, requests):
+        report = super().admit(requests)
+        if self.game_overlay_bytes is not None:
+            limit = qcow_measure(self.game_overlay_bytes)
+            remaining = 0
+            for request in requests:
+                overlay = self.workspace / str(request.session) / "game.qcow2"
+                if overlay.is_symlink():
+                    raise RuntimeError("Unexpected Windows game overlay")
+                allocated = overlay.stat().st_blocks * 512 if overlay.exists() else 0
+                remaining += max(0, limit - allocated)
+            if remaining > report["headroom_bytes"]:
+                raise RuntimeError("Insufficient physical space for writable Windows game overlays")
+        return report
 
     def _receipt(self, session, action):
         return self.workspace / ".locks" / f"{session}.windows-{action}"
 
-    def _run_save(self, session, token, action):
+    def _run_save(self, session, token, action, *, allow_active_checkpoint=False):
         # The launcher verifies VM ownership and writes the short-lived grant
         # into the protected seat directory. Keep the grant out of argv.
         seat = self.save_seat(session, token)
-        payload = self.launcher.run_windows_powershell(session, token, seat.args(action))
+        arguments = seat.args(action)
+        if allow_active_checkpoint:
+            if action != "Checkpoint":
+                raise ValueError("An active game can only be checkpointed")
+            arguments.append("-AllowActiveCheckpoint")
+        payload = self.launcher.run_windows_powershell(session, token, arguments)
         receipt = json.loads(payload)
         valid = (receipt.get("status") == "RESTORED" and type(receipt.get("count")) is int
                  and 0 <= receipt["count"] <= 96) if action == "Restore" else (
@@ -170,19 +200,37 @@ class WindowsWorker(StagingWorker):
         elif self._receipt(session, "required").exists():
             raise RuntimeError("Windows save seat was removed from an active lease")
         super()._start_guest(domain, token, disk)
+        if session in getattr(getattr(self.launcher, "resources", None), "setup_leases", ()):
+            self.launcher.start_windows_steam(session, token)
+            return
         if self.save_seat is not None:
             if not self._confirmed(self._receipt(session, "Restore"), token):
                 self._run_save(session, token, "Restore")
-            self.launcher.start_windows_game(session, token)
+            if self.authenticate_first:
+                self.launcher.start_windows_steam(session, token)
+            else:
+                self.launcher.start_windows_game(session, token)
 
     def _cleanup_guest(self, session, token):
-        if self._receipt(session, "required").exists():
+        resources = getattr(self.launcher, "resources", None)
+        if session in getattr(resources, "setup_leases", ()):
+            self.launcher.revoke_windows_stream_and_stop_game(session, token)
+        elif self._receipt(session, "required").exists():
             if self.save_seat is None:
                 raise RuntimeError("Windows save seat was removed from an active lease")
             if not self._confirmed(self._receipt(session, "Checkpoint"), token):
-                self.launcher.revoke_windows_stream_and_stop_game(session, token)
-                if self._confirmed(self._receipt(session, "Restore"), token):
-                    self._run_save(session, token, "Checkpoint")
+                restored = self._confirmed(self._receipt(session, "Restore"), token)
+                close_timed_out = False
+                try:
+                    self.launcher.revoke_windows_stream_and_stop_game(session, token)
+                except WindowsGameCloseTimeout:
+                    if not restored or session not in getattr(resources, "profile_leases", ()):
+                        raise
+                    close_timed_out = True
+                    # The verified profile survives Windows shutdown. Commit a
+                    # stable checkpoint before asking the OS to close the game.
+                if restored:
+                    self._run_save(session, token, "Checkpoint", allow_active_checkpoint=close_timed_out)
         return super()._cleanup_guest(session, token)
 
 

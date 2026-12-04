@@ -11,6 +11,8 @@ from urllib.parse import urlsplit
 from uuid import UUID, uuid4
 
 from staging_qemu import QemuLauncher
+from windows_qemu import verify_windows_owner
+from windows_lease_network import GUEST_SAVE_ENDPOINT
 from windows_worker import WindowsSaveSeat
 
 
@@ -35,8 +37,8 @@ def agent(console):
 
             def send(operation, args):
                 request_id = uuid4().hex
-                wire.write(json.dumps({"execute": operation, "arguments": args,
-                                       "id": request_id}).encode() + b"\n")
+                connection.sendall(json.dumps({"execute": operation, "arguments": args,
+                                               "id": request_id}).encode() + b"\n")
                 for line in wire:
                     if line.startswith(b"\xff"):
                         continue
@@ -81,9 +83,10 @@ def ready_agent(console, timeout=100):
 
 
 class WindowsSaveQga:
-    def __init__(self, runtime_lookup, issue_grant):
+    def __init__(self, runtime_lookup, issue_grant, *, verify_runtime=None):
         self.runtime_lookup = runtime_lookup
         self.issue_grant = issue_grant
+        self.verify_runtime = verify_runtime
 
     def _runtime(self, session, token):
         if not isinstance(session, UUID) or not isinstance(token, UUID):
@@ -95,20 +98,23 @@ class WindowsSaveQga:
         for name in ("qmp.sock", "agent.sock"):
             if not stat.S_ISSOCK(root.joinpath(name).lstat().st_mode):
                 raise RuntimeError("Expected a private Windows administration socket")
-        actual = QemuLauncher.qmp(root / "qmp.sock", "query-uuid")
-        if actual.get("UUID") != str(session):
-            raise RuntimeError("Windows save VM ownership mismatch")
+        if self.verify_runtime is None:
+            verify_windows_owner(runtime, session, QemuLauncher.qmp)
+        else:
+            self.verify_runtime(runtime, session, token)
         return runtime
 
     @staticmethod
     def _write(send, path, content):
         handle = send("guest-file-open", {"path": str(path), "mode": "wb"})
         try:
-            result = send("guest-file-write", {
-                "handle": handle, "buf-b64": base64.b64encode(content).decode("ascii"),
-            })
-            if result["count"] != len(content):
-                raise OSError("Incomplete Windows guest file write")
+            for offset in range(0, len(content), 131072):
+                chunk = content[offset:offset + 131072]
+                result = send("guest-file-write", {
+                    "handle": handle, "buf-b64": base64.b64encode(chunk).decode("ascii"),
+                })
+                if result["count"] != len(chunk):
+                    raise OSError("Incomplete Windows guest file write")
             send("guest-file-flush", {"handle": handle})
         finally:
             send("guest-file-close", {"handle": handle})
@@ -116,11 +122,13 @@ class WindowsSaveQga:
     def prepare(self, session, token, profiles, endpoint, build):
         profiles = PureWindowsPath(profiles)
         if not re.fullmatch(
-                r"C:\\Users\\pcg-[a-z0-9]{1,32}\\Documents\\Rockstar Games\\GTAV Enhanced\\Profiles",
+                r"(?:C:\\Users\\pcg-[a-z0-9]{1,32}|P:\\Profile\\Windows)"
+                r"\\Documents\\Rockstar Games\\GTAV Enhanced\\Profiles",
                 str(profiles), flags=re.IGNORECASE):
             raise ValueError("Expected the dedicated Windows gaming profile")
         origin = urlsplit(endpoint)
-        if (origin.scheme != "https" or not origin.hostname or origin.username is not None
+        if endpoint != GUEST_SAVE_ENDPOINT and (
+                origin.scheme != "https" or not origin.hostname or origin.username is not None
                 or origin.query or origin.fragment or origin.path != "/internal/game-save"):
             raise ValueError("Expected the trusted Windows game save endpoint")
         if not re.fullmatch(r"[0-9]{1,15}", build):
@@ -163,11 +171,20 @@ foreach ($name in @('{script.name}', 'save-grant.txt')) {{
         with ready_agent(Path(runtime.sockets) / "agent.sock") as send:
             powershell(send, ["-NoProfile", "-NonInteractive", "-Command", command])
             self._write(send, script, SAVE_SCRIPT.read_bytes())
-            grant = self.issue_grant(session, token)
-            if not isinstance(grant, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", grant):
-                raise RuntimeError("Controller did not issue a Windows save grant")
-            self._write(send, directory / "save-grant.txt", grant.encode("ascii"))
+            self._write_grant(send, directory, session, token)
         return WindowsSaveSeat(str(script), str(profiles), str(directory), endpoint, build)
+
+    def _write_grant(self, send, directory, session, token):
+        grant = self.issue_grant(session, token)
+        if not isinstance(grant, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", grant):
+            raise RuntimeError("Controller did not issue a Windows save grant")
+        self._write(send, directory / "save-grant.txt", grant.encode("ascii"))
+
+    def refresh_grant(self, session, token):
+        runtime = self._runtime(session, token)
+        directory = PureWindowsPath(r"C:\Program Files\CloudGaming\SaveSeats") / str(session)
+        with ready_agent(Path(runtime.sockets) / "agent.sock") as send:
+            self._write_grant(send, directory, session, token)
 
     def run_powershell(self, session, token, args):
         runtime = self._runtime(session, token)

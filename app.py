@@ -21,6 +21,8 @@ import game_vault
 import google_accounts
 import turnstile
 import windows_customer_stream
+import windows_ipv4_proof
+from staging_topology import RIG_SLOTS
 from inventory import sample
 from browser_sessions import catalog_capacity, catalog_walk_in_available, configured_pilot, compute_performance_available, gpu_available, lock_rig_capacity, public_pilot_enabled, ready, reserve, same_rig_scope, secure_origin, session_origin
 from lifecycle import VOLUNTARY_STOP_REASON, settle, transition
@@ -90,6 +92,8 @@ app.register_blueprint(gaming_v2_blueprint)
 def authenticate():
     if request.path == "/auth/steam/callback" and request.method in {"GET", "HEAD"}:
         return
+    if request.path == "/api/windows-ipv4/prove" and request.method in ("GET", "HEAD"):
+        return
     if request.path == COMMERCE_WEBHOOK and request.method == "POST":
         return
     if request.path == "/internal/game-save" or request.path.startswith("/internal/rig-worker/"):
@@ -148,9 +152,6 @@ PUBLIC_GAMES = {
     3240220: {"title": "GTA V Enhanced", "style": "enhanced", "genre": "Lume deschisă",
               "mode": "Mod poveste", "account": "Steam și Rockstar Games",
               "description": "Ediția modernizată, cu sincronizarea progresului în sesiunile compatibile."},
-    271590: {"title": "GTA V Legacy", "style": "legacy", "genre": "Lume deschisă",
-             "mode": "Mod poveste", "account": "Steam și Rockstar Games",
-             "description": "Ediția clasică, cu instalare și salvări separate de Enhanced."},
 }
 
 
@@ -178,13 +179,8 @@ def landing():
             for row in conn.execute(f"SELECT model, count(*) AS count FROM gpu_inventory i WHERE {scheduling.commercial_rig_sql('i')} GROUP BY model"):
                 model = row["model"].removeprefix("NVIDIA GeForce ").removesuffix(" SUPER").lower().replace(" ", "-")
                 model_counts[model] = model_counts.get(model, 0) + row["count"]
-            installed = conn.execute(f"""SELECT DISTINCT app_id, build
-                FROM game_library_builds l WHERE state IN ('INSTALLED','READY')
-                AND {scheduling.commercial_rig_sql('l')}""").fetchall()
-            available_builds = {(row["app_id"], row["build"]) for row in installed}
-            games = [game for app_id, game in PUBLIC_GAMES.items()
-                     if (app_id, game_vault.PILOT_BUILDS[app_id]) in available_builds]
-            capacity = catalog_capacity(conn, game_vault.PILOT_BUILDS)
+            games = list(PUBLIC_GAMES.values())
+            capacity = catalog_capacity(conn, {})
     except (psycopg.Error, KeyError):
         app.logger.warning("Landing catalog is temporarily unavailable")
     specs = {gpu["id"]: gpu for gpu in CATALOG}
@@ -201,7 +197,7 @@ def landing():
 def catalog_availability():
     try:
         with db() as conn:
-            available = catalog_walk_in_available(conn, game_vault.PILOT_BUILDS)
+            available = catalog_walk_in_available(conn, {})
     except psycopg.Error:
         app.logger.warning("Live catalogue capacity is temporarily unavailable")
         return jsonify(available=None), 503, {"Cache-Control": "no-store"}
@@ -675,11 +671,21 @@ def profile():
             ORDER BY b.guest_disk_checked_at DESC LIMIT 1""", (g.account["id"],)).fetchone()
         seconds = balance(conn, g.account["id"])
         bookable = scheduling.booking_balance(conn, g.account["id"], seconds) if scheduling.enabled() else seconds
+        steam_setup = windows_customer_stream.persistent_account(g.account["id"])
+        steam_verified = conn.execute("""SELECT 1 FROM sessions s
+            JOIN windows_customer_streams w ON w.session_id=s.id
+            WHERE s.account_id=%s AND s.game_app_id=%s AND
+                (s.ready_at IS NOT NULL OR (s.state='COMPLETED'
+                 AND s.start_request_payload->>'windows_mode'='setup'))
+            LIMIT 1""", (g.account["id"], game_vault.APP_ID)).fetchone() if steam_setup else None
         return {"id": g.account["id"], "email": g.account["email"], "admin": g.account["admin"],
                 "seconds": seconds, "bookable_seconds": bookable, "packages": available_packages(),
                 "free_package_remaining": public_free_remaining(conn, g.account["id"]),
                 "gpu_available": gpu_available(conn), "performance_available": compute_performance_available(conn),
-                "steam_import": game_vault.steam_import_allowed(g.account["id"]), "machine_disk": disk, "gta_pilot": True, "rig3_webrtc_pilot": bool(hostinger_pilot())}
+                "steam_import": False, "machine_disk": disk,
+                "gta_pilot": windows_customer_stream.private_slot(g.account["id"]) is not None,
+                "steam_setup": steam_setup, "steam_verified": steam_verified is not None,
+                "rig3_webrtc_pilot": bool(hostinger_pilot())}
 
 
 def gpu_inventory(conn):
@@ -779,34 +785,35 @@ def bookings():
 
 @app.get("/api/scheduling/options")
 def scheduling_options():
-    if not scheduling.enabled():
-        abort(403, "Contul tău nu are acces la planificare.")
-    try:
-        app_id = int(request.args.get("game", ""))
-    except ValueError:
-        abort(400, "Alege un joc din bibliotecă.")
-    if app_id not in game_vault.PILOT_BUILDS:
-        abort(400, "Alege un joc din bibliotecă.")
+    account = g.account["id"]
+    game = request.args.get("game")
+    game_id = int(game) if game in (str(game_vault.APP_ID), "730") else None
+    slots = windows_customer_stream.private_slots(account, game_id) if game_id is not None else ()
+    if request.args.get("starts") is not None or not slots:
+        return jsonify([])
+    choices = []
     with db() as conn:
-        account = g.account["id"]
-        start = request.args.get("starts")
-        if start is None:
-            items = scheduling.walk_in_options(conn, account, app_id, exact=request.args.get("exact")=="1")
-            return jsonify([dict(item,gpu_model=scheduling.gpu_family(item["model"])) for item in items])
-        start = booking_utc(start)
-        try:
-            seconds = scheduling.duration(int(request.args.get("seconds", "")),
-                                          all_time=request.args.get("all_time")=="1")
-        except ValueError:
-            abort(400, "Alege între 30 de minute și 4 ore, în pași de 30 de minute.")
         current = scheduling.now(conn)
-        if not current + timedelta(minutes=15) <= start <= current + timedelta(days=30):
-            abort(400, "Alege un început la cel puțin 15 minute și cel mult 30 de zile în viitor.")
-        if request.args.get("all_time") == "1" and scheduling.booking_balance(conn, account) != seconds:
-            abort(409, "Soldul disponibil s-a schimbat. Alege din nou timpul rămas.")
-        items = scheduling.booking_options(conn, account, app_id, start, start+timedelta(seconds=seconds))
-        return jsonify([{**{key: item[key] for key in ("rig","gpu","model")},
-                         "gpu_model":scheduling.gpu_family(item["model"])} for item in items])
+        available_seconds = min(14400, balance(conn, account))
+        for rig, gpu in slots:
+            row = conn.execute("SELECT model FROM gpu_inventory WHERE rig=%s AND gpu=%s", (rig, gpu)).fetchone()
+            heartbeat = conn.execute("""SELECT 1 FROM windows_catalog_slots
+                WHERE rig=%s AND gpu=%s AND %s = ANY(apps) AND state='idle'
+                  AND last_seen>clock_timestamp()-interval '15 seconds'""",
+                (rig, gpu, game_id)).fetchone()
+            if (not row or not heartbeat
+                    or not scheduling.session_slot_free(conn, account, rig,
+                                                        scheduling.parallel_gpu(rig, gpu))):
+                continue
+            maximum = available_seconds
+            while maximum >= 1800 and scheduling.booking_conflicts(
+                    conn, account, rig, current, current + scheduling.PREP + timedelta(seconds=maximum), gpu=gpu):
+                maximum -= 1800
+            if maximum >= 1800:
+                bdf = next(bdf for bdf, item in RIG_SLOTS[rig].items() if item.uuid == gpu)
+                choices.append({"rig": rig, "gpu": gpu, "model": row["model"], "pci_bdf": bdf,
+                                "gpu_model": scheduling.gpu_family(row["model"]), "max_seconds": maximum})
+    return jsonify(choices)
 
 
 @app.post("/api/bookings")
@@ -841,6 +848,7 @@ def book():
             abort(400, "Alege între 30 de minute și 4 ore, în pași de 30 de minute.")
         if type(game_app_id) is not int or game_app_id not in game_vault.PILOT_BUILDS:
             abort(400, "Alege un joc din bibliotecă.")
+        abort(409, "Rezervările GTA vor fi disponibile după calificarea infrastructurii Windows.")
     account = g.account["id"]
     with db() as conn:
         if planned:
@@ -915,14 +923,22 @@ def book():
 
 @app.get("/api/game-library")
 def game_library():
+    games = []
     with db() as conn:
-        builds = conn.execute(f"""SELECT l.rig,l.app_id,l.build,l.physical_bytes,l.state,
-            ARRAY(SELECT w.gpu FROM browser_rigs w WHERE w.rig=l.rig AND {scheduling.commercial_rig_sql('w')} ORDER BY w.gpu) AS gpus
-            FROM game_library_builds l WHERE {scheduling.commercial_rig_sql('l')} ORDER BY l.app_id,l.rig,l.build""").fetchall()
-    for build in builds:
-        if game_vault.PILOT_BUILDS.get(build["app_id"]) != build["build"]:
-            build["gpus"] = []
-    return jsonify(builds)
+        for app_id, build in ((game_vault.APP_ID, game_vault.PILOT_BUILD),
+                              (730, windows_customer_stream.cs2_build())):
+            slots = [
+                (rig, gpu) for rig, gpu in windows_customer_stream.private_slots(g.account["id"], app_id)
+                if conn.execute("""SELECT 1 FROM windows_catalog_slots
+                    WHERE rig=%s AND gpu=%s AND %s = ANY(apps) AND state='idle'
+                      AND last_seen>clock_timestamp()-interval '15 seconds'""",
+                    (rig, gpu, app_id)).fetchone()
+            ]
+            for rig in dict.fromkeys(rig for rig, _ in slots):
+                games.append({"rig": rig, "app_id": app_id, "build": build,
+                              "state": "READY",
+                              "gpus": [gpu for slot_rig, gpu in slots if slot_rig == rig]})
+    return jsonify(games)
 
 
 @app.get("/api/game-saves")
@@ -1041,11 +1057,16 @@ def rig_worker(rig):
     if not isinstance(action, str) or action not in {
         "advertise", "claim", "machine", "restore-seed", "startup-failure",
         "advance", "webrtc-ready", "websocket-ready", "state", "stop", "finalize", "seed", "commit-save",
-        "pearl-window", "windows-save-grant", "windows-media",
+        "pearl-window", "windows-save-grant", "windows-media", "windows-pending",
     }:
         abort(400, "Unknown worker operation")
     if action == "advance" and args[-1:] == ["READY"]:
         abort(400, "Remote readiness must publish its WebRTC transport")
+    windows_control = os.environ.get("PCG_WINDOWS_CONTROL_ORIGIN") == "1"
+    if windows_control and action not in {
+        "windows-pending", "windows-media", "windows-save-grant", "advance", "state", "stop", "finalize",
+    }:
+        abort(404)
     from scripts.browser_worker_db import perform_on_device
     egress_slot = None
     media = None
@@ -1058,10 +1079,35 @@ def rig_worker(rig):
             if not conn.execute("SELECT 1 FROM gpu_inventory WHERE rig=%s AND gpu=%s",
                                 (rig, gpu)).fetchone():
                 abort(404)
+            if windows_control and action not in {"windows-pending", "windows-media"} and (
+                    not args or not conn.execute("""SELECT 1 FROM windows_customer_streams w
+                        JOIN sessions s ON s.id=w.session_id
+                        WHERE s.id=%s AND s.rig=%s AND s.gpu=%s""", (UUID(args[0]), rig, gpu)).fetchone()):
+                abort(404)
             if action in {"websocket-ready", "webrtc-ready", "seed"} and args:
                 if conn.execute("SELECT 1 FROM windows_customer_streams WHERE session_id=%s", (UUID(args[0]),)).fetchone():
                     abort(409, "Windows leases use the isolated worker")
-            if action == "windows-media":
+            if action == "windows-pending":
+                if args:
+                    abort(400, "Invalid Windows discovery request")
+                if os.environ.get("PCG_WINDOWS_CUSTOMER_STREAM") != "1":
+                    abort(409, "Windows streaming is disabled")
+                applications = payload.get("apps", [3240220, 730])
+                if (not isinstance(applications, list) or not applications
+                        or len(set(applications)) != len(applications)
+                        or any(type(app_id) is not int or app_id not in (3240220, 730)
+                               for app_id in applications)):
+                    abort(400, "Invalid Windows application advertisement")
+                result = windows_customer_stream.pending(conn, rig, gpu)
+                conn.execute("""INSERT INTO windows_catalog_slots(rig,gpu,state,apps,last_seen)
+                    VALUES (%s,%s,%s,%s,clock_timestamp())
+                    ON CONFLICT (rig,gpu) DO UPDATE SET state=excluded.state,
+                      apps=excluded.apps,detail=NULL,last_seen=excluded.last_seen""",
+                    (rig, gpu, "busy" if result else "idle", applications))
+                response = jsonify(result)
+                response.headers["Cache-Control"] = "no-store"
+                return response
+            elif action == "windows-media":
                 media_request = payload.get("windows")
                 if len(args) != 1 or not isinstance(media_request, dict):
                     abort(400, "Invalid Windows signaling request")
@@ -1228,76 +1274,21 @@ def start():
     model = requested_gpu_model(data)
     rig, gpu = gpu_target(data) if "rig" in data or "gpu" in data else (None, None)
     game_app_id = data.get("game_app_id")
-    qa = data.get("qa") is True
+    if game_app_id is not None or data.get("steam_import") is True:
+        slots = windows_customer_stream.private_slots(g.account["id"], game_app_id)
+        if (type(game_app_id) is not int or not slots
+                or data.get("qa") is True or data.get("steam_import") is True):
+            abort(403, "Jocul nu este disponibil pentru contul tău în pilotul privat Windows.")
+        try:
+            return start_private_windows(data, slots, rig, gpu, model)
+        except (psycopg.errors.ExclusionViolation, psycopg.errors.UniqueViolation):
+            abort(409, "Configurația Windows este ocupată.")
+    if data.get("qa") is True or data.get("qa_transport") is not None or model or data.get("all_time") is True:
+        abort(400, "Alege o configurație disponibilă.")
+    if not isinstance(profile, str) or profile not in COMPUTE_PROFILES:
+        abort(400, "Profil de performanță necunoscut.")
     if rig and not scheduling.commercial_rig_allowed(rig):
         abort(409, "Acest rig nu este disponibil.")
-    if qa and (not scheduling.enabled() or not rig or rig not in scheduling.parallel_rigs()
-               or data.get("booking_id") is not None or data.get("steam_import") is True
-               or type(game_app_id) is not int or game_app_id not in game_vault.PILOT_BUILDS
-               or data.get("duration_seconds") != 1800 or (g.account["admin"] and data.get("qa_transport") not in ("webrtc","websocket"))):
-        abort(403, "Cerere QA neautorizată.")
-    transport = data.get("qa_transport")
-    if transport is not None:
-        if (not qa or transport not in ("webrtc", "websocket")
-                or (rig != "rig4" and (transport != "webrtc" or not qa_rust_target(rig, gpu)))):
-            abort(403, "Transport disponibil doar pentru GPU-urile QA autorizate.")
-        if transport == "webrtc":
-            qa_media_client(rig)
-    playout = data.get("qa_playout")
-    if playout is not None and (
-        not qa or rig != "rig4" or transport != "webrtc" or playout != "receiver"
-        or not (Path(app.root_path) / "runtime/qa-receiver-playout-enabled").is_file()
-    ):
-        abort(403, "Testul de playout este disponibil numai în QA.")
-    trace = data.get("qa_trace")
-    if trace is not None and (trace is not True or not qa or g.account["admin"]
-            or transport != "webrtc"
-            or not (qa_rust_target(rig, gpu) or (rig == "rig4" and
-                (Path(app.root_path) / "runtime/qa-rig4-matrix-enabled").is_file()))):
-        abort(403, "Trasarea cadrelor este disponibilă numai pentru QA automat.")
-    architecture = data.get("qa_architecture")
-    if architecture is not None and (architecture != "B" or not qa or rig != "rig2"
-            or not qa_rust_target(rig, gpu)
-            or (transport != "webrtc" and not (Path(app.root_path) / "runtime/qa-rig2-native-matrix").is_file())
-            or "qa_network" in data or data.get("qa_hardware", "8x16") != "8x16"
-            or not (Path(app.root_path) / "runtime/qa-rig2-gaming-architecture").is_file()):
-        abort(403, "Optimizarea VM este disponibilă numai în QA pe Rig 2.")
-    owner_large = (qa and rig == "rig2" and transport == "webrtc" and game_app_id == 3240220
-                   and g.account["admin"] and (g.account["email"] or "").lower() == "paul.somesan02@gmail.com"
-                   and (Path(app.root_path) / "runtime/qa-owner-rig2-large").is_file())
-    if owner_large and architecture is None and "qa_hardware" not in data:
-        data["qa_hardware"] = "32x64"
-    hardware, qa_network = data.get("qa_hardware"), data.get("qa_network")
-    if hardware is not None or qa_network is not None:
-        from staging_topology import QA_NETEM_PROFILES, QA_VM_PROFILES, RIG_SLOTS
-        matrix = (rig == "rig4" and gpu == RIG_SLOTS["rig4"]["0000:41:00.0"].uuid
-                  and (Path(app.root_path) / "runtime/qa-rig4-matrix-enabled").is_file())
-        network_only = hardware is None and qa_rust_target(rig, gpu) and (
-            Path(app.root_path) / f"runtime/qa-{rig}-network-enabled").is_file()
-        native_matrix = rig == "rig2" and transport is None and qa_network is None and qa_rust_target(rig, gpu) and (
-            Path(app.root_path) / "runtime/qa-rig2-native-matrix"
-        ).is_file()
-        if not (owner_large and hardware == "32x64" and qa_network is None) and (
-                hardware == "32x64" or not qa or g.account["admin"] or not (native_matrix or (transport == "webrtc" and (matrix or network_only)))
-                or (hardware is not None and (not isinstance(hardware, str) or hardware not in QA_VM_PROFILES))
-                or (qa_network is not None and (not isinstance(qa_network, str) or qa_network not in QA_NETEM_PROFILES))):
-            abort(403, "Matricea de resurse și rețea este disponibilă numai pentru QA automat.")
-    steam_import = data.get("steam_import") is True
-    if steam_import:
-        if not game_vault.steam_import_allowed(g.account["id"]):
-            abort(403, "Accesul la atelierul Steam este privat.")
-        if rig != "rig3" or data.get("booking_id") is not None:
-            abort(400, "Atelierul Steam pornește numai pe Rig 3.")
-        game_app_id = 271590
-    gta_pilot = game_app_id is not None
-    if gta_pilot:
-        if type(game_app_id) is not int or game_app_id not in game_vault.PILOT_BUILDS:
-            abort(403, "Contul tău nu are acces la acest joc.")
-        if profile != "standard":
-            abort(400, "GTA V folosește configurația dedicată.")
-    game = (game_app_id, game_vault.PILOT_BUILDS[game_app_id]) if gta_pilot else None
-    if model and (not game or steam_import or data.get("booking_id") is not None):
-        abort(400, "Alegerea modelului este disponibilă pentru o sesiune nouă de joc.")
     booking = None
     if data.get("booking_id") is not None:
         if not bookings_enabled():
@@ -1306,117 +1297,127 @@ def start():
             booking = UUID(data["booking_id"])
         except (ValueError, TypeError, AttributeError):
             abort(400, "Rezervare invalidă.")
-    if not isinstance(profile, str) or profile not in COMPUTE_PROFILES:
-        abort(400, "Profil de performanță necunoscut.")
-    planned = scheduling.enabled()
-    selected_seconds = None
-    start_key = None
-    all_time = data.get("all_time") is True
-    if all_time and (not planned or not game or booking or steam_import or qa):
-        abort(400, "Alegerea soldului exact este disponibilă pentru o sesiune normală nouă.")
-    if planned and game and not booking and not steam_import:
-        try:
-            selected_seconds = scheduling.duration(data.get("duration_seconds"), all_time=all_time)
-            start_key = UUID(data.get("request_id", ""))
-        except (ValueError, AttributeError, TypeError):
-            abort(400, "Alege durata sesiunii și încearcă din nou.")
     with db() as conn:
-        account = g.account["id"]
-        if planned:
+        if scheduling.enabled():
             scheduling.lock(conn)
+        account = g.account["id"]
         conn.execute("SELECT id FROM accounts WHERE id=%s FOR UPDATE", (account,))
-        if start_key:
-            existing = conn.execute("""SELECT id,state,start_request_payload FROM sessions
-                WHERE account_id=%s AND start_request_id=%s""", (account,start_key)).fetchone()
-            if existing:
-                if existing["start_request_payload"] != data:
-                    abort(409, "Solicitarea a fost folosită cu alte opțiuni.")
-                return {"id": str(existing["id"]), "state": existing["state"]}, 200
-        if qa:
-            if not scheduling.parallel_scope_matches(conn):
-                abort(503, "Configurația QA nu este disponibilă.")
-            entitlement = conn.execute("""SELECT expires_at FROM qa_session_entitlements
-                WHERE account_id=%s AND disabled_at IS NULL AND remaining_starts>0
-                  AND expires_at>=clock_timestamp()+interval '35 minutes'
-                FOR UPDATE""", (account,)).fetchone()
-            if not entitlement:
-                abort(403, "Cerere QA neautorizată.")
-            if (owner_large or architecture == "B") and conn.execute("""SELECT 1 FROM gpu_bookings
-                WHERE rig='rig2' AND released_at IS NULL AND ends_at>now()
-                  AND starts_at<=now()+interval '40 minutes'
-                UNION ALL SELECT 1 FROM sessions WHERE rig='rig2'
-                  AND state NOT IN ('COMPLETED','FAILED') LIMIT 1""").fetchone():
-                abort(409, "Rig 2 trebuie să fie liber pentru acest profil QA.")
         if booking:
-            if planned:
-                reserved = conn.execute("SELECT game_app_id,released_at FROM gpu_bookings WHERE id=%s AND account_id=%s",
-                                        (booking, account)).fetchone()
-                if reserved and reserved["game_app_id"]:
-                    existing = conn.execute("""SELECT id,state FROM sessions WHERE booking_id=%s AND account_id=%s
-                        AND state NOT IN ('FAILED','COMPLETED')""", (booking,account)).fetchone()
-                    if existing:
-                        return {"id": str(existing["id"]), "state": existing["state"]}, 200
-                    abort(409, "Rezervarea este pregătită automat. Verifică starea în Rezervări.")
-                if reserved and reserved["released_at"]:
-                    abort(409, "Intervalul a fost eliberat.")
             slot = conn.execute("""SELECT rig,gpu FROM gpu_bookings
-                WHERE id=%s AND account_id=%s AND starts_at<=clock_timestamp()
-                  AND ends_at>clock_timestamp()""", (booking, account)).fetchone()
+                WHERE id=%s AND account_id=%s AND game_app_id IS NULL AND released_at IS NULL
+                  AND starts_at<=clock_timestamp() AND ends_at>clock_timestamp()""",
+                (booking, account)).fetchone()
             if not slot:
                 abort(409, "Poți porni rezervarea numai în intervalul confirmat.")
-            if gta_pilot and rig and (rig, gpu) != (slot["rig"], slot["gpu"]):
-                abort(409, "Jocul nu este disponibil pe placa rezervată.")
             rig, gpu = slot["rig"], slot["gpu"]
-        elif not qa and balance(conn, account) <= 0:
+        elif balance(conn, account) <= 0:
             abort(409, "Sold insuficient")
         if conn.execute("""SELECT 1 FROM sessions WHERE account_id=%s
             AND state NOT IN ('COMPLETED','FAILED')""", (account,)).fetchone():
             abort(409, "Există deja o sesiune activă")
         try:
-            stream = secure_origin(os.environ.get("STREAM_ORIGIN", ""))
-            dashboard = secure_origin(os.environ["APP_ORIGIN"])
+            secure_origin(os.environ.get("STREAM_ORIGIN", ""))
+            secure_origin(os.environ["APP_ORIGIN"])
         except ValueError:
             abort(503, "Originea HTTPS de streaming nu este configurată.")
-        if game and rig and not conn.execute(
-            "SELECT 1 FROM game_library_builds WHERE rig=%s AND app_id=%s AND build=%s",
-            (rig, *game),
-        ).fetchone():
-            abort(503, "Biblioteca GTA V nu este disponibilă.")
-        protected_until = None
-        if selected_seconds:
-            wallet = balance(conn, account) if not qa else 1800
-            if all_time and wallet != selected_seconds:
-                abort(409, "Soldul disponibil s-a schimbat. Alege din nou timpul rămas.")
-            if wallet < selected_seconds:
-                abort(409, "Sold insuficient pentru durata aleasă.")
-            current = scheduling.now(conn)
-            options = [item for item in scheduling.walk_in_options(conn, account, game_app_id, current=current,
-                                                     allowance=wallet, exact=all_time)
-                       if item["max_seconds"] >= selected_seconds
-                       and (rig is None or (item["rig"],item["gpu"]) == (rig,gpu))
-                       and (model is None or scheduling.gpu_family(item["model"]) == model)]
-            if not options:
-                if model:
-                    abort(409, f"Nicio placă {model} nu mai este disponibilă pentru durata aleasă.")
-                abort(409, "Nu mai este disponibilă o configurație pentru durata aleasă.")
-            rig, gpu = options[0]["rig"], options[0]["gpu"]
-            protected_until = current + scheduling.PREP + timedelta(seconds=selected_seconds)
-        session_id = uuid4()
-        if not reserve(conn, session_id, account, performance=profile == "performance",
-                       rig=rig, gpu=gpu, booking=booking, game=game, protected=bool(selected_seconds), qa=qa):
+        session = uuid4()
+        if not reserve(conn, session, account, performance=profile == "performance",
+                       rig=rig, gpu=gpu, booking=booking):
             abort(503, "Niciun worker cu GPU eligibil nu este disponibil.")
-        conn.execute("UPDATE sessions SET compute_profile=%s,game_app_id=%s WHERE id=%s",
-                     (profile, game_app_id, session_id))
-        if start_key:
-            conn.execute("""UPDATE sessions SET protected_until=%s,planned_seconds=%s,start_request_id=%s,start_request_payload=%s
-                WHERE id=%s""", (protected_until,selected_seconds,start_key,Jsonb(data),session_id))
-        if qa:
-            conn.execute("UPDATE qa_session_entitlements SET remaining_starts=remaining_starts-1 WHERE account_id=%s",
-                         (account,))
-            conn.execute("UPDATE sessions SET qa_entitlement_account=%s WHERE id=%s", (account, session_id))
-            conn.execute("INSERT INTO events(session_id,state,detail) VALUES (%s,'REQUESTED','QA entitlement used')",
-                         (session_id,))
-    return {"id": str(session_id), "state": "REQUESTED"}, 202
+        conn.execute("UPDATE sessions SET compute_profile=%s WHERE id=%s", (profile, session))
+    return {"id": str(session), "state": "REQUESTED"}, 202
+
+
+@app.get("/api/windows-ipv4/prove")
+def windows_ipv4_witness():
+    if (os.environ.get("APP_ORIGIN") != windows_ipv4_proof.ORIGIN
+            or request.headers.get("Origin") != windows_ipv4_proof.ORIGIN
+            or request.remote_addr not in ("127.0.0.1", "::1")):
+        abort(404)
+    proof = windows_ipv4_proof.prove(request.args.get("challenge"),
+                                     request.headers.get("X-PCG-Gateway-Peer"))
+    response = jsonify(proof=proof) if proof else jsonify(error="Adresa IPv4 nu a putut fi confirmată.")
+    response.headers["Access-Control-Allow-Origin"] = windows_ipv4_proof.ORIGIN
+    response.headers["Cache-Control"] = "no-store"
+    return response, 200 if proof else 409
+
+
+def start_private_windows(data, slots, requested_rig, requested_gpu, model):
+    app_id = data["game_app_id"]
+    mode = data.get("windows_mode", "play")
+    if mode not in ("play", "setup"):
+        abort(400, "Mod Windows necunoscut.")
+    if mode == "setup" and (app_id != game_vault.APP_ID or not windows_customer_stream.persistent_account(g.account["id"])):
+        abort(403, "Configurarea Steam este disponibilă în pilotul cu profil persistent.")
+    if (data.get("compute_profile", "standard") != "standard" or data.get("booking_id") is not None
+            or data.get("qa_transport") is not None or data.get("all_time") is True
+            or requested_rig and (requested_rig, requested_gpu) not in slots):
+        abort(400, "Alege configurația pilotului Windows.")
+    try:
+        seconds = scheduling.duration(data.get("duration_seconds"))
+        start_key = UUID(data.get("request_id", ""))
+    except (ValueError, AttributeError, TypeError):
+        abort(400, "Alege durata sesiunii și încearcă din nou.")
+    peer = windows_customer_stream.public_peer(request.headers.get("X-PCG-Gateway-Peer")) if (
+        request.remote_addr in ("127.0.0.1", "::1")) else None
+    login = request.cookies.get(login_cookie(), "")
+    proof = data.pop("windows_ipv4_proof", None)
+    if not peer and proof is not None:
+        peer = windows_ipv4_proof.verify(proof, login, start_key)
+    if not peer:
+        ticket = windows_ipv4_proof.challenge(login, start_key) if (
+            proof is None and os.environ.get("APP_ORIGIN") == windows_ipv4_proof.ORIGIN) else None
+        response = jsonify(error="Nu am putut confirma adresa IPv4 pentru conexiunea UDP directă la joc.",
+                           ipv4_challenge=ticket)
+        response.headers["Cache-Control"] = "no-store"
+        return response, 409
+    account = g.account["id"]
+    with db() as conn:
+        scheduling.lock(conn)
+        conn.execute("SELECT id FROM accounts WHERE id=%s FOR UPDATE", (account,))
+        prior = conn.execute("""SELECT s.id,s.state,s.start_request_payload
+            FROM sessions s JOIN windows_customer_streams w ON w.session_id=s.id
+            WHERE s.account_id=%s AND s.start_request_id=%s""", (account, start_key)).fetchone()
+        if prior:
+            if prior["start_request_payload"] != data:
+                abort(409, "Solicitarea a fost folosită cu alte opțiuni.")
+            return {"id": str(prior["id"]), "state": prior["state"]}, 200
+        if mode == "play" and balance(conn, account) < seconds:
+            abort(409, "Sold insuficient pentru durata aleasă.")
+        current = scheduling.now(conn)
+        until = current + scheduling.PREP + timedelta(seconds=seconds)
+        candidates = [(candidate_rig, gpu) for candidate_rig, gpu in slots
+                      if (requested_rig is None or candidate_rig == requested_rig)
+                      and (requested_gpu is None or gpu == requested_gpu)]
+        if mode == "setup":
+            candidates = candidates[:1]
+        eligible = []
+        for candidate_rig, candidate in candidates:
+            inventory = conn.execute("SELECT model FROM gpu_inventory WHERE rig=%s AND gpu=%s",
+                                     (candidate_rig, candidate)).fetchone()
+            if (inventory and (not model or scheduling.gpu_family(inventory["model"]) == model)
+                    and conn.execute("""SELECT 1 FROM windows_catalog_slots
+                        WHERE rig=%s AND gpu=%s AND %s = ANY(apps) AND state='idle'
+                          AND last_seen>clock_timestamp()-interval '15 seconds'""",
+                        (candidate_rig, candidate, app_id)).fetchone()
+                    and scheduling.session_slot_free(conn, account, candidate_rig,
+                                                     scheduling.parallel_gpu(candidate_rig, candidate))
+                    and not scheduling.booking_conflicts(conn, account, candidate_rig, current, until,
+                                                        gpu=candidate)):
+                eligible.append((candidate_rig, candidate))
+        if not eligible:
+            abort(409, "Configurația Windows este ocupată sau indisponibilă.")
+        rig, gpu = secrets.choice(eligible)
+        lock_rig_capacity(conn, rig)
+        session = uuid4()
+        conn.execute("INSERT INTO windows_customer_streams(session_id,candidate_ipv4) VALUES (%s,%s)", (session, peer))
+        conn.execute("""INSERT INTO sessions(id,account_id,rig,gpu,game_app_id,state,protected_until,
+            planned_seconds,start_request_id,start_request_payload)
+            VALUES (%s,%s,%s,%s,%s,'REQUESTED',%s,%s,%s,%s)""",
+            (session, account, rig, gpu, app_id, until, seconds, start_key, Jsonb(data)))
+        conn.execute("INSERT INTO browser_streams(session_id) VALUES (%s)", (session,))
+        conn.execute("INSERT INTO events(session_id,state) VALUES (%s,'REQUESTED')", (session,))
+    return {"id": str(session), "state": "REQUESTED"}, 202
 
 
 @app.get("/qa/stream")
@@ -1456,6 +1457,7 @@ def qa_stream_selector():
 def gaming(session_id):
     with db() as conn:
         owned = conn.execute("""SELECT coalesce(i.model,'RTX 4090') AS model, b.transport, s.rig, s.game_app_id,
+              s.start_request_payload->>'windows_mode' = 'setup' AS windows_setup,
               s.qa_entitlement_account IS NOT NULL AS qa_session,
               (s.rig IN ('rig1','rig2','rig3','rig4') AND s.qa_entitlement_account=s.account_id
                 AND s.start_request_payload->>'qa_transport'='webrtc') AS qa_stream_tuning
@@ -1473,9 +1475,12 @@ def gaming(session_id):
                                           os.environ.get("PCG_PUBLIC_WEBRTC_PILOT"), session_id)
     private_origin = os.environ.get("PCG_PRIVATE_GUEST_ORIGIN") if pilot and not allowed_public else None
     response = app.make_response(render_template("gaming.html", session_id=session_id, scheduling_enabled=scheduling.enabled(),
-        enhanced=owned["game_app_id"] == game_vault.APP_ID,
+        enhanced=owned["game_app_id"] in (game_vault.APP_ID, 730),
+        game_title="Counter-Strike 2" if owned["game_app_id"] == 730 else "GTA V Enhanced",
         windows_stream=windows_stream,
-        customer_player=owned["game_app_id"] == game_vault.APP_ID and not owned["qa_session"] and not g.account["admin"],
+        windows_setup=bool(owned["windows_setup"]),
+        customer_player=owned["game_app_id"] in (game_vault.APP_ID, 730) and not owned["qa_session"]
+            and (windows_stream or not g.account["admin"]),
         packages=available_packages(), model=owned["model"], qa_stream_tuning=owned["qa_stream_tuning"],
         qa_fullscreen=bool(owned["qa_stream_tuning"] and request.args.get("fullscreen_qa") == "1"),
         qa_compare=(request.args["qa_compare"] if owned["qa_stream_tuning"] and owned["rig"] == "rig2"
@@ -1492,10 +1497,12 @@ def windows_signal(session_id):
     if os.environ.get("PCG_WINDOWS_CUSTOMER_STREAM") != "1":
         abort(404)
     request.max_content_length = 72 * 1024
+    submit = body() if request.method == "POST" else None
+    diagnostic = submit.get("operation") == "ice-diagnostic" if isinstance(submit, dict) else False
     try:
         with db() as conn:
             result = windows_customer_stream.browser(conn, session_id, g.account["id"],
-                body() if request.method == "POST" else None,
+                None if diagnostic else submit,
                 login_hash=digest(request.cookies.get(login_cookie(), "")))
     except LookupError:
         abort(404)
@@ -1503,10 +1510,20 @@ def windows_signal(session_id):
         abort(400, "Semnalizare media invalidă.")
     if result is None:
         abort(409, "Sesiunea Windows nu mai este disponibilă.")
+    if diagnostic:
+        names = ("udp", "srflx", "matching_ipv4", "matching_high_port", "stun_errors")
+        counts = [submit.get(name) for name in names]
+        if (submit.get("generation") != result["generation"]
+                or any(type(count) is not int or not 0 <= count <= 128 for count in counts)):
+            abort(400)
+        app.logger.warning("Windows direct ICE session=%s udp=%d srflx=%d matching_ipv4=%d matching_high_port=%d stun_errors=%d",
+                           session_id, *counts)
     if request.method == "POST":
         return "", 204
     stun = os.environ.get("PCG_WINDOWS_CUSTOMER_STUN", "")
     result["ice_servers"] = [{"urls": stun}] if stun.startswith("stun:") and not result["lan"] else []
+    if stun == "stun:31.97.46.227:27049" and not result["lan"]:
+        result["ice_servers"].append({"urls": "stun:31.97.46.227:3478"})
     response = jsonify(result)
     response.headers["Cache-Control"] = "no-store"
     return response

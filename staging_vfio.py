@@ -125,7 +125,7 @@ class PilotGPU:
                 or requests[0].get("DeviceIDs") != [self.uuid] or requests[0].get("Count") != 0):
             raise RuntimeError(f"{self.miner}: unexpected miner state or device assignment for {self.uuid}")
         processes = subprocess.check_output([
-            "nvidia-smi", "-i", self.uuid, "--query-compute-apps=pid", "--format=csv,noheader",
+            "nvidia-smi", "-i", self.bdf, "--query-compute-apps=pid", "--format=csv,noheader",
         ], text=True, timeout=10).split()
         if not running:
             if processes:
@@ -151,14 +151,14 @@ class PilotGPU:
         if not parked:
             subprocess.run(["docker", "stop", "-t", "10", self.miner], check=True, timeout=20)
         persistence = subprocess.check_output(
-            ["nvidia-smi", "-i", self.uuid, "--query-gpu=persistence_mode", "--format=csv,noheader"],
+            ["nvidia-smi", "-i", self.bdf, "--query-gpu=persistence_mode", "--format=csv,noheader"],
             text=True, timeout=10).strip()
         if persistence not in {"Enabled", "Disabled"}:
             raise RuntimeError(f"{self.bdf}: unexpected NVIDIA persistence mode")
         if persistence == "Enabled":
             self.restore_persistence = True
             self.persist()
-            subprocess.run(["nvidia-smi", "-i", self.uuid, "-pm", "0"], check=True, timeout=10)
+            subprocess.run(["nvidia-smi", "-i", self.bdf, "-pm", "0"], check=True, timeout=10)
         nodes = [Path("/dev") / f"nvidia{minor}"]
         if self.approved_boot:
             drm = PCI / "devices" / self.bdf / "drm"
@@ -230,12 +230,15 @@ class PilotGPU:
             self.reset_methods = None
             self.persist()
         if self.restore_persistence:
-            subprocess.run(["nvidia-smi", "-i", self.uuid, "-pm", "1"], check=True, timeout=10)
+            subprocess.run(["nvidia-smi", "-i", self.bdf, "-pm", "1"], check=True, timeout=10)
             self.restore_persistence = False
             self.persist()
         if self.miner_stopped and start_miner is not None:
-            subprocess.run(["nvidia-smi", "-i", self.uuid], check=True, timeout=15,
-                           stdout=subprocess.DEVNULL)
+            identity = subprocess.check_output(
+                ["nvidia-smi", "-i", self.bdf, "--query-gpu=uuid", "--format=csv,noheader"],
+                text=True, timeout=15).strip()
+            if identity != self.uuid:
+                raise RuntimeError("Unexpected GPU after VFIO cleanup")
             start_miner(self.bdf)
             self.miner_stopped = False
             self.persist()

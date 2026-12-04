@@ -1,0 +1,17 @@
+[Unit]
+Description=CloudGaming private Windows catalog worker
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/cloudgaming-v2
+ExecStart=/usr/bin/python3 -B /opt/cloudgaming-v2/scripts/windows-catalog-worker.py /etc/pcg-windows-catalog.json
+UMask=0077
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStopSec=360
+Restart=no
+
+[Install]
+WantedBy=multi-user.target

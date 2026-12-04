@@ -57,9 +57,10 @@ class Runtime:
         return {name: path.stat().st_blocks * 512 for name, path in disks.items() if path.is_file()}
 
 
-def pilot_egress(session, subnet, rig="rig4", media=None):
+def pilot_egress(session, subnet, rig="rig4", media=None, *, windows_media=False):
     return SteamEgress(session, subnet, MULTI_VM_UPLINKS[rig],
-                       tuple(map(IPv4Address, ("86.125.131.3", "86.124.100.90", "31.97.46.227"))), media)
+                       tuple(map(IPv4Address, ("86.125.131.3", "86.124.100.90", "31.97.46.227"))),
+                       media, windows_media)
 
 
 def pin_image(source, target):
@@ -136,7 +137,8 @@ class UbuntuResources:
         runtime.network_created = True
         if self.egress:
             runtime.egress_mac = f"52:54:00:72:31:{gpu.bdf[5:7]}"
-            policy = pilot_egress(session, domain.request.slot.egress, gpu.rig, self.media)
+            policy = pilot_egress(session, domain.request.slot.egress, gpu.rig, self.media,
+                                  windows_media=domain.request.guest == "windows11")
             gpu.egress_session = session
             gpu.persist()
             runtime.uplink_cleanup = ExitStack()

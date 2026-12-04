@@ -1,0 +1,23 @@
+[Unit]
+Description=CloudGaming warm Windows catalog slot %i
+After=network-online.target docker.service pcg-windows-profile-volume.service pcg-gpu-power-limit.service
+Wants=network-online.target
+Requires=pcg-windows-profile-volume.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/cloudgaming-windows-all-current
+ExecStart=/usr/bin/python3 -B /opt/cloudgaming-windows-all-current/scripts/windows-catalog-worker.py /etc/pcg-windows-catalog-%i.json
+UMask=0077
+KillSignal=SIGTERM
+KillMode=mixed
+TimeoutStopSec=900
+Restart=on-failure
+RestartSec=30s
+RuntimeDirectory=pcg-browser
+RuntimeDirectoryMode=0700
+
+[Install]
+WantedBy=multi-user.target

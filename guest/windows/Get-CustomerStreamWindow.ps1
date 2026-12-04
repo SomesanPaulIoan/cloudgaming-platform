@@ -1,0 +1,180 @@
+# Select a pinned official executable in the limited seat's foreground.
+if (-not ('QAGameImage' -as [type])) { . (Join-Path $PSScriptRoot 'Get-QAGameImage.ps1') }
+if (-not ('QAPilotInput' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'QAPilotSendInput.cs') }
+
+. (Join-Path $PSScriptRoot 'Get-CustomerSteamRoot.ps1')
+
+function Test-CustomerSteamAgreement {
+    $log = Join-Path (Get-CustomerSteamRoot) 'logs\console_log.txt'
+    $action = Get-Content -LiteralPath $log -Tail 100 -ErrorAction SilentlyContinue |
+        Where-Object { $_ -match 'GameAction \[AppID 3240220, ActionID \d+\]' } |
+        Select-Object -Last 1
+    return [bool]($action -match 'LaunchApp waiting for user response to ShowEula')
+}
+
+function Test-SteamAgreementImage([IntPtr]$Handle) {
+    # Some Steam CEF builds draw the modal without exposing it through UIA.
+    # Inspect the verified window in memory. Persist neither pixels nor OCR text.
+    try {
+        Add-Type -AssemblyName System.Drawing,System.Runtime.WindowsRuntime
+        if (-not ('CustomerAgreementImage' -as [type])) {
+            Add-Type -TypeDefinition @'
+using System;
+using System.Drawing;
+using System.Drawing.Imaging;
+using System.IO;
+using System.Runtime.InteropServices;
+public static class CustomerAgreementImage {
+    [StructLayout(LayoutKind.Sequential)] struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect bounds);
+    [DllImport("user32.dll")] static extern bool PrintWindow(IntPtr window, IntPtr target, uint flags);
+    public static byte[] Capture(IntPtr window) {
+        Rect bounds;
+        if (!GetWindowRect(window, out bounds)) return null;
+        int width = bounds.Right - bounds.Left, height = bounds.Bottom - bounds.Top;
+        if (width < 400 || height < 300 || width > 3840 || height > 2160) return null;
+        using (var bitmap = new Bitmap(width, height))
+        using (var graphics = Graphics.FromImage(bitmap))
+        using (var output = new MemoryStream()) {
+            IntPtr dc = graphics.GetHdc();
+            try { if (!PrintWindow(window, dc, 2)) return null; }
+            finally { graphics.ReleaseHdc(dc); }
+            bitmap.Save(output, ImageFormat.Jpeg);
+            return output.ToArray();
+        }
+    }
+}
+'@ -ReferencedAssemblies System.Drawing
+        }
+        $bytes = [CustomerAgreementImage]::Capture($Handle)
+        if (!$bytes) { return $false }
+        $decoderType = [Windows.Graphics.Imaging.BitmapDecoder,Windows.Foundation,ContentType=WindowsRuntime]
+        $bitmapType = [Windows.Graphics.Imaging.SoftwareBitmap,Windows.Foundation,ContentType=WindowsRuntime]
+        $resultType = [Windows.Media.Ocr.OcrResult,Windows.Foundation,ContentType=WindowsRuntime]
+        $ocrType = [Windows.Media.Ocr.OcrEngine,Windows.Foundation,ContentType=WindowsRuntime]
+        $language = [Windows.Globalization.Language,Windows.Foundation,ContentType=WindowsRuntime]::new('en-US')
+        $engine = $ocrType::TryCreateFromLanguage($language)
+        if (!$engine) { return $false }
+        $asTask = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object {
+            $_.Name -eq 'AsTask' -and $_.IsGenericMethodDefinition -and
+            $_.GetParameters().Length -eq 1 -and $_.GetParameters()[0].ParameterType.Name -eq 'IAsyncOperation`1'
+        } | Select-Object -First 1
+        function Wait-AgreementResult($Operation, [type]$ResultType) {
+            $task = $asTask.MakeGenericMethod($ResultType).Invoke($null, @($Operation))
+            if (!$task.Wait(2000)) { throw 'Steam agreement OCR did not complete.' }
+            $task.Result
+        }
+        $memory = [System.IO.MemoryStream]::new([byte[]]$bytes, $false)
+        $stream = [System.IO.WindowsRuntimeStreamExtensions]::AsRandomAccessStream($memory)
+        try {
+            $decoder = Wait-AgreementResult ($decoderType::CreateAsync($stream)) $decoderType
+            $image = Wait-AgreementResult ($decoder.GetSoftwareBitmapAsync()) $bitmapType
+            try {
+                $text = (Wait-AgreementResult ($engine.RecognizeAsync($image)) $resultType).Text
+                return ($text -match '\bEULA\b' -and $text -match 'Grand Theft Auto V Enhanced' -and
+                        $text -match 'agree to the terms' -and $text -match '\bCancel\b')
+            } finally { $image.Dispose() }
+        } finally { $stream.Dispose(); $memory.Dispose() }
+    } catch { return $false }
+}
+
+function Test-CustomerSteamAgreementWindow([IntPtr]$Handle, [string]$Title) {
+    if (!(Test-CustomerSteamAgreement)) { return $false }
+    if ($Title -cnotin @('Steam','EULA')) { return $true }
+    # Steam can render the agreement inside its main window. An old launch log
+    # alone must never authorize capturing or controlling the Steam library.
+    try {
+        Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
+        $root = [Windows.Automation.AutomationElement]::FromHandle($Handle)
+        foreach ($heading in @('EULA', 'End User License Agreement', 'End User License Agreement (EULA)',
+                'Grand Theft Auto V Enhanced End User License Agreement (EULA)')) {
+            $condition = [Windows.Automation.PropertyCondition]::new(
+                [Windows.Automation.AutomationElement]::NameProperty, $heading,
+                [Windows.Automation.PropertyConditionFlags]::IgnoreCase)
+            $element = $root.FindFirst([Windows.Automation.TreeScope]::Descendants, $condition)
+            if ($element -and !$element.Current.IsOffscreen) { return $true }
+        }
+    } catch { }
+    return (Test-SteamAgreementImage $Handle)
+}
+
+function Test-CustomerRockstarBootstrap([int]$SessionId) {
+    return [bool](Get-Process -Name PlayGTAV -ErrorAction SilentlyContinue | Where-Object {
+        $_.SessionId -eq $SessionId -and [QAGameImage]::Path($_.Id) -eq
+            'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\PlayGTAV.exe'
+    })
+}
+
+function Get-CustomerStreamWindow {
+    param([Parameter(Mandatory)][ValidateSet('auth','game')][string]$Stage, [switch]$Focus,
+          [ValidateSet(3240220,730)][int]$AppId = 3240220)
+    $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+    $principal = [Security.Principal.WindowsPrincipal]::new($identity)
+    $sessionId = (Get-Process -Id $PID).SessionId
+    if ($sessionId -eq 0 -or $identity.Name -notmatch '\\pcg-[a-z0-9]{1,16}$' -or
+        $principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+        throw 'A limited interactive customer seat is required.'
+    }
+    $allowed = if ($Stage -eq 'game') {
+        if ($AppId -eq 730) {
+            @{ cs2 = 'G:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe' }
+        } else {
+            @{ GTA5_Enhanced = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe' }
+        }
+    } else {
+        $authentication = @{
+            steamwebhelper = (Join-Path (Get-CustomerSteamRoot) 'bin\cef\cef.win64\steamwebhelper.exe')
+            steam = (Join-Path (Get-CustomerSteamRoot) 'steam.exe')
+        }
+        if ($AppId -eq 3240220) {
+            $authentication.SocialClubHelper = Join-Path $env:ProgramFiles 'Rockstar Games\Social Club\SocialClubHelper.exe'
+        }
+        $authentication
+    }
+    $manifestPath = 'C:\Program Files\CloudGaming\Customer\capture-executables.json'
+    $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
+    foreach ($process in (Get-Process -Name @($allowed.Keys) -ErrorAction SilentlyContinue)) {
+        if ($process.SessionId -ne $sessionId) { continue }
+        if ($AppId -eq 730 -and [QAGameImage]::OwnerSid($process.Id) -ne $identity.User.Value) { continue }
+        $path = $allowed[$process.ProcessName]
+        if ([QAGameImage]::Path($process.Id) -ne $path) { continue }
+        $entry = $manifest.PSObject.Properties[$process.ProcessName].Value
+        $handles = if ($Stage -eq 'auth') { [QAPilotInput]::VisibleWindows($process.Id) } else { $process.MainWindowHandle }
+        foreach ($handle in $handles) {
+            if (![QAPilotInput]::WindowVisible($handle, $process.Id)) { continue }
+            $title = [QAPilotInput]::WindowTitle($handle)
+            if ($AppId -eq 730 -and $Stage -eq 'auth' -and
+                $title -cnotin @('Sign in to Steam','Steam Sign In','Steam Login','Steam Guard')) { continue }
+            # Validate the WebHelper agreement before attempting to focus it.
+            # The generic Steam window must expose the visible EULA heading.
+            $steamHostedAgreement = $Stage -eq 'auth' -and $process.ProcessName -eq 'steamwebhelper' -and
+                $title -ceq 'Steam'
+            $agreement = $AppId -eq 3240220 -and $Stage -eq 'auth' -and $process.ProcessName -in @('steam','steamwebhelper') -and
+                ($steamHostedAgreement -or
+                    $title -cin @('EULA','Grand Theft Auto V Enhanced','Grand Theft Auto V Enhanced End User License Agreement (EULA)'))
+            if ($Stage -eq 'auth' -and !$agreement) {
+                if ($process.ProcessName -eq 'SocialClubHelper' -and $title -ceq 'Rockstar Games Launcher') {
+                    if (!(Test-CustomerRockstarBootstrap $sessionId)) { continue }
+                } elseif ($title -cnotin @($entry.titles)) { continue }
+            }
+            $hash = $entry.sha256
+            if ($hash -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $path).Hash -ne $hash) { continue }
+            $signature = Get-AuthenticodeSignature -LiteralPath $path
+            $publisher = if ($process.ProcessName -in @('steam','steamwebhelper','cs2')) {
+                '(?:^|,\s*)(?:CN|O)=Valve\b'
+            } else {
+                '(?:^|,\s*)(?:CN|O)="?(?:Rockstar Games|Take-Two)'
+            }
+            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch $publisher) { continue }
+            if ($agreement -and !(Test-CustomerSteamAgreementWindow $handle $title)) { continue }
+            if ($Focus -and ![QAPilotInput]::GameWindowActive($handle, $process.Id)) {
+                $shell = New-Object -ComObject WScript.Shell
+                $null = $shell.AppActivate($process.Id)
+                $null = [QAPilotInput]::TryFocus($handle, $process.Id)
+            }
+            if ([QAPilotInput]::GameWindowActive($handle, $process.Id)) {
+                return [pscustomobject]@{ Process = $process; Handle = $handle; Title = $title; Agreement = $agreement }
+            }
+        }
+    }
+}

@@ -156,7 +156,7 @@ class SeatStorage:
                 stage.rmdir()
                 raise
 
-    def prepare(self, slot, session, system, games, *, user=None):
+    def prepare(self, slot, session, system, games, *, user=None, readonly_games=False):
         if not re.fullmatch(r"0[1-5]", slot):
             raise ValueError("Invalid slot")
         session = str(UUID(str(session)))
@@ -166,12 +166,24 @@ class SeatStorage:
             seat = self.directory("seats", slot)
             target = seat / session
             bases = {kind: self.release_path(kind, version) for kind, version in releases.items()}
+            if readonly_games:
+                shared = bases["games"]
+                metadata = info(shared)
+                if shared.stat().st_mode & 0o222 or metadata["format"] != "qcow2" or metadata.get("backing-filename"):
+                    raise ValueError("Expected a published standalone read-only games release")
             if target.is_symlink():
                 raise ValueError("Unexpected session directory")
             if target.exists():
                 if self._profile_owner(target) != user:
                     raise ValueError("Existing seat is pinned to a different profile")
+                release = target / "games-release"
+                if os.path.lexists(release) != readonly_games or (readonly_games and
+                        (release.is_symlink() or release.read_text() != games + "\n"
+                         or os.path.lexists(target / "games-overlay.qcow2"))):
+                    raise ValueError("Existing seat is pinned to a different game release or mode")
                 for kind, base in bases.items():
+                    if kind == "games" and readonly_games:
+                        continue
                     image = target / f"{kind}-overlay.qcow2"
                     if info(image).get("full-backing-filename") != str(base):
                         raise ValueError("Existing seat is pinned to a different release")
@@ -186,11 +198,12 @@ class SeatStorage:
                         raise RuntimeError("The profile is already assigned to another session")
                 self.profile(user)
             maximum = 0
-            for base in bases.values():
+            for kind, base in bases.items():
                 metadata = info(base)
                 if base.stat().st_mode & 0o222 or metadata["format"] != "qcow2" or metadata.get("backing-filename"):
                     raise ValueError("Expected a published standalone read-only base")
-                maximum += qcow_measure(metadata["virtual-size"])
+                if kind != "games" or not readonly_games:
+                    maximum += qcow_measure(metadata["virtual-size"])
             if maximum > self.report()["headroom_bytes"]:
                 raise RuntimeError("Insufficient space for worst-case overlay growth")
             pending = self.directory("seats", slot, ".preparing")
@@ -198,6 +211,9 @@ class SeatStorage:
                 if user is not None:
                     (pending / "profile-id").write_text(user + "\n", encoding="ascii")
                 for kind, base in bases.items():
+                    if kind == "games" and readonly_games:
+                        (pending / "games-release").write_text(games + "\n", encoding="ascii")
+                        continue
                     qemu("create", "-f", "qcow2", "-F", "qcow2", "-b", base,
                          pending / f"{kind}-overlay.qcow2")
                 pending.rename(target)
@@ -231,7 +247,7 @@ class SeatStorage:
             if not path.exists():
                 return
             if {p.name for p in path.iterdir()} - {
-                    "system-overlay.qcow2", "games-overlay.qcow2", "profile-id"}:
+                    "system-overlay.qcow2", "games-overlay.qcow2", "games-release", "profile-id"}:
                 raise ValueError("Unexpected seat contents")
             self._profile_owner(path)
             for image in path.glob("*-overlay.qcow2"):
@@ -253,6 +269,7 @@ def main():
     for name in ("slot", "session", "system", "games"):
         prepare.add_argument(name)
     prepare.add_argument("--user", type=UUID)
+    prepare.add_argument("--readonly-games", action="store_true")
     commands.add_parser("report")
     update = commands.add_parser("stage_games_update")
     update.add_argument("version")

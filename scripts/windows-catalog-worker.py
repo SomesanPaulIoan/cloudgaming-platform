@@ -1,0 +1,422 @@
+"""Dedicated Windows pilot service for an idle, pre-bound VFIO slot."""
+from argparse import ArgumentParser
+from contextlib import ExitStack, contextmanager, nullcontext
+import fcntl
+import grp
+from ipaddress import IPv4Network
+import json
+import logging
+import os
+from pathlib import Path
+import pwd
+import re
+import signal
+import stat
+import subprocess
+import sys
+from threading import Event
+from time import sleep
+from urllib.parse import urlsplit
+from urllib.error import HTTPError
+from urllib.request import Request as HttpRequest, build_opener
+from uuid import UUID, uuid4, uuid5
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from game_vault import PILOT_BUILD
+from multi_vm import Budget, Request, Slot
+from multi_vm_leases import LocalLeases
+from staging_topology import RIG_SLOTS, session_media_port, session_subnet
+from staging_vfio import PilotGPU
+from windows_catalog_worker import WindowsCatalogWorker, prepare_catalog_guest, prepare_cs2_guest
+from windows_golden import inspect
+from windows_interactive import WindowsInteractiveSeat
+from windows_lease_network import GUEST_SAVE_ENDPOINT, MEDIA_MAC, NoRedirect
+from windows_display import prepare_display
+from windows_profile_volume import WindowsPortableProfiles
+from windows_profile_sync import ReplicatedPortableProfiles
+from windows_qemu import WindowsQemuLauncher, WindowsResources, windows_worker
+from windows_sender import WindowsSender
+from windows_warm_bootstrap import (
+    WindowsWarmBootstrap,
+    install_idle_miner,
+    install_windows_prerequisites,
+)
+from windows_warm_guest import WindowsWarmGuest
+from windows_warm_runtime import WindowsWarmRuntime
+from windows_warm_seat import WindowsWarmSeat
+from windows_worker import WindowsWorker
+
+
+class Controller:
+    def __init__(self, origin, rig, token):
+        url = urlsplit(origin)
+        if (url.scheme != "https" or not url.hostname or url.username is not None
+                or url.path or url.query or url.fragment or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token)):
+            raise ValueError("A private HTTPS controller and scoped worker secret are required")
+        self.endpoint = f"{origin}/internal/rig-worker/{rig}"
+        self.token = token
+
+    def request(self, gpu, action, args, **extra):
+        body = json.dumps(dict(gpu=gpu, action=action, args=args, **extra)).encode()
+        req = HttpRequest(self.endpoint, method="POST", data=body,
+                          headers={"Authorization": f"Bearer {self.token}", "Content-Type": "application/json"})
+        try:
+            with build_opener(NoRedirect()).open(req, timeout=12) as response:
+                return json.load(response)
+        except HTTPError as error:
+            if action == "windows-pending" and error.code == 409:
+                error.close()
+                return None
+            raise
+
+    def windows_media(self, gpu, session, **payload):
+        return self.request(gpu, "windows-media", [str(session)], windows=payload)
+
+
+def trusted_file(path, *, secret=False):
+    path = Path(path)
+    metadata = path.lstat()
+    if (not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0
+            or metadata.st_mode & (0o077 if secret else 0o022)):
+        raise RuntimeError("Expected a root-owned Windows worker asset")
+    return path
+
+
+def qemu_owns_workspace(workspace):
+    marker = str(Path(workspace).resolve()).encode()
+    for process in Path("/proc").glob("[0-9]*/cmdline"):
+        try:
+            arguments = process.read_bytes().split(b"\0")
+        except OSError:
+            continue
+        if arguments and arguments[0].endswith(b"qemu-system-x86_64") and marker in b" ".join(arguments):
+            return True
+    return False
+
+
+@contextmanager
+def parked_gpu(gpu, registry, gid, *, host_mining=False):
+    """Own only the dedicated idle GPU. Keep the recovery journal on failures."""
+    node = Path("/dev/vfio") / str(gpu.group)
+
+    def restart_miner(bdf):
+        helper = trusted_file(Path(__file__).with_name("rig4-repair-pearl-cdi.py"))
+        subprocess.run(["nvidia-ctk", "cdi", "generate",
+                        "--output=/var/run/cdi/nvidia.yaml"],
+                       check=True, timeout=60)
+        subprocess.run([sys.executable, "-B", str(helper), "--rig", gpu.rig, "--multi-vm", bdf],
+                       env={**os.environ, "PYTHONPATH": str(helper.parent.parent)},
+                       check=True, timeout=90)
+        if gpu.rig in ("rig1", "rig3", "rig4"):
+            subprocess.run(["nvidia-smi", "-i", bdf, "-pl", "320"],
+                           check=True, stdout=subprocess.DEVNULL, timeout=10)
+
+    with open("/run/lock/pcg-ubuntu-pci-transition.lock", "ab") as transition:
+        fcntl.flock(transition, fcntl.LOCK_EX)
+        # A normal stop can finish the QEMU cleanup but fail while restoring
+        # the host miner. Reconcile that durable journal automatically only
+        # after proving that no process still owns the VFIO node.
+        if gpu.journal.exists():
+            if qemu_owns_workspace(registry.workspace) or (node.exists() and subprocess.run(
+                    ["fuser", "-s", str(node)], timeout=5).returncode != 1):
+                raise RuntimeError("The previous GPU owner is still active")
+            for item, token, _state in registry.active():
+                registry.begin_cleanup(item.session, token)
+                registry.acknowledge_cleanup(item.session, token)
+                namespace = f"pcg-staging-{item.session}"
+                if namespace in subprocess.check_output(["ip", "netns", "list"], text=True):
+                    subprocess.run(["ip", "netns", "delete", namespace], timeout=20)
+            gpu = PilotGPU.recover(gpu.journal, rig=gpu.rig)
+            gpu.restore(restart_miner if host_mining else None)
+            for attempt in range(60 if host_mining else 1):
+                try:
+                    gpu.preflight_miner(running=host_mining)
+                    break
+                except (RuntimeError, FileNotFoundError):
+                    if not host_mining or attempt == 59:
+                        raise
+                    sleep(1)
+            gpu.journal.unlink()
+        gpu.preflight_miner(running=host_mining)
+        gpu.persist()
+        try:
+            subprocess.run(["modprobe", "vfio-pci"], check=True, timeout=10)
+            gpu.detach(parked=not host_mining)
+            metadata = node.stat()
+            gpu.node_mode = (metadata.st_uid, metadata.st_gid, stat.S_IMODE(metadata.st_mode))
+            gpu.persist()
+            os.chown(node, 0, gid)
+            node.chmod(0o660)
+            fcntl.flock(transition, fcntl.LOCK_UN)
+            yield
+        finally:
+            fcntl.flock(transition, fcntl.LOCK_EX)
+            if registry.active() or (node.exists() and
+                    subprocess.run(["fuser", "-s", str(node)], timeout=5).returncode != 1):
+                raise RuntimeError("The Windows slot remains fenced for recovery")
+            if node.exists() and gpu.node_mode:
+                owner, group, mode = gpu.node_mode
+                os.chown(node, owner, group)
+                node.chmod(mode)
+            gpu.restore(restart_miner if host_mining else None)
+            for attempt in range(20 if host_mining else 1):
+                try:
+                    gpu.preflight_miner(running=host_mining)
+                    break
+                except (RuntimeError, FileNotFoundError):
+                    if not host_mining or attempt == 19:
+                        raise
+                    sleep(1)
+            gpu.journal.unlink()
+
+
+def run(configuration):
+    if os.geteuid() != 0:
+        raise RuntimeError("The Windows broker requires access to its network namespace")
+    cfg = json.loads(trusted_file(configuration, secret=True).read_text())
+    rig, bdf = cfg["rig"], cfg["bdf"]
+    slot_data = RIG_SLOTS.get(rig, {}).get(bdf)
+    expected_host = {"rig1": "rig-ai-1", "rig2": "rig-ai-2",
+                     "rig3": "rig-ai-3", "rig4": "rig-ai-4"}.get(rig)
+    if (expected_host is None or expected_host not in os.uname().nodename
+            or not slot_data or slot_data.quarantine_reason):
+        raise RuntimeError("Expected an eligible Windows slot on its configured host")
+    slot_name = bdf[5:7]
+    readonly_library = cfg.get("readonly_library") is True
+    permanent = cfg.get("permanent")
+    cs2 = cfg.get("cs2")
+    if cs2 is not None and (
+            not readonly_library or not isinstance(cs2, dict)
+            or set(cs2) != {"library", "library_sha256", "build", "executable_sha256"}):
+        raise RuntimeError("CS2 requires a read-only Windows catalog worker")
+    if permanent is not None and (
+            not isinstance(permanent, dict)
+            or set(permanent) != {"machine", "idle_user", "miner_binary", "miner_config"}
+            or not readonly_library or cfg.get("host_mining_between_leases") is not True):
+        raise RuntimeError("Permanent Windows requires an explicit machine identity and rollback to host mining")
+    if slot_name != "01" and (cfg.get("qualified") is not True or not readonly_library):
+        raise RuntimeError("Additional Windows slots require a qualified read-only library")
+    gpu = PilotGPU(bdf, rig=rig, approved_boot=cfg.get("allow_boot_gpu") is True)
+    workspace = Path(cfg["workspace"]).resolve(strict=True)
+    if workspace.stat().st_uid != 0 or workspace.stat().st_mode & 0o022:
+        raise RuntimeError("Expected a protected Windows workspace")
+    if slot_name != "01" and workspace.name != f"slot-{slot_name}":
+        raise RuntimeError("Expected a dedicated workspace for this GPU")
+    os.umask(0o077)
+    with ExitStack() as locks:
+        for name, mode in (("private-cloud-gaming-network", fcntl.LOCK_SH),
+                           (f"private-cloud-gaming-{slot_name}", fcntl.LOCK_EX),
+                           (f"pcg-staging-vfio-{gpu.group}", fcntl.LOCK_EX)):
+            lease_lock = locks.enter_context(open(f"/run/lock/{name}.lock", "ab"))
+            fcntl.flock(lease_lock, mode | fcntl.LOCK_NB)
+        golden = trusted_file(cfg["golden"])
+        info = inspect(golden, cfg["golden_sha256"])
+        library = trusted_file(cfg["library"])
+        game_info = inspect(library, cfg["library_sha256"])
+        games = {
+            3240220: {
+                "library": library,
+                "build": PILOT_BUILD,
+                "executable_sha256": None,
+                "writable": False,
+            },
+        }
+        if cs2 is not None:
+            cs2_library = trusted_file(cs2["library"])
+            inspect(cs2_library, cs2["library_sha256"])
+            games[730] = {
+                "library": cs2_library,
+                "build": cs2["build"],
+                "executable_sha256": cs2["executable_sha256"],
+                "writable": True,
+            }
+        catalog_apps = cfg.get("catalog_apps", list(games))
+        if (not isinstance(catalog_apps, list) or not catalog_apps
+                or len(set(catalog_apps)) != len(catalog_apps)
+                or any(type(app_id) is not int or app_id not in games for app_id in catalog_apps)):
+            raise RuntimeError("The Windows catalog application advertisement is invalid")
+        games = {app_id: games[app_id] for app_id in catalog_apps}
+        disk = info["virtual-size"]
+        registry = LocalLeases(workspace / "leases.db", Budget(8, 16384, disk, 12),
+                            golden, workspace, sysfs=Path("/sys/bus/pci/devices"), capacity=1,
+                            approved_boot_gpu=(bdf if cfg.get("allow_boot_gpu") is True else None))
+        if registry.active():
+            if qemu_owns_workspace(workspace):
+                raise RuntimeError("A previous Windows lease is still fenced for recovery")
+            for item, token, _state in registry.active():
+                registry.begin_cleanup(item.session, token)
+                registry.acknowledge_cleanup(item.session, token)
+                namespace = f"pcg-staging-{item.session}"
+                if namespace in subprocess.check_output(["ip", "netns", "list"], text=True):
+                    subprocess.run(["ip", "netns", "delete", namespace], timeout=20)
+        identity = pwd.getpwnam(cfg["qemu_user"])
+        if identity.pw_uid == 0:
+            raise RuntimeError("QEMU must use an unprivileged account")
+        qemu_gid = grp.getgrnam("kvm").gr_gid
+        backend = Controller(cfg["controller"], rig, cfg["token"])
+        subnet = session_subnet(rig, slot_name)
+        egress = IPv4Network(f"172.31.{subnet}.0/30")
+        slot = Slot(bdf, session_media_port(rig, slot_name), IPv4Network(f"172.29.{subnet}.0/30"), egress)
+        username = cfg["seat_user"]
+        resources = WindowsResources(workspace, Path(__file__).resolve().parents[1], {},
+                    identity.pw_uid, qemu_gid, None if permanent is not None else library,
+                    egress=True, tpm_binary=cfg["swtpm"],
+                    tpm_libraries=cfg.get("tpm_libraries"),
+                    game_overlay_bytes=None if readonly_library else game_info["virtual-size"],
+                    profile_root=cfg.get("profile_root") if permanent is None else None,
+                    profile_account=cfg.get("profile_account"),
+                    profile_accounts=cfg.get("profile_accounts"),
+                    warm_library_bus="warmusb" if permanent is not None else None)
+        def issue_grant(session, _token):
+            return backend.request(slot_data.uuid, "windows-save-grant", [str(session)])["grant"]
+        gpu.journal = workspace / f"slot-{slot_name}-vfio.json"
+        gpu_scope = nullcontext
+        if cfg.get("host_mining_between_leases") is True:
+            gpu_scope = lambda: parked_gpu(gpu, registry, qemu_gid, host_mining=True)
+        else:
+            locks.enter_context(parked_gpu(gpu, registry, qemu_gid))
+
+        def request(session):
+            if not isinstance(session, UUID):
+                raise ValueError("Unexpected lease identity")
+            resources.gpu_by_session[session] = gpu
+            return Request(session, slot, 8, 16384, disk, guest="windows11", media_mbps=12)
+
+        stop = Event()
+        for sig in (signal.SIGTERM, signal.SIGINT):
+            signal.signal(sig, lambda *_: stop.set())
+        if permanent is not None:
+            # The configured slot identity stays fixed. Each system boot
+            # needs its own local lease because cleanup retires lease IDs.
+            machine = uuid5(UUID(permanent["machine"]), uuid4().hex)
+            idle_user = permanent["idle_user"]
+            if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", idle_user):
+                raise ValueError("Expected a limited idle Windows account")
+            profile_class = ReplicatedPortableProfiles if cfg.get("profile_authority") else WindowsPortableProfiles
+            profile_options = {}
+            if cfg.get("profile_authority"):
+                profile_options = {
+                    "authority": cfg["profile_authority"],
+                    "authority_host": cfg["profile_authority_host"],
+                    "authority_user": cfg.get("profile_authority_user", "paul-ioan-somesan-rig-ai-2"),
+                    "ssh_key": cfg["profile_sync_key"],
+                    "rig": rig,
+                }
+            profiles = profile_class(cfg["profile_root"], identity.pw_uid, qemu_gid, **profile_options)
+            miner_binary = trusted_file(permanent["miner_binary"])
+            miner_config = trusted_file(permanent["miner_config"], secret=True)
+            launcher = WindowsQemuLauncher(resources, seat=None, save_qga=None)
+            worker = WindowsWorker(registry, launcher, library=None)
+
+            def provision(runtime, verify_owner):
+                sender = WindowsSender(runtime, idle_user, egress)
+                sender.synchronize_clock()
+                if cfg.get("evaluation_required") is True:
+                    # The first boot enumerates both VirtIO adapters in their final PCI slots.
+                    adapters = sender.invoke(r"""
+$expected = @('__MEDIA_MAC__', '__EGRESS_MAC__')
+for ($attempt = 0; $attempt -lt 60; ++$attempt) {
+    $current = @(Get-NetAdapter | Where-Object { $_.MacAddress -in $expected })
+    if ($current.Count -eq $expected.Count) { 'C2_ADAPTERS_READY'; break }
+    Start-Sleep -Seconds 1
+}
+""".replace("__MEDIA_MAC__", MEDIA_MAC.replace(":", "-").upper()).replace(
+    "__EGRESS_MAC__", runtime.egress_mac.replace(":", "-").upper()), command_timeout=100)
+                    if adapters != "C2_ADAPTERS_READY":
+                        raise RuntimeError("The permanent Windows network adapters did not initialize")
+                if not sender.configure():
+                    raise RuntimeError("Could not configure the permanent Windows network")
+                logging.info("Permanent Windows network ready on %s", bdf)
+                power = sender.invoke(r"""
+foreach ($setting in @('standby-timeout-ac', 'standby-timeout-dc',
+        'hibernate-timeout-ac', 'hibernate-timeout-dc',
+        'monitor-timeout-ac', 'monitor-timeout-dc')) {
+    & powercfg.exe /change $setting 0
+    if ($LASTEXITCODE -ne 0) { throw "Could not set $setting for the permanent seat." }
+}
+'C2_POWER_READY'
+""")
+                if power != "C2_POWER_READY":
+                    raise RuntimeError("The permanent Windows power policy was not confirmed")
+                install_windows_prerequisites(runtime)
+                if cfg.get("evaluation_required") is True:
+                    license_state = sender.invoke(r"""
+function Get-TrialLicense {
+    Get-CimInstance SoftwareLicensingProduct -Filter "ApplicationID = '55c92734-d682-4d71-983e-d6ec3f16059f'" |
+        Where-Object { $_.PartialProductKey -and $_.Name -match 'EnterpriseSEval edition' }
+}
+$trial = @(Get-TrialLicense)
+$active = @($trial | Where-Object { $_.LicenseStatus -eq 1 -and $_.GracePeriodRemaining -ge 120 })
+if ($trial.Count -gt 0 -and $active.Count -eq 0) {
+    & "$env:SystemRoot\System32\cscript.exe" //NoLogo "$env:SystemRoot\System32\slmgr.vbs" /ato | Out-Null
+    $active = @(Get-TrialLicense | Where-Object { $_.LicenseStatus -eq 1 -and $_.GracePeriodRemaining -ge 120 })
+}
+if ($active.Count -ne 1) {
+    throw 'The Windows evaluation is inactive or has less than two hours remaining.'
+}
+'C2_EVALUATION_ACTIVE:' + $active[0].GracePeriodRemaining
+""", command_timeout=100)
+                    if not re.fullmatch(r"C2_EVALUATION_ACTIVE:[0-9]+", license_state):
+                        raise RuntimeError("The permanent Windows evaluation is unverified")
+                    logging.info("Permanent Windows evaluation verified on %s (%s minutes remaining)",
+                                 bdf, license_state.rsplit(":", 1)[1])
+                prepare_display(runtime, cfg["display_assets"])
+                install_idle_miner(runtime, idle_user, miner_binary, miner_config)
+                logging.info("Permanent Windows display and Pearl configured on %s", bdf)
+                state_dir = workspace / f"warm-{runtime.token}"
+                state_dir.mkdir(mode=0o700)
+                mining = WindowsWarmSeat(state_dir, runtime.sockets / "agent.sock", gpu.uuid,
+                                         verify_owner, idle_username=idle_user)
+                guest = WindowsWarmGuest(runtime, egress, verify_owner, issue_grant,
+                                         username, games)
+                warm = WindowsWarmRuntime(runtime, mining, profiles, guest, egress, cfg["save_upstream"],
+                                          profile_bus="warmusb.0",
+                                          library_bus="warmusb.0",
+                                          games=games, qemu_uid=identity.pw_uid,
+                                          qemu_gid=qemu_gid, verify_owner=verify_owner,
+                                          idle_username=idle_user, username=username)
+                mining.start_idle(machine, 1)
+                return warm
+
+            with WindowsWarmBootstrap(worker, request(machine), gpu_scope, provision).running() as warm:
+                service = WindowsCatalogWorker(backend, worker, slot_data.uuid, request, username,
+                    stopping=stop.is_set, audio=cfg.get("audio") is True, warm_runtime=warm)
+                logging.info("Permanent Windows catalog worker ready for leases")
+                service.serve(stop)
+            return
+
+        seat = WindowsInteractiveSeat(username, lambda session, token, runtime: WindowsSender(runtime, username, egress).stop())
+        worker = windows_worker(registry, resources, seat=seat, issue_grant=issue_grant,
+            save_endpoint=GUEST_SAVE_ENDPOINT, build=PILOT_BUILD,
+            prepare_guest=prepare_catalog_guest(username, cfg["save_upstream"], PILOT_BUILD,
+                                                cfg["display_assets"], story_mode=cfg.get("story_mode") is True))
+        cs2_worker = None
+        if cs2 is not None:
+            cs2_library = trusted_file(cs2["library"])
+            cs2_bytes = inspect(cs2_library, cs2["library_sha256"])["virtual-size"]
+            cs2_resources = WindowsResources(
+                workspace, Path(__file__).resolve().parents[1], resources.gpu_by_session,
+                identity.pw_uid, qemu_gid, cs2_library, egress=True, tpm_binary=cfg["swtpm"],
+                tpm_libraries=cfg.get("tpm_libraries"),
+                game_overlay_bytes=cs2_bytes,
+                profile_root=cfg["profile_root"], profile_account=cfg.get("profile_account"),
+                profile_accounts=cfg.get("profile_accounts"),
+            )
+            cs2_launcher = WindowsQemuLauncher(
+                cs2_resources, seat=seat, save_qga=None,
+                prepare_guest=prepare_cs2_guest(username, cs2["build"], cs2["executable_sha256"], cfg["display_assets"]),
+                defer_game_disk=True,
+            )
+            cs2_worker = WindowsWorker(registry, cs2_launcher, library=cs2_library, game_overlay_bytes=cs2_bytes)
+        service = WindowsCatalogWorker(backend, worker, slot_data.uuid, request, username,
+                                   stopping=stop.is_set, audio=cfg.get("audio") is True, gpu_scope=gpu_scope,
+                                   cs2_worker=cs2_worker)
+        logging.info("Dedicated Windows catalog worker ready for leases")
+        service.serve(stop)
+
+
+if __name__ == "__main__":
+    cli = ArgumentParser(description=__doc__)
+    cli.add_argument("configuration")
+    logging.basicConfig(level=logging.INFO, format="%(levelname)s %(message)s")
+    run(**vars(cli.parse_args()))

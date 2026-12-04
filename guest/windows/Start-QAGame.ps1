@@ -15,7 +15,13 @@ if ($principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) 
         (Get-Process -Id $PID).SessionId -eq 0) {
     throw 'An unprivileged interactive gaming user is required.'
 }
-$steamPath = Join-Path ${env:ProgramFiles(x86)} 'Steam\steam.exe'
+$resolver = Join-Path $PSScriptRoot 'Get-CustomerSteamRoot.ps1'
+if (Test-Path -LiteralPath $resolver -PathType Leaf) {
+    . $resolver
+    $steamPath = Join-Path (Get-CustomerSteamRoot) 'steam.exe'
+} else {
+    $steamPath = Join-Path ${env:ProgramFiles(x86)} 'Steam\steam.exe'
+}
 $steam = Get-Item -LiteralPath $steamPath
 if ($steam.Attributes -band [IO.FileAttributes]::ReparsePoint) {
     throw 'Unexpected Steam executable.'
@@ -68,7 +74,11 @@ if ($RequireNvidiaOutput) {
         exit 1
     }
 }
-Start-Process -FilePath $steam.FullName -WorkingDirectory $steam.DirectoryName -ArgumentList @('-applaunch', $AppId.ToString())
+$launchArguments = @('-applaunch', $AppId.ToString())
+if ($AppId -eq 3240220 -and $approved -and (Test-Path -LiteralPath (Join-Path $PSScriptRoot 'story-mode') -PathType Leaf)) {
+    $launchArguments += '-nobattleye'
+}
+Start-Process -FilePath $steam.FullName -WorkingDirectory $steam.DirectoryName -ArgumentList $launchArguments
 $reportedInstaller = $false
 while ($timer.Elapsed.TotalSeconds -lt $TimeoutSeconds) {
     $game = Get-Process -Name $gameNames[$AppId] -ErrorAction SilentlyContinue |

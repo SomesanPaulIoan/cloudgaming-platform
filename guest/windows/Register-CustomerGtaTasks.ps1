@@ -28,7 +28,9 @@ foreach ($id in @('S-1-5-18', 'S-1-5-32-544', $seat.SID.Value)) {
     $acl.AddAccessRule($rule)
 }
 Set-Acl -LiteralPath $root -AclObject $acl
-foreach ($file in @('Control-CustomerGta.ps1', 'Start-QAGame.ps1', 'Get-QAGameImage.ps1')) {
+foreach ($file in @('Control-CustomerGta.ps1', 'Start-QAGame.ps1', 'Get-QAGameImage.ps1',
+                     'Get-CustomerStreamWindow.ps1', 'Observe-CustomerWindow.ps1', 'QAPilotSendInput.cs',
+                     'PilotGst.cs', 'CustomerConsole.cs', 'Test-QAWebRtc.ps1', 'Run-QAPilotInput.ps1', 'Test-QAGraphics.ps1')) {
     $destination = Join-Path $root $file
     $source = Join-Path $PSScriptRoot $file
     if (Test-Path -LiteralPath $destination) {
@@ -46,17 +48,25 @@ $service.Connect()
 $folder = $service.GetFolder('\')
 foreach ($part in @('CloudGaming','Customer')) {
     try { $folder = $folder.GetFolder($part) }
-    catch [System.Runtime.InteropServices.COMException] {
-        if ($_.Exception.HResult -ne -2147024894) { throw }
+    catch {
+        $cause = $_.Exception
+        while ($cause.InnerException) { $cause = $cause.InnerException }
+        if ($cause.HResult -ne -2147024894) { throw }
         $folder = $folder.CreateFolder($part)
     }
 }
 $taskPath = '\CloudGaming\Customer\'
 $taskPrincipal = New-ScheduledTaskPrincipal -UserId $seat.SID.Value -LogonType Interactive -RunLevel Limited
-$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5)
+$settings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -ExecutionTimeLimit (New-TimeSpan -Minutes 5) `
+    -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -StartWhenAvailable
 foreach ($operation in @('Start','Stop')) {
-    $arguments = '-NoProfile -NonInteractive -File "' + $root + '\Control-CustomerGta.ps1" -Operation ' + $operation
+    $arguments = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File "' + $root + '\Control-CustomerGta.ps1" -Operation ' + $operation
     $action = New-ScheduledTaskAction -Execute "$PSHOME\powershell.exe" -Argument $arguments
     Register-ScheduledTask -TaskPath $taskPath -TaskName ($operation + 'Gta') -Principal $taskPrincipal `
         -Settings $settings -Action $action -Force | Out-Null
 }
+
+$observe = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "' + $root + '\Observe-CustomerWindow.ps1"'
+$action = New-ScheduledTaskAction -Execute "$PSHOME\powershell.exe" -Argument $observe
+Register-ScheduledTask -TaskPath $taskPath -TaskName 'ObserveWindow' -Principal $taskPrincipal `
+    -Settings $settings -Action $action -Force | Out-Null

@@ -1,7 +1,7 @@
 const byId = id => document.getElementById(id);
 const onDashboard = document.body.dataset.dashboard === '1';
 const onAccountEntry = document.body.dataset.accountEntry === '1';
-const accountViews = ['jocuri', 'ore', 'istoric', 'riguri', 'salvari', 'rezervari', 'administrare'];
+const accountViews = ['jocuri', 'ore', 'istoric', 'riguri', 'salvari', 'setari', 'rezervari', 'administrare'];
 const nextView = new URLSearchParams(location.search).get('next');
 const accountDestination = '/cont#' + (accountViews.includes(nextView) ? nextView : 'jocuri');
 if (location.pathname === '/') {
@@ -19,7 +19,7 @@ let gameBuilds = [];
 let gameSaves = [];
 let selectedGame;
 let selectedBooking;
-const gameTitles = {271590: 'GTA V Legacy', 3240220: 'GTA V Enhanced'};
+const gameTitles = {730: 'Counter-Strike 2', 271590: 'GTA V Legacy', 3240220: 'GTA V Enhanced'};
 let pendingBooking;
 const pendingPackages = new Map();
 
@@ -28,8 +28,27 @@ async function api(path, data) {
     method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data),
   });
   const result = await response.json().catch(() => ({}));
-  if (!response.ok) throw Object.assign(new Error(result.error || 'Serviciul nu răspunde. Încearcă din nou.'), {status: response.status});
+  if (!response.ok) throw Object.assign(new Error(result.error || 'Serviciul nu răspunde. Încearcă din nou.'), {status: response.status, ipv4Challenge: result.ipv4_challenge});
   return result;
+}
+async function startSession(data) {
+  try {
+    return await api('sessions', data);
+  } catch (error) {
+    if (!error.ipv4Challenge) throw error;
+    const url = new URL('https://31.97.46.227/api/windows-ipv4/prove');
+    url.searchParams.set('challenge', error.ipv4Challenge);
+    let response;
+    try {
+      response = await fetch(url, {credentials: 'omit', cache: 'no-store', signal: AbortSignal.timeout(6000)});
+    } catch {
+      throw error;
+    }
+    if (!response.ok) throw error;
+    const {proof} = await response.json();
+    if (typeof proof !== 'string') throw error;
+    return api('sessions', {...data, windows_ipv4_proof: proof});
+  }
 }
 function notice(message, id = 'notice') {
   const element = byId(id);
@@ -53,7 +72,7 @@ function row(title, subtitle, value, href) {
 }
 function showView(view = location.hash.slice(1)) {
   if (!onDashboard || !profile || view === 'content') return;
-  const target = ['ore', 'istoric', 'riguri', 'rezervari', 'jocuri', 'salvari', ...(profile.admin ? ['administrare'] : [])].includes(view)
+  const target = ['ore', 'istoric', 'riguri', 'rezervari', 'jocuri', 'salvari', ...(profile.steam_setup ? ['setari'] : []), ...(profile.admin ? ['administrare'] : [])].includes(view)
     ? view : 'jocuri';
   document.querySelectorAll('[data-panel]').forEach(panel => { panel.hidden = panel.id !== target; });
   document.querySelectorAll('#app-nav [data-view]').forEach(link => {
@@ -108,6 +127,14 @@ function setAccount(account) {
   const adminTools = byId('admin-tools');
   if (adminTools) adminTools.hidden = !account.admin;
   byId('name').textContent = account.email || 'Contul tău';
+  const steamSettings = byId('steam-settings-nav');
+  if (steamSettings) {
+    steamSettings.hidden = !account.steam_setup;
+    byId('steam-status').textContent = account.steam_verified
+      ? 'Steam a fost verificat într-o sesiune anterioară. Folosești același profil când apeși Joacă.'
+      : 'Conectează-te în fereastra oficială Steam. Profilul se păstrează pentru sesiunile următoare.';
+    byId('steam-setup').textContent = account.steam_verified ? 'Verifică Steam' : 'Conectează Steam';
+  }
   const importer = byId('steam-import');
   if (importer) importer.hidden = !account.steam_import;
   renderPackages();
@@ -315,7 +342,7 @@ async function refreshBookings() {
     const games = bookingForm.elements.game_app_id;
     if (!games.options.length) {
       const builds = await api('game-library');
-      const ids = [...new Set(builds.filter(build => build.gpus.length).map(build => build.app_id))];
+      const ids = [...new Set(builds.filter(build => build.app_id !== 730 && build.gpus.length).map(build => build.app_id))];
       games.replaceChildren(...ids.map(id => new Option(gameTitles[id],id)));
     }
     if (!windowChoices.length && !select.options.length) select.replaceChildren(new Option('Verifică disponibilitatea',''));
@@ -484,7 +511,7 @@ function renderGameCards() {
     card.className = 'game-card';
     card.dataset.appId = id;
     card.setAttribute('aria-pressed', String(id === selectedGame));
-    if (!document.body.classList.contains('workspace')) {
+    if (id !== 730 && !document.body.classList.contains('workspace')) {
       const cover = document.createElement('img');
       cover.src = '/static/art/gta-v-' + (id === 3240220 ? 'enhanced' : 'legacy') + '.jpg';
       cover.alt = '';
@@ -497,10 +524,11 @@ function renderGameCards() {
     edition.className = 'game-card-caption';
     edition.append(title);
     const feature = document.createElement('small');
-    feature.textContent = id === 3240220 ? 'Ediția Enhanced' : 'Ediția clasică';
+    feature.textContent = id === 730 ? 'Shooter tactic · Steam' : id === 3240220 ? 'Ediția Enhanced' : 'Ediția clasică';
     edition.append(feature);
     card.append(edition);
     card.addEventListener('click', () => {
+      if (id === 730) selectedBooking = null;
       selectedGame = id;
       list.querySelectorAll('.game-card').forEach(button => {
         button.setAttribute('aria-pressed', String(Number(button.dataset.appId) === id));
@@ -551,10 +579,13 @@ function updateGameControls() {
     && builds.some(build => build.rig === gpu.rig && build.gpus?.includes(gpu.gpu)));
   const selection = select.value;
   if (playDuration) byId('play-plan').hidden = Boolean(booking);
-  const chooseModel = Boolean(playDuration && !booking);
-  if (playDuration) byId('game-gpu-choice').hidden = !chooseModel;
+  const choosePlate = Boolean(playDuration && !booking && available.some(gpu => gpu.pci_bdf));
+  const chooseModel = Boolean(playDuration && !booking && !choosePlate);
+  if (playDuration) byId('game-gpu-choice').hidden = Boolean(booking);
   const options = chooseModel ? gpuModelOptions(available) : available.map(gpu =>
-    new Option(booking ? gpuModel(gpu.model) : gpuLabel(gpu), gpu.gpu));
+    new Option(booking ? gpuModel(gpu.model) : choosePlate
+      ? [gpuModel(gpu.model), rigLabel(gpu.rig), gpu.pci_bdf.slice(5)].join(' · ')
+      : gpuLabel(gpu), gpu.gpu));
   const offered = options.map(option => option.value);
   if (hasActiveSession) options.splice(0, options.length, new Option('Sesiune deja în curs', ''));
   else if (insufficientTime) options.splice(0, options.length, new Option('Timp insuficient în cont', ''));
@@ -731,6 +762,15 @@ bind('booking-form', 'submit', async form => {
   await refreshBookings();
 }, 'booking-message');
 if (byId('start-game')) {
+  if (byId('steam-setup')) {
+    bind('steam-setup', 'click', async () => {
+      if (!profile?.steam_setup) return;
+      notice('Deschidem Steam…', 'steam-setup-message');
+      const session = await startSession({game_app_id: 3240220, windows_mode: 'setup',
+        duration_seconds: 1800, request_id: crypto.randomUUID()});
+      window.location.assign('/gaming/session/' + encodeURIComponent(session.id));
+    }, 'steam-setup-message');
+  }
   byId('game-gpu').addEventListener('change', updateGameControls);
   playDuration?.addEventListener('change', updateGameControls);
   byId('clear-game-booking').addEventListener('click', () => {
@@ -738,12 +778,30 @@ if (byId('start-game')) {
     updateGameControls();
   });
   bind('start-game', 'click', async () => {
-    const selectedModel = playDuration && !selectedBooking ? byId('game-gpu').value : null;
-    const gpu = selectedModel ? null : gpuInventory.find(item => item.gpu === byId('game-gpu').value);
+    const selection = byId('game-gpu').value;
+    const selectedModel = playDuration && !selectedBooking && gpuFamilies.includes(selection) ? selection : null;
+    const gpu = selectedModel ? null : [...walkInChoices, ...gpuInventory].find(item => item.gpu === selection);
     if (starting || !selectedGame || (selectedBooking && !gpu)
         || (selectedModel && !gpuFamilies.includes(selectedModel))) return;
     starting = true;
     updateGameControls();
+    let sessionShell;
+    let sessionFrame;
+    let sessionLoading;
+    if ((selectedGame === 3240220 || selectedGame === 730) && profile?.gta_pilot) {
+      sessionShell = document.createElement('div');
+      sessionShell.className = 'catalog-session-shell';
+      sessionLoading = document.createElement('p');
+      sessionLoading.setAttribute('role', 'status');
+      sessionLoading.textContent = 'Pregătim sesiunea de gaming…';
+      sessionFrame = document.createElement('iframe');
+      sessionFrame.title = 'Sesiune ' + gameTitles[selectedGame];
+      sessionFrame.allow = 'fullscreen; autoplay; gamepad';
+      sessionFrame.hidden = true;
+      sessionShell.append(sessionLoading, sessionFrame);
+      document.body.append(sessionShell);
+      sessionShell.requestFullscreen?.({navigationUI: 'hide'}).catch(() => {});
+    }
     try {
       const data = {game_app_id: selectedGame};
       if (selectedModel) data.gpu_model = selectedModel;
@@ -756,10 +814,28 @@ if (byId('start-game')) {
         if (pendingStart?.key !== key) pendingStart = {key,id:crypto.randomUUID()};
         data.request_id = pendingStart.id;
       }
-      const session = await api('sessions', data);
+      const session = await startSession(data);
       pendingStart = undefined;
-      window.location.assign('/gaming/session/' + session.id);
+      const url = '/gaming/session/' + encodeURIComponent(session.id);
+      if (sessionFrame) {
+        sessionFrame.addEventListener('load', () => {
+          if (sessionFrame.contentWindow.location.pathname !== url) {
+            if (sessionFrame.contentWindow.location.pathname !== 'blank') window.location.assign(url);
+            return;
+          }
+          sessionLoading.hidden = true;
+          sessionFrame.hidden = false;
+          sessionFrame.focus();
+        });
+        sessionFrame.src = url;
+      } else {
+        window.location.assign(url);
+      }
     } catch (error) {
+      if (sessionShell) {
+        if (document.fullscreenElement === sessionShell) await document.exitFullscreen().catch(() => {});
+        sessionShell.remove();
+      }
       if (playDuration && [409,503].includes(error.status)) await refreshWalkIn();
       throw error;
     } finally {

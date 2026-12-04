@@ -7,7 +7,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $root = Join-Path $env:ProgramData 'CloudGamingV2'
 $exe = Join-Path $root 'Pearl\miner.exe'
-$hash = '3beeea1c6716c9a638dda842983b174d25fe5bd5d5876966150a1297269b95e7'
+$hash = 'cb28b6da97fc762aa62c54ea876217e136dcd2f3278157a6ebf02f4dc7ecf086'
 $task = Get-ScheduledTask -TaskPath '\CloudGamingV2\' -TaskName 'Pearl-QA'
 if ($task.State -ne 'Disabled' -or @($task.Actions).Count -ne 1 -or
         $task.Actions.Execute -ne $exe -or (Get-FileHash -LiteralPath $exe).Hash -ne $hash -or

@@ -7,15 +7,15 @@
 <meta name="robots" content="noindex">
 <link rel="icon" href="/static/art/cloudgaming.png" type="image/png">
 <link rel="stylesheet" href="/static/main.css?v=performance-1">
-<link rel="stylesheet" href="/static/workspace.css?v=windows-player-1">
+<link rel="stylesheet" href="/static/workspace.css?v=cs2-controls-1">
 <script defer src="/static/session-state.js"></script>
-{% if windows_stream %}<script defer src="/static/windows-player.js?v=1"></script>{% endif %}
-<script defer src="/static/gaming.js?v=windows-player-1"></script>
+{% if windows_stream %}<script defer src="/static/windows-player.js?v=cs2-pointer-3"></script>{% endif %}
+<script defer src="/static/gaming.js?v=cs2-pointer-3"></script>
 </head>
 <body class="workspace session-page">
-<main class="gaming{% if qa_fullscreen %} gaming-fullscreen-qa{% endif %}{% if qa_fullscreen or customer_player %} gaming-fullscreen-controls{% endif %}" data-session="{{ session_id }}" data-enhanced="{{ '1' if enhanced else '0' }}" data-customer-player="{{ '1' if customer_player else '0' }}" data-qa-compare="{{ qa_compare }}" data-gpu-model="{{ model }}">
+<main class="gaming{% if qa_fullscreen %} gaming-fullscreen-qa{% endif %}{% if qa_fullscreen or customer_player %} gaming-fullscreen-controls{% endif %}" data-session="{{ session_id }}" data-enhanced="{{ '1' if enhanced else '0' }}" data-customer-player="{{ '1' if customer_player else '0' }}" data-windows-setup="{{ '1' if windows_setup else '0' }}" data-qa-compare="{{ qa_compare }}" data-gpu-model="{{ model }}">
   <header class="gaming-tools">
-    <div class="session-label"><a class="back" href="/cont#jocuri">← Biblioteca de jocuri</a><strong>{% if customer_player %}GTA V Enhanced{% else %}Sesiune de joc · {{ model | replace("NVIDIA GeForce ", "") | replace("RTX 4080 SUPER", "RTX 4080") }}{% endif %}</strong></div>
+    <div class="session-label"><a class="back" href="/cont#jocuri"{% if windows_stream %} target="_top"{% endif %}>← Biblioteca de jocuri</a><strong>{% if customer_player %}{{ game_title | default("GTA V Enhanced") }}{% else %}Sesiune de joc · {{ model | replace("NVIDIA GeForce ", "") | replace("RTX 4080 SUPER", "RTX 4080") }}{% endif %}</strong></div>
     <span class="badge" id="status" role="status">Verificăm sesiunea…</span>
     <div class="gaming-time">
       <span id="time"></span>
@@ -24,6 +24,7 @@
     </div>
     <button class="button button-primary" id="connect" disabled{% if windows_stream %} hidden{% endif %}>{{ 'Intră în joc' if customer_player else 'Deschide calculatorul' }}</button>
     <button class="button button-quiet" id="fullscreen" disabled>Fullscreen</button>
+    {% if windows_stream %}<button class="button button-quiet" type="button" data-windows-session-menu aria-haspopup="dialog" aria-keyshortcuts="Control+Shift+X">Meniu sesiune <kbd>Ctrl + Shift + X</kbd></button>{% endif %}
     <button class="button button-quiet" id="game-mode" title="Fullscreen cu mouse capturat · Control + Shift + X" disabled>Mod joc</button>
     <button class="button button-quiet" id="quality-toggle" aria-expanded="false" aria-controls="quality-panel" hidden>Performanță</button>
     <button class="button button-quiet" id="stop" disabled>Încheie sesiunea</button>
@@ -36,6 +37,27 @@
       <button class="button button-quiet" value="cancel" autofocus>Continuă jocul</button>
       <button class="button button-primary" value="stop">Încheie sesiunea</button>
     </form>
+  </dialog>
+  {% endif %}
+  {% if windows_stream %}
+  <dialog id="windows-pause" class="time-dialog surface" aria-labelledby="windows-pause-title">
+    <h2 id="windows-pause-title">Sesiune de joc</h2>
+    <p id="windows-pause-time" class="muted" hidden></p>
+    {% if game_title | default("") == "Counter-Strike 2" %}
+    <form id="windows-function-keys" class="time-dialog-actions">
+      <label for="windows-function-key">Tastă funcțională</label>
+      <select id="windows-function-key">
+        {% for index in range(1,13) %}<option value="{{ index }}"{{ ' selected' if index == 3 else '' }}>F{{ index }}</option>{% endfor %}
+      </select>
+      <button class="button button-quiet" type="submit">Trimite tasta</button>
+    </form>
+    {% endif %}
+    <div class="time-dialog-actions">
+      <button class="button button-primary" id="windows-continue" type="button" autofocus>Continuă</button>
+      <button class="button button-quiet" id="windows-pause-extend" type="button" hidden>Extinde timpul</button>
+      <button class="button button-quiet" id="windows-pause-fullscreen" type="button">Ieși din fullscreen</button>
+      <button class="button button-quiet" id="windows-pause-stop" type="button">Încheie sesiunea</button>
+    </div>
   </dialog>
   {% endif %}
   <dialog class="time-dialog surface" id="time-dialog" aria-labelledby="time-dialog-title">
@@ -83,12 +105,18 @@
     <div class="surface stage-card">
       {% if enhanced %}
       <img class="stage-brand" src="/static/art/cloudgaming.png" alt="CloudGaming.ro" width="40" height="40">
-      <p class="stage-game">GTA V Enhanced</p>
+      <p class="stage-game">{{ game_title | default("GTA V Enhanced") }}</p>
       {% else %}
       <p class="eyebrow">Calculatorul tău</p>
       {% endif %}
       <h1 id="stage-title">Verificăm sesiunea…</h1>
       <p class="muted" id="stage-description">Preluăm starea sesiunii.</p>
+      {% if windows_stream %}
+      <div id="windows-lobby-actions" hidden>
+        <button class="button button-primary" type="button" id="windows-launch-again">Pornește {{ game_title | default("GTA") }}</button>
+        <button class="button button-quiet" type="button" id="windows-lobby-stop">Încheie sesiunea</button>
+      </div>
+      {% endif %}
       <p class="stage-clock" id="stage-clock"></p>
       <ol class="stage-steps" id="stage-steps" aria-label="Etapele pornirii" hidden>
         <li>Rezervarea calculatorului</li>
@@ -105,7 +133,7 @@
       {% endif %}
       {% if enhanced %}
       <button class="button button-quiet stage-cancel" id="stage-cancel" type="button" hidden>Anulează sesiunea</button>
-      {% if not windows_stream %}<button class="button button-primary stage-cancel" id="stage-enter" type="button" hidden>Intră în sesiune</button>{% endif %}
+      <button class="button button-primary stage-cancel" id="stage-enter" type="button" hidden>{{ 'Reconectează imaginea' if windows_stream else 'Intră în sesiune' }}</button>
       {% endif %}
     </div>
   </section>
@@ -147,6 +175,7 @@
     {% if qa_fullscreen or customer_player %}
     <details class="fullscreen-settings" id="fullscreen-settings">
       <summary>{{ 'Sesiune' if customer_player else 'Setări' }}</summary>
+      {% if windows_stream %}<button class="button button-quiet" type="button" data-windows-session-menu aria-haspopup="dialog" aria-keyshortcuts="Control+Shift+X">Meniu sesiune <kbd>Ctrl + Shift + X</kbd></button>{% endif %}
       {% if customer_player %}<p id="fullscreen-time"></p>{% endif %}
       {% if qa_compare %}
       <label>Profil WebRTC
@@ -162,6 +191,7 @@
       <button class="button button-quiet" type="button" data-player-action="game-mode">Capturează mouse-ul</button>
       {% if customer_player %}
       <button class="button button-quiet" type="button" data-player-action="extend" id="fullscreen-extend" hidden>Extinde timpul de joc</button>
+      <button class="button button-quiet" type="button" data-player-action="quality-toggle">Performanță</button>
       {% else %}
       <button class="button button-quiet" type="button" data-player-action="quality-toggle">Performanță</button>
       <button class="button button-quiet" type="button" data-player-action="connect">Reconectează</button>
@@ -171,10 +201,10 @@
     </details>
     {% endif %}
     {% if windows_stream %}
-    <video id="windows-video" aria-label="GTA V Enhanced" autoplay playsinline muted tabindex="-1"></video>
+    <video id="windows-video"{% if game_title | default("") == "Counter-Strike 2" %} data-cs2-menu="1"{% endif %} aria-label="{{ game_title | default('GTA V Enhanced') }}" autoplay playsinline muted tabindex="-1"></video>
     <button class="button button-primary windows-capture" id="windows-capture" type="button" disabled>Intră în joc</button>
     {% endif %}
-    <iframe name="gaming-player" title="{{ 'Player GTA V Enhanced' if customer_player else 'Desktop Ubuntu' }}" id="player"{% if windows_stream %} hidden{% endif %}
+    <iframe name="gaming-player" title="{{ ('Player ' ~ (game_title | default('GTA V Enhanced'))) if customer_player else 'Desktop Ubuntu' }}" id="player"{% if windows_stream %} hidden{% endif %}
       allow="fullscreen; autoplay; gamepad{% if not customer_player %}; clipboard-read; clipboard-write{% endif %}"
       sandbox="allow-scripts allow-same-origin allow-pointer-lock allow-forms"
       referrerpolicy="no-referrer"></iframe>

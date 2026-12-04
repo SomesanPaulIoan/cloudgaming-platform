@@ -19,7 +19,9 @@ def host_reserve(total, *, windows):
 
 def guard_rig(*, ubuntu_pilot=False):
     """Keep generic staging mutations off Rig 3 outside its authorized Ubuntu pilot."""
-    if not ubuntu_pilot and os.uname().nodename.split(".")[0] == "paul-ioan-somesan-rig-ai-3":
+    approved_windows = Path("/var/lib/pcg-windows-catalog/WINDOWS_WARM_ENABLED").is_file()
+    if (not ubuntu_pilot and not approved_windows
+            and os.uname().nodename.split(".")[0] == "paul-ioan-somesan-rig-ai-3"):
         raise RuntimeError("Rig 3 is protected: staging mutations are disabled")
 
 

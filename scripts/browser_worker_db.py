@@ -37,8 +37,6 @@ def perform_on_device(conn, rig, gpu, action, args, *, snapshot=None):
             return None
         if multi_vm != bool(args) or (multi_vm and not scheduling.parallel_scope_matches(conn)):
             return None
-        if scheduling.enabled():
-            scheduling.prepare_due(conn,rig,gpu)
         row = claim(conn, rig, gpu)
         if row and row["booking_id"] and conn.execute(
                 "SELECT 1 FROM gpu_bookings WHERE id=%s AND ends_at<=clock_timestamp()",

@@ -52,6 +52,7 @@ class SteamEgress:
     uplink: str
     administrative_addresses: tuple[IPv4Address, ...]
     media: QaUdpIngress | None = None
+    windows_media: bool = False
 
     def __post_init__(self):
         if not isinstance(self.session, UUID):
@@ -78,6 +79,8 @@ class SteamEgress:
             raise ValueError("Invalid QA media endpoint for this session")
         if self.uplink == self.host_link:
             raise ValueError("The staging link cannot be its own uplink")
+        if type(self.windows_media) is not bool or (self.windows_media and self.media is not None):
+            raise ValueError("Windows leases use dynamic media authorization")
 
     @property
     def table(self):
@@ -274,6 +277,17 @@ class SteamEgress:
         from_guest = f'iifname "{tap}" oifname "{wan}" ip saddr {src} ct direction original ct state {{ new, established }}'
         media_nat = ""
         media_forward = ""
+        media_set = ""
+        windows_reply = ""
+        if self.windows_media:
+            media_set = "    set browser_udp { type ipv4_addr . inet_service; }\n"
+            # The established generic Steam reply rule must not bypass revocation.
+            media_forward = f'''        {from_guest} ip daddr 31.97.46.227 udp dport 27049 counter accept
+        {from_guest} ip daddr . udp dport @browser_udp counter accept
+'''
+            windows_reply = f'''        iifname "{wan}" oifname "{tap}" ip daddr {src} ip saddr . udp sport @browser_udp ct direction reply ct state established ct status snat counter accept
+        iifname "{wan}" oifname "{tap}" ip daddr {src} udp sport 32768-65535 counter drop
+'''
         if self.media:
             client, ingress, port = self.media.client, self.media.ingress, self.media.port
             media_nat = f"""
@@ -288,7 +302,7 @@ class SteamEgress:
         return f"""table inet {self.table} {{
     set denied {{ type ipv4_addr; flags interval; elements = {{ {denied} }}; }}
     set admin {{ type ipv4_addr; elements = {{ {addresses} }}; }}
-    chain owner_{self.session.hex} {{ }}
+{media_set}    chain owner_{self.session.hex} {{ }}
     chain local {{
         type filter hook input priority filter - 15; policy accept;
         iifname "{tap}" counter drop
@@ -300,7 +314,7 @@ class SteamEgress:
         {from_guest} tcp dport {{ 80, 443, 27015-27050 }} counter accept
         {from_guest} udp dport 27015-27050 counter accept
         {from_guest} ip daddr {{ 1.1.1.1, 9.9.9.9 }} meta l4proto {{ tcp, udp }} th dport 53 counter accept
-        iifname "{wan}" oifname "{tap}" ip daddr {src} ct direction reply ct state established ct status snat counter accept
+{windows_reply}        iifname "{wan}" oifname "{tap}" ip daddr {src} ct direction reply ct state established ct status snat counter accept
         iifname "{tap}" counter drop
         oifname "{tap}" counter drop
     }}

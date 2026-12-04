@@ -13,9 +13,19 @@ param(
     [ValidateRange(1,9223372036854775807)]
     [long]$GameOnlyWindow,
     [Parameter(ParameterSetName='DataChannel')]
+    [ValidateSet('auth','game')][string]$CustomerPhase,
+    [Parameter(ParameterSetName='DataChannel')]
+    [ValidateSet(3240220,730)][int]$CustomerAppId = 3240220,
+    [Parameter(ParameterSetName='DataChannel')]
     [switch]$PilotLan,
     [Parameter(ParameterSetName='DataChannel')]
     [ValidateSet(-1,0,10,20)][int]$PilotFecPercent = -1,
+    [Parameter(ParameterSetName='DataChannel')]
+    [ValidateSet(0,5000,8000,12000,15000,20000,25000)][int]$PilotVideoKbps = 0,
+    [Parameter(ParameterSetName='DataChannel')]
+    [ValidateSet(0,20,30)][int]$PilotPlayoutMaxMs = 0,
+    [Parameter(ParameterSetName='DataChannel')]
+    [switch]$PilotSeparateAudioSync,
     [switch]$PilotWhipVideoUnsynced,
     [Parameter(ParameterSetName='DataChannel')]
     [switch]$PilotStartupTrace,
@@ -24,6 +34,9 @@ param(
     [string]$PilotStopEvent
 )
 $ErrorActionPreference = 'Stop'
+if ($CustomerAppId -eq 730 -and (!$CustomerPhase -or !$GameOnlyWindow)) {
+    throw 'CS2 input requires an isolated customer window.'
+}
 $inputStartup = [Diagnostics.Stopwatch]::StartNew()
 function Trace-InputStartup([string]$Phase) {
     if ($PilotStartupTrace) {
@@ -36,13 +49,24 @@ Trace-InputStartup 'input-entry'
 $session = (Get-Process -Id $PID).SessionId
 $expected = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-if ($session -eq 0 -or $identity.Name -notmatch '\\pcgqa$') { throw 'Pilot console required.' }
-$matches = @(Get-Process GTA5_Enhanced -ErrorAction Stop | Where-Object {
-    $_.SessionId -eq $session -and $_.MainWindowHandle -ne 0 -and [QAGameImage]::Path($_.Id) -eq $expected
-})
-if ($matches.Count -ne 1) { throw 'Verified GTA window required.' }
-$game = $matches[0]
-$handle = $game.MainWindowHandle
+if ($CustomerPhase) {
+    if (!$GameOnlyWindow) { throw 'Customer input requires a fixed window.' }
+    . (Join-Path $PSScriptRoot 'Get-CustomerStreamWindow.ps1')
+    $target = Get-CustomerStreamWindow -Stage $CustomerPhase -AppId $CustomerAppId
+    if (!$target -or $target.Handle.ToInt64() -ne $GameOnlyWindow) {
+        throw 'The customer input window is unavailable.'
+    }
+    $game = $target.Process
+    $handle = $target.Handle
+} else {
+    if ($session -eq 0 -or $identity.Name -notmatch '\\pcgqa$') { throw 'Pilot console required.' }
+    $matches = @(Get-Process GTA5_Enhanced -ErrorAction Stop | Where-Object {
+        $_.SessionId -eq $session -and $_.MainWindowHandle -ne 0 -and [QAGameImage]::Path($_.Id) -eq $expected
+    })
+    if ($matches.Count -ne 1) { throw 'Verified GTA window required.' }
+    $game = $matches[0]
+    $handle = $game.MainWindowHandle
+}
 Add-Type @'
 using System;
 using System.Net;
@@ -56,10 +80,11 @@ public sealed class QAInputHttp : WebClient {
     }
 }
 '@
-Add-Type -Path (Join-Path $PSScriptRoot 'QAPilotSendInput.cs')
+if (-not ('QAPilotInput' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'QAPilotSendInput.cs') }
 $description = if ($Pipeline) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Pipeline)) }
 if ($GameOnlyWindow) {
-    $windowSource = "d3d11screencapturesrc capture-api=wgc adapter=-?\d+ window-handle=$GameOnlyWindow window-capture-mode=client show-cursor=false !"
+    $showCursor = if ($CustomerAppId -eq 730 -and $CustomerPhase -eq 'game') { 'true' } else { 'false' }
+    $windowSource = "d3d11screencapturesrc capture-api=wgc adapter=-?\d+ window-handle=$GameOnlyWindow window-capture-mode=client show-cursor=$showCursor !"
     if ($handle.ToInt64() -ne $GameOnlyWindow) { throw 'The verified GTA window changed before startup.' }
     if ([regex]::Matches($description,'\bd3d11screencapturesrc\b').Count -ne 1 -or
         $description -cnotmatch $windowSource) {
@@ -118,11 +143,17 @@ $focused = 0
 $attempted = 0
 $keyPackets = 0
 $motionPackets = 0
+$buttonTransitions = 0
+$buttonDownTicks = @{}
 $maxAge = 0
 $totalAge = 0
 $ageSamples = 0
 $activationRequested = $false
 $readySent = $false
+$cs2Controls = $CustomerPhase -eq 'game' -and $CustomerAppId -eq 730
+$maxButtons = if ($cs2Controls) { 7 } else { 3 }
+$buttonBits = if ($cs2Controls) { 1,2,4 } else { 1,2 }
+$buttonFlags = @{ 1 = 2; 2 = 8; 4 = 32 }
 $receipt = Join-Path $env:TEMP "cloudgaming-qa-input-status.txt"
 $timing = [Collections.Generic.Queue[object]]::new()
 $timingPath = Join-Path $env:TEMP 'cloudgaming-qa-input-timing.json'
@@ -135,17 +166,29 @@ function Release-Input {
     }
     if (($script:mouse -band 1) -and [QAPilotInput]::Pointer(0,0,4)) { $script:mouse = $script:mouse -bxor 1 }
     if (($script:mouse -band 2) -and [QAPilotInput]::Pointer(0,0,16)) { $script:mouse = $script:mouse -bxor 2 }
+    if (($script:mouse -band 4) -and [QAPilotInput]::Pointer(0,0,64)) { $script:mouse = $script:mouse -bxor 4 }
+    $script:buttonDownTicks.Clear()
 }
 $stopRequested = if ($PilotStopEvent) { [Threading.EventWaitHandle]::OpenExisting($PilotStopEvent) } else { $null }
 try {
     if ($gst) {
-        $gst.Start($description, $WhipEndpoint, $PilotWhipVideoUnsynced.IsPresent, $PilotLan.IsPresent, $PilotFecPercent)
+        $gst.Start($description, $WhipEndpoint, $PilotWhipVideoUnsynced.IsPresent, $PilotLan.IsPresent,
+            $PilotFecPercent, $PilotVideoKbps, $PilotPlayoutMaxMs, $PilotSeparateAudioSync.IsPresent)
         Trace-InputStartup 'input-gst-ready'
         if ($gst.DirectSender) { $timingLimit = 4096 }
     }
     while (!$game.HasExited -and (!$stopRequested -or !$stopRequested.WaitOne(0))) {
-        if ($GameOnlyWindow -and ![QAPilotInput]::GameWindowActive($handle,$game.Id)) {
-            throw 'Exclusive GTA window is no longer active.'
+        $game.Refresh()
+        if ($GameOnlyWindow) {
+            $validWindow = if ($CustomerPhase -eq 'auth') {
+                [QAPilotInput]::WindowVisible($handle,$game.Id) -and
+                    [QAPilotInput]::WindowTitle($handle) -ceq $target.Title
+            } elseif ($CustomerPhase -eq 'game') {
+                [QAPilotInput]::WindowVisible($handle,$game.Id)
+            } else {
+                [QAPilotInput]::GameWindowActive($handle,$game.Id)
+            }
+            if (!$validWindow) { throw 'Exclusive GTA window is no longer active.' }
         }
         $poll = [Diagnostics.Stopwatch]::StartNew()
         $dequeued = $null
@@ -184,7 +227,7 @@ try {
                 $last = $packet.Sequence - 1
                 $state = @{
                     seq=$packet.Sequence; age_ms=$packet.AgeMs
-                    keys=@(); buttons=0; dx=0; dy=0
+                    keys=@(); buttons=0; dx=0; dy=0; wheel=0
                 }
                 if ($state.seq -gt $last) {
                     $jsonStart = [Diagnostics.Stopwatch]::GetTimestamp()
@@ -192,13 +235,24 @@ try {
                         $data = ConvertFrom-Json -InputObject $packet.Json
                         $jsonTicks = [Diagnostics.Stopwatch]::GetTimestamp() - $jsonStart
                         if ($data.keys.Count -le 12 -and $data.buttons -is [int] -and
-                            $data.buttons -ge 0 -and $data.buttons -le 3 -and
+                            $data.buttons -ge 0 -and $data.buttons -le $maxButtons -and
                             $data.dx -is [int] -and $data.dy -is [int] -and
                             [Math]::Abs([long]$data.dx) -le 2400 -and [Math]::Abs([long]$data.dy) -le 2400) {
                             $state.keys = @($data.keys | Where-Object { $_ -is [int] })
                             $state.buttons = $data.buttons
                             $state.dx = $data.dx
                             $state.dy = $data.dy
+                            if (($CustomerPhase -eq 'auth' -or $cs2Controls) -and !$packet.Motion -and
+                                $data.absolute.x -is [int] -and $data.absolute.y -is [int] -and
+                                $data.absolute.x -ge 0 -and $data.absolute.x -le 10000 -and
+                                $data.absolute.y -ge 0 -and $data.absolute.y -le 10000) {
+                                $state.absolute = $data.absolute
+                                $state.authClick = $CustomerPhase -eq 'auth' -and $data.auth_click -is [bool] -and $data.auth_click
+                            }
+                            if ($CustomerPhase -and !$packet.Motion -and $data.wheel -is [int] -and
+                                [Math]::Abs([long]$data.wheel) -le 480 -and $data.wheel % 120 -eq 0) {
+                                $state.wheel = $data.wheel
+                            }
                         }
                     } catch {
                         # Treat malformed input as neutral state.
@@ -232,7 +286,39 @@ try {
                 $null = [QAPilotInput]::TryFocus($handle,$game.Id)
             }
         }
+        if ($CustomerPhase -eq 'auth' -and $state.seq -gt $last -and $state.authClick -and
+            [QAPilotInput]::WindowVisible($handle,$game.Id) -and
+            [QAPilotInput]::WindowTitle($handle) -ceq $target.Title -and
+            (!$target.Agreement -or (Test-CustomerSteamAgreement)) -and
+            ![QAPilotInput]::GameWindowActive($handle,$game.Id)) {
+            if (![QAPilotInput]::TryFocusVerifiedWindow($handle,$game.Id)) {
+                $shell = New-Object -ComObject WScript.Shell
+                $null = $shell.AppActivate($game.Id)
+                $null = [QAPilotInput]::TryFocusVerifiedWindow($handle,$game.Id)
+            }
+        }
+        if ($CustomerPhase -eq 'game' -and $state.seq -gt $last -and ($state.buttons -or $state.keys.Count) -and
+            [QAPilotInput]::WindowVisible($handle,$game.Id) -and
+            ![QAPilotInput]::GameWindowActive($handle,$game.Id)) {
+            $restored = [QAPilotInput]::TryFocusVerifiedWindow($handle,$game.Id)
+            if ($cs2Controls -and !$restored) {
+                $shell = New-Object -ComObject WScript.Shell
+                $null = $shell.AppActivate($game.Id)
+                $null = [QAPilotInput]::TryFocusVerifiedWindow($handle,$game.Id)
+            }
+        }
         $inFocus = [QAPilotInput]::Foreground($handle,$game.Id)
+        if ($CustomerPhase -eq 'auth') {
+            $inFocus = $inFocus -and [QAPilotInput]::WindowTitle($handle) -ceq $target.Title
+            # CEF does not always return recognizable pixels while unfocused.
+            # Reacquire the approved window first, then verify the visible
+            # agreement before injecting input. A transient miss drops only
+            # the event, so the owner can try the click again.
+            if ($inFocus -and $state.seq -ge 0 -and $target.Agreement -and
+                ($state.authClick -or $state.buttons -or $state.keys.Count -or $state.wheel)) {
+                $inFocus = Test-CustomerSteamAgreementWindow $handle $target.Title
+            }
+        }
         if ($state.seq -ge 0 -and $inFocus) { $focused++ }
         if ($state.seq -lt 0 -or !$inFocus) {
             Release-Input
@@ -251,7 +337,14 @@ try {
                     if ([QAPilotInput]::Keyboard($key,$false)) { $null = $held.Remove($key) }
                 }
                 foreach ($key in $state.keys) {
-                    if ($key -notin 48..57 -and $key -notin 65..90 -and $key -notin @(13,16,27,32,37,38,39,40)) { continue }
+                    $common = $key -in @(8,9,13,16,27,32,37,38,39,40,160,161,162,163) -or
+                        $key -in 48..57 -or $key -in 65..90
+                    $editing = $CustomerPhase -in @('auth','game') -and
+                        $key -in @(46,186,187,188,189,190,191,192,219,220,221,222,226)
+                    $gameKey = $CustomerPhase -eq 'game' -and (
+                        $key -in @(12,20,33,34,35,36,45,144,145,164,165,256) -or
+                        $key -in 96..107 -or $key -in 109..123)
+                    if (!$common -and !$editing -and !$gameKey) { continue }
                     if (!$held.Contains($key) -and [QAPilotInput]::Foreground($handle,$game.Id)) {
                         $attempted++
                         if ([QAPilotInput]::Keyboard($key,$true)) { $null = $held.Add($key); $accepted++ }
@@ -260,25 +353,54 @@ try {
             }
             if ([QAPilotInput]::Foreground($handle,$game.Id)) {
                 if (!$gst -or !$packet.Motion) {
-                    foreach ($button in 1,2) {
+                    $pointerSafe = if ($state.absolute) {
+                        if ($state.authClick) {
+                            $sent = (!$target.Agreement -or (Test-CustomerSteamAgreement)) -and
+                                [QAPilotInput]::ClickClient($handle,$game.Id,$state.absolute.x,$state.absolute.y)
+                            if ($sent) { $accepted++ }
+                            $sent
+                        } else {
+                            [QAPilotInput]::PointerAtClientPosition($handle,$game.Id,$state.absolute.x,$state.absolute.y)
+                        }
+                    } else {
+                        $CustomerPhase -ne 'auth' -or [QAPilotInput]::PointerInClient($handle,$game.Id,0,0)
+                    }
+                    if ($pointerSafe -and $CustomerPhase -and $state.wheel -and [QAPilotInput]::Wheel($state.wheel)) { $accepted++ }
+                    foreach ($button in $buttonBits) {
                         if (!(($mouse -bxor $state.buttons) -band $button)) { continue }
-                        $flag = if ($button -eq 1) { 2 } else { 8 }
+                        if (!$pointerSafe -and ($state.buttons -band $button)) { continue }
+                        $flag = $buttonFlags[$button]
                         if (!($state.buttons -band $button)) { $flag *= 2 }
+                        if (!($state.buttons -band $button) -and $buttonDownTicks.ContainsKey($button)) {
+                            $elapsed = [Diagnostics.Stopwatch]::GetTimestamp() - $buttonDownTicks[$button]
+                            $minimum = [Diagnostics.Stopwatch]::Frequency * 35 / 1000
+                            if ($elapsed -lt $minimum) {
+                                Start-Sleep -Milliseconds ([Math]::Ceiling(($minimum - $elapsed) * 1000 / [Diagnostics.Stopwatch]::Frequency))
+                            }
+                        }
                         if ([QAPilotInput]::Pointer(0,0,$flag)) {
                             $mouse = $mouse -bxor $button
                             $accepted++
+                            $buttonTransitions++
+                            if ($state.buttons -band $button) {
+                                $buttonDownTicks[$button] = [Diagnostics.Stopwatch]::GetTimestamp()
+                            } else {
+                                $buttonDownTicks.Remove($button)
+                            }
                         }
                     }
                 }
                 if ((!$gst -or $packet.Motion) -and ($state.dx -or $state.dy) -and $null -ne $ageBound -and $ageBound -le 75) {
-                    if ($gst -and [Math]::Abs($state.dx) -ge 150) {
+                    if ($gst -and $CustomerPhase -ne 'auth' -and [Math]::Abs($state.dx) -ge 150) {
                         $watchStart = [Diagnostics.Stopwatch]::GetTimestamp()
                         $gst.WatchVisual($last)
                         $visualWatchTicks = [Diagnostics.Stopwatch]::GetTimestamp() - $watchStart
                     }
                     if (!$gst -or ($packet.AgeMs -le 75 -and $packet.AgeMs + $packet.ProofAgeMs -lt 300)) {
                         $sendStart = [Diagnostics.Stopwatch]::GetTimestamp()
-                        if ($null -ne $visualWatchTicks) {
+                        if ($CustomerPhase -eq 'auth') {
+                            $sent = [QAPilotInput]::PointerInClient($handle,$game.Id,$state.dx,$state.dy)
+                        } elseif ($null -ne $visualWatchTicks) {
                             $sent = [QAPilotInput]::TimedPointer($state.dx,$state.dy,1,[ref]$sendInputStart,[ref]$sendInputEnd)
                         } else {
                             $sent = [QAPilotInput]::Pointer($state.dx,$state.dy,1)
@@ -289,6 +411,7 @@ try {
                 }
             }
             $injectEnd = [Diagnostics.Stopwatch]::GetTimestamp()
+            if ($CustomerPhase -ne 'auth') {
             $timing.Enqueue(@{
                 seq=$last; receivedUtcMs=$receivedAt; gatewayAgeUpperMs=if(!$gst){$ageBound}else{$null}
                 receiveMonoMs=1000.0*$receiveTick/[Diagnostics.Stopwatch]::Frequency
@@ -308,9 +431,13 @@ try {
                 receiveToInjectEndMs=1000.0*($injectEnd-$receiveTick)/[Diagnostics.Stopwatch]::Frequency
                 accepted=$accepted-$acceptedBefore
                 keyCount=$state.keys.Count
+                buttons=$state.buttons
+                buttonsHeld=$mouse
+                pointerAbsolute=if($state.absolute){"$($state.absolute.x),$($state.absolute.y)"}else{$null}
                 hasMotion=($state.dx -ne 0 -or $state.dy -ne 0)
             })
             if ($timing.Count -gt $timingLimit) { $null = $timing.Dequeue() }
+            }
             if ($gst -and !$readySent -and !$packet.Motion) {
                 $gst.SendInputReady()
                 $readySent = $true
@@ -324,8 +451,9 @@ try {
     if ($stopRequested) { $stopRequested.Dispose() }
     if ($client) { $client.Dispose() }
     $meanAge = if ($ageSamples) { [Math]::Round($totalAge / $ageSamples, 1) } else { $null }
-    ConvertTo-Json -InputObject @($timing.ToArray()) -Compress |
-        Set-Content -LiteralPath $timingPath
-    Set-Content -LiteralPath $receipt -Value ("RELEASED accepted=$accepted attempted=$attempted received=$received focused=$focused keyPackets=$keyPackets motionPackets=$motionPackets inputQueueSamples=$ageSamples inputQueueMeanMs=$meanAge inputQueueMaxMs=$maxAge")
+    if ($CustomerPhase -ne 'auth') {
+        ConvertTo-Json -InputObject @($timing.ToArray()) -Compress | Set-Content -LiteralPath $timingPath
+    }
+    Set-Content -LiteralPath $receipt -Value ("RELEASED accepted=$accepted attempted=$attempted received=$received focused=$focused keyPackets=$keyPackets motionPackets=$motionPackets buttonTransitions=$buttonTransitions inputQueueSamples=$ageSamples inputQueueMeanMs=$meanAge inputQueueMaxMs=$maxAge")
     if ($gst) { $gst.Dispose() }
 }

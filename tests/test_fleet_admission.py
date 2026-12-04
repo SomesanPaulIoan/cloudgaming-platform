@@ -1,4 +1,5 @@
 """PostgreSQL tests for fleet admission. Physical launch is tested independently."""
+from dataclasses import replace
 import os
 from pathlib import Path
 import subprocess
@@ -26,7 +27,9 @@ class FleetIdentityTests(unittest.TestCase):
             quarantined.mkdir()
             (quarantined / "vendor").write_text("0x10de\n")
             (quarantined / "class").write_text("0x030000\n")
-            with patch("inventory.os.uname") as uname, patch("inventory.subprocess.run") as run:
+            slot = RIG_SLOTS["rig2"][quarantined.name]
+            with patch.dict(RIG_SLOTS["rig2"], {quarantined.name: replace(slot, quarantine_reason="fixture")}), \
+                    patch("inventory.os.uname") as uname, patch("inventory.subprocess.run") as run:
                 uname.return_value.nodename = "paul-ioan-somesan-rig-ai-2"
                 run.side_effect = subprocess.TimeoutExpired("nvidia-smi", 5)
                 result = sample(sysfs, sysfs=sysfs)

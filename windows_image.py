@@ -1,9 +1,12 @@
 """Build Windows installation artifacts offline, without starting a guest."""
 import argparse
-from hashlib import file_digest
+from hashlib import file_digest, sha256
+import json
+import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 from uuid import uuid4
 from xml.etree import ElementTree as ET
@@ -12,15 +15,43 @@ from multi_vm import WINDOWS_DISK_BYTES, windows_security
 from windows_storage import guard_rig
 from vm import Image, domain_xml
 
+VERIFIED_MEDIA_CACHE = Path("/var/cache/cloudgaming-media")
+
 
 def verified_media(path, expected):
     """Compare media with a SHA-256 obtained from its official publisher."""
     path = Path(path).resolve(strict=True)
-    if not path.is_file() or not re.fullmatch(r"[0-9a-fA-F]{64}", expected):
+    metadata = path.lstat()
+    if (not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0
+            or not re.fullmatch(r"[0-9a-fA-F]{64}", expected)):
         raise ValueError("Expected an ISO file and its publisher SHA-256")
+    expected = expected.lower()
+    cache = VERIFIED_MEDIA_CACHE / (
+        sha256(str(path).encode()).hexdigest() + f".{expected}.json")
+    identity = {
+        "path": str(path), "expected": expected, "device": metadata.st_dev,
+        "inode": metadata.st_ino, "size": metadata.st_size,
+        "mtime_ns": metadata.st_mtime_ns, "ctime_ns": metadata.st_ctime_ns,
+    }
+    try:
+        if cache.is_file() and cache.lstat().st_uid == 0 and not cache.lstat().st_mode & 0o077:
+            if json.loads(cache.read_text()) == identity:
+                return path
+    except (OSError, ValueError, json.JSONDecodeError):
+        pass
     with path.open("rb") as source:
-        if file_digest(source, "sha256").hexdigest() != expected.lower():
+        if file_digest(source, "sha256").hexdigest() != expected:
             raise ValueError(f"Media checksum mismatch: {path.name}")
+    try:
+        VERIFIED_MEDIA_CACHE.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if VERIFIED_MEDIA_CACHE.stat().st_uid != 0:
+            raise PermissionError("Unexpected media cache owner")
+        temporary = cache.with_suffix(".new")
+        temporary.write_text(json.dumps(identity, sort_keys=True))
+        temporary.chmod(0o600)
+        os.replace(temporary, cache)
+    except OSError:
+        pass
     return path
 
 

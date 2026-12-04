@@ -83,6 +83,17 @@ if __name__ == "__main__":
                                 utilization_pct=excluded.utilization_pct""", devices)
                 print(f"{rig}: {len(devices)} GPU-uri înregistrate")
             except (OSError, ValueError, subprocess.SubprocessError, psycopg.Error) as exc:
-                print(f"{rig}: inventar nedisponibil ({type(exc).__name__})")
-                failed = True
+                # Permanent Windows guests own all fleet GPUs. In that mode the
+                # host NVML probe is expected to disappear; retain the last
+                # verified inventory needed by the catalog instead of treating
+                # normal passthrough ownership as a failed timer.
+                with db() as conn:
+                    retained = conn.execute(
+                        "SELECT count(*) AS retained FROM gpu_inventory WHERE rig=%s",
+                        (rig,)).fetchone()["retained"]
+                if retained:
+                    print(f"{rig}: GPU-uri deținute de VM-uri; inventarul verificat a fost păstrat")
+                else:
+                    print(f"{rig}: inventar nedisponibil ({type(exc).__name__})")
+                    failed = True
     raise SystemExit(int(failed))

@@ -1,18 +1,24 @@
-# Invoke from the trusted seat worker after the game has stopped.
+# Invoke from the trusted seat worker after revoking the stream.
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Restore','Checkpoint')][string]$Action,
     [Parameter(Mandatory)][string]$ProfilesDirectory,
     [Parameter(Mandatory)][string]$SessionDirectory,
     [Parameter(Mandatory)][uri]$Endpoint,
-    [Parameter(Mandatory)][ValidatePattern('^[0-9]{1,15}$')][string]$Build
+    [Parameter(Mandatory)][ValidatePattern('^[0-9]{1,15}$')][string]$Build,
+    [switch]$AllowActiveCheckpoint,
+    [switch]$ClearCommittedLocalSaves
 )
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
+if ($ClearCommittedLocalSaves -and ($Action -ne 'Checkpoint' -or $AllowActiveCheckpoint)) {
+    throw 'Clearing committed local saves requires a stopped game checkpoint.'
+}
 
-if ($Endpoint.Scheme -ne 'https' -or $Endpoint.AbsolutePath -ne '/internal/game-save' -or
-        $Endpoint.UserInfo -or $Endpoint.Query -or $Endpoint.Fragment) {
-    throw 'Expected the trusted HTTPS game save endpoint.'
+if ($Endpoint.AbsoluteUri -cne 'http://10.0.2.2:18752/internal/game-save' -and
+    ($Endpoint.Scheme -ne 'https' -or $Endpoint.AbsolutePath -ne '/internal/game-save' -or
+        $Endpoint.UserInfo -or $Endpoint.Query -or $Endpoint.Fragment)) {
+    throw 'Expected the trusted game save endpoint.'
 }
 
 function Assert-PlainPath([string]$Path) {
@@ -55,16 +61,21 @@ Assert-PlainPath $profilesPath
 Assert-PlainPath $sessionPath
 $grantPath = Join-Path $sessionPath 'save-grant.txt'
 $receiptPath = Join-Path $sessionPath 'save-parent.txt'
+$commitPath = Join-Path $sessionPath 'save-commit.json'
 Assert-PlainPath $grantPath
 Assert-PlainPath $receiptPath
+Assert-PlainPath $commitPath
 $grant = [IO.File]::ReadAllText($grantPath).Trim()
 if ($grant -cnotmatch '^[A-Za-z0-9_-]{43}$') { throw 'Invalid session save grant.' }
 $headers = @{ Authorization = "Bearer $grant" }
-Assert-Stopped
+if (!$AllowActiveCheckpoint -or $Action -ne 'Checkpoint') { Assert-Stopped }
 
 if ($Action -eq 'Restore') {
-    if ((Test-Path -LiteralPath $profilesPath) -or (Test-Path -LiteralPath $receiptPath)) {
-        throw 'Restore requires a fresh session profile.'
+    if (Test-Path -LiteralPath $receiptPath) {
+        throw 'Restore receipt already exists for this session.'
+    }
+    if ((Test-Path -LiteralPath $profilesPath) -and !(Test-Path -LiteralPath $profilesPath -PathType Container)) {
+        throw 'Expected a GTA Profiles directory.'
     }
     $head = Invoke-RestMethod -Uri $Endpoint -Method Get -Headers $headers -TimeoutSec 30 -MaximumRedirection 0
     if (!$head.PSObject.Properties['id'] -or !$head.PSObject.Properties['files'] -or
@@ -93,7 +104,32 @@ if ($Action -eq 'Restore') {
             Write-NewFile $target $bytes
         }
         Assert-Stopped
-        [IO.Directory]::Move($stage,$profilesPath)
+        if (!(Test-Path -LiteralPath $profilesPath)) {
+            [IO.Directory]::Move($stage,$profilesPath)
+        } else {
+            # The persistent Windows seat may already contain game settings
+            # and offline saves. Validate the full merge before adding files.
+            foreach ($entry in $entries) {
+                $relative = $entry.Name.Replace('/','\')
+                $source = Join-Path $stage $relative
+                $target = Join-Path $profilesPath $relative
+                Assert-PlainPath $target
+                if (Test-Path -LiteralPath $target) {
+                    if (!(Test-Path -LiteralPath $target -PathType Leaf) -or
+                        (Get-FileHash -LiteralPath $source).Hash -ne (Get-FileHash -LiteralPath $target).Hash) {
+                        throw 'Local GTA save differs from the Vault save.'
+                    }
+                }
+            }
+            foreach ($entry in $entries) {
+                $relative = $entry.Name.Replace('/','\')
+                $target = Join-Path $profilesPath $relative
+                if (!(Test-Path -LiteralPath $target)) {
+                    $null = [IO.Directory]::CreateDirectory([IO.Path]::GetDirectoryName($target))
+                    [IO.File]::Move((Join-Path $stage $relative),$target)
+                }
+            }
+        }
         # A failure after the rename leaves the slot fenced. Checkpoint requires this receipt.
         Write-NewFile $receiptPath ([Text.Encoding]::ASCII.GetBytes($headId + "`n"))
     } finally {
@@ -102,6 +138,38 @@ if ($Action -eq 'Restore') {
         }
     }
     @{ status = 'RESTORED'; count = $entries.Count } | ConvertTo-Json -Compress
+    return
+}
+
+function Complete-LocalSaveCleanup($Commit) {
+    Assert-Stopped
+    $commitId = ([guid]$Commit.id).ToString()
+    $entries = @($Commit.entries)
+    if (!$entries.Count -or $entries.Count -gt 96) { throw 'Invalid Vault cleanup receipt.' }
+    $confirmed = @()
+    foreach ($entry in $entries) {
+        if ($entry.relative -cnotmatch '^[a-fA-F0-9]{8}/SGTA5[0-9]{4}(\.bak)?$' -or
+                $entry.hash -cnotmatch '^[0-9A-F]{64}$') {
+            throw 'Invalid Vault cleanup entry.'
+        }
+        $local = Join-Path $profilesPath $entry.relative.Replace('/','\')
+        Assert-PlainPath $local
+        if (Test-Path -LiteralPath $local) {
+            if ((Get-FileHash -LiteralPath $local -Algorithm SHA256).Hash -cne $entry.hash) {
+                throw 'The verified local save changed after its Vault commit.'
+            }
+            $confirmed += $local
+        }
+    }
+    foreach ($local in $confirmed) {
+        Assert-PlainPath $local
+        [IO.File]::Delete($local)
+    }
+    @{ status = 'COMMITTED'; id = $commitId; count = $entries.Count } | ConvertTo-Json -Compress
+}
+
+if ($ClearCommittedLocalSaves -and [IO.File]::Exists($commitPath)) {
+    Complete-LocalSaveCleanup (Get-Content -LiteralPath $commitPath -Raw | ConvertFrom-Json)
     return
 }
 
@@ -135,7 +203,7 @@ foreach ($profile in (Get-ChildItem -LiteralPath $profilesPath -Directory -Error
         }
     }
 }
-Assert-Stopped
+if (!$AllowActiveCheckpoint) { Assert-Stopped }
 if (!$files.Count) {
     if ($parent) { throw 'Previously restored saves are missing. Keep the slot fenced.' }
     @{ status = 'NO_LOCAL_SAVE' } | ConvertTo-Json -Compress
@@ -149,4 +217,20 @@ $request = @{
 $committed = Invoke-RestMethod -Uri $Endpoint -Method Post -Headers $headers -ContentType 'application/json' `
     -Body $request -TimeoutSec 60 -MaximumRedirection 0
 if ($committed.status -cne 'COMMITTED') { throw 'Save conflict. Keep the slot fenced for reconciliation.' }
-@{ status = 'COMMITTED'; id = ([guid]$committed.id).ToString(); count = $files.Count } | ConvertTo-Json -Compress
+$commitId = ([guid]$committed.id).ToString()
+if ($ClearCommittedLocalSaves) {
+    $sha = [Security.Cryptography.SHA256]::Create()
+    try {
+        $entries = @(foreach ($relative in $files.Keys) {
+            $digest = $sha.ComputeHash([Convert]::FromBase64String($files[$relative]))
+            @{ relative = $relative; hash = ([BitConverter]::ToString($digest)).Replace('-','') }
+        })
+    } finally {
+        $sha.Dispose()
+    }
+    $commit = @{ id = $commitId; entries = $entries }
+    Write-NewFile $commitPath ([Text.Encoding]::ASCII.GetBytes(($commit | ConvertTo-Json -Compress -Depth 4)))
+    Complete-LocalSaveCleanup $commit
+    return
+}
+@{ status = 'COMMITTED'; id = $commitId; count = $files.Count } | ConvertTo-Json -Compress

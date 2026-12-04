@@ -30,15 +30,18 @@ class QemuLauncher:
         self.resources = resources
 
     @staticmethod
-    def qmp(path, command):
+    def qmp(path, command, arguments=None):
         with socket.socket(socket.AF_UNIX) as sock:
             sock.settimeout(5)
             sock.connect(str(path))
             with sock.makefile("rwb") as wire:
                 if "QMP" not in json.loads(wire.readline()):
                     raise RuntimeError("Invalid QMP console")
-                for action in ("qmp_capabilities", command):
-                    wire.write(json.dumps({"execute": action}).encode() + b"\n")
+                for action, args in (("qmp_capabilities", None), (command, arguments)):
+                    request = {"execute": action}
+                    if args is not None:
+                        request["arguments"] = args
+                    wire.write(json.dumps(request).encode() + b"\n")
                     wire.flush()
                     while raw := wire.readline():
                         reply = json.loads(raw)
@@ -166,6 +169,10 @@ class QemuLauncher:
             time.sleep(0.1)
         raise TimeoutError("QEMU console did not become ready")
 
+    def _verify_cleanup_owner(self, runtime, session):
+        if self.qmp(runtime.sockets / "qmp.sock", "query-uuid")["UUID"] != str(session):
+            raise RuntimeError("Refused shutdown of a different VM")
+
     def cleanup_verified(self, session, token):
         # load must refuse an unknown or stale lease, even when no QEMU exists.
         runtime = self.resources.load(session, token)
@@ -174,8 +181,7 @@ class QemuLauncher:
         process = runtime.process
         if control.exists() and (process is None or process.poll() is None):
             try:
-                if self.qmp(control, "query-uuid")["UUID"] != str(session):
-                    raise RuntimeError("Refused shutdown of a different VM")
+                self._verify_cleanup_owner(runtime, session)
                 self.qmp(control, "system_powerdown")
             except OSError:
                 # QEMU may exit between checking the process and opening QMP.
@@ -185,8 +191,7 @@ class QemuLauncher:
             if not getattr(runtime, "allow_forced_stop", False) or process is None:
                 return False
             if process.poll() is None:
-                if self.qmp(control, "query-uuid")["UUID"] != str(session):
-                    raise RuntimeError("Refused forced shutdown of a different VM")
+                self._verify_cleanup_owner(runtime, session)
                 try:
                     self.qmp(control, "quit")
                 except ConnectionError:

@@ -7,11 +7,11 @@
 <title>Contul meu · CloudGaming.ro</title>
 <meta name="robots" content="noindex">
 <link rel="icon" href="/static/art/cloudgaming.png" type="image/png">
-<link rel="stylesheet" href="/static/main.css?v=legal-2026-11-24">
-<link rel="stylesheet" href="/static/workspace.css?v=game-library-3">
+<link rel="stylesheet" href="/static/main.css?v=game-library-4">
+<link rel="stylesheet" href="/static/workspace.css?v=library-art-1">
 <link rel="stylesheet" href="/static/pricing.css?v=1">
 <script defer src="/static/session-state.js"></script>
-<script defer src="/static/main.js?v=game-library-3"></script>
+<script defer src="/static/main.js?v=all-rigs-1"></script>
 {% if commercial_payments or commercial_sms or commercial_admin %}<script defer src="/static/commerce.js?v=invoice-tab-1"></script>{% endif %}
 <link rel="stylesheet" href="/static/footer.css?v=2">
 </head>
@@ -32,6 +32,7 @@
           <summary class="button button-quiet">Cont</summary>
           <div class="surface account-menu-items">
             <p id="name" class="muted"></p>
+            <a id="steam-settings-nav" href="#setari" data-view="setari" hidden>Setări Steam</a>
             <a href="#salvari" data-view="salvari">Salvările mele</a>
             <a href="#istoric" data-view="istoric">Istoric sesiuni</a>
             <a href="#riguri" data-view="riguri">Plăci video</a>
@@ -209,6 +210,15 @@
           <p id="game-start-message" class="form-message" role="status"></p>
         </section>
       </div>
+    </section>
+    <section id="setari" data-panel hidden>
+      <div class="section-heading"><h1>Setări Steam</h1></div>
+      <section class="surface history-card" aria-labelledby="steam-account-title">
+        <h2 id="steam-account-title">Cont Steam</h2>
+        <p id="steam-status" class="muted"></p>
+        <button id="steam-setup" type="button" class="button button-primary">Conectează Steam</button>
+        <p id="steam-setup-message" role="status" class="form-message"></p>
+      </section>
     </section>
     <section id="salvari" data-panel hidden>
       <div class="section-heading"><div><h1>Salvările mele</h1><p class="muted">Aici vezi salvarea curentă pentru fiecare joc sincronizat. Platforma o încarcă automat la pornirea unei sesiuni compatibile.</p></div></div>

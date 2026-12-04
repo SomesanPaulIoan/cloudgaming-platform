@@ -16,6 +16,7 @@ def announce(conn, rig, gpu, *, available, performance_enabled=False):
 def claim(conn, rig, gpu):
     row = conn.execute("""SELECT s.id FROM sessions s JOIN browser_streams b ON b.session_id=s.id
         WHERE s.rig=%s AND s.gpu=%s AND s.state='REQUESTED'
+        AND s.game_app_id IS NULL
         AND NOT EXISTS (SELECT 1 FROM windows_customer_streams w WHERE w.session_id=s.id)
         FOR UPDATE OF s SKIP LOCKED LIMIT 1""", (rig, gpu)).fetchone()
     if row:

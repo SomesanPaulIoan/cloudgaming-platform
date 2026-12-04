@@ -1,0 +1,302 @@
+"""Bind a catalog lease to an already-running Windows seat and its network."""
+from contextlib import ExitStack
+import json
+import logging
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+from time import monotonic, sleep
+from uuid import UUID
+
+from staging_qemu import QemuLauncher
+from windows_lease_network import WindowsLeaseNetwork
+from windows_save_qga import powershell, ready_agent
+from windows_sender import WindowsSender
+
+
+LOG = logging.getLogger(__name__)
+
+
+class WindowsWarmLibrary:
+    """Hotplug exactly one verified game image into a permanent Windows seat."""
+
+    def __init__(self, qmp_path, agent_path, base, *, app_id, writable, workspace,
+                 bus, qemu_uid, qemu_gid, verify_owner, qmp=QemuLauncher.qmp):
+        if app_id not in (3240220, 730):
+            raise ValueError("Unsupported warm Windows title")
+        base = Path(base)
+        metadata = base.lstat()
+        if (not stat.S_ISREG(metadata.st_mode) or base.is_symlink()
+                or metadata.st_mode & 0o222):
+            raise ValueError("Expected an immutable game library")
+        details = json.loads(subprocess.check_output(
+            ["qemu-img", "info", "--output=json", str(base)], timeout=20))
+        specific = details.get("format-specific", {}).get("data", {})
+        if (details.get("format") != "qcow2" or details.get("backing-filename")
+                or specific.get("data-file") or specific.get("corrupt")):
+            raise ValueError("Expected a standalone game library")
+        self.base = base.resolve(strict=True)
+        self.app_id = app_id
+        self.writable = writable
+        self.workspace = Path(workspace)
+        self.qmp_path = qmp_path
+        self.agent_path = agent_path
+        self.bus = bus
+        self.qemu_uid = qemu_uid
+        self.qemu_gid = qemu_gid
+        self.verify_owner = verify_owner
+        self.qmp = qmp
+        self.node = "pcg-warm-game"
+        self.device = "pcg-warm-game-usb"
+        self.serial = "pcg-games"
+        self.overlay = None
+        if writable:
+            directory = self.workspace / "warm-games"
+            directory.mkdir(mode=0o700, exist_ok=True)
+            directory.chmod(0o750)
+            os.chown(directory, 0, self.qemu_gid)
+            metadata = directory.lstat()
+            if (not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.geteuid()
+                    or metadata.st_mode & 0o027):
+                raise RuntimeError("Unexpected warm game overlay directory")
+            self.overlay = directory / f"{base.name}.{id(self):x}.qcow2"
+            subprocess.run(
+                ["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2",
+                 "-b", str(self.base), str(self.overlay), str(details["virtual-size"])],
+                check=True, timeout=20)
+            os.chown(self.overlay, self.qemu_uid, self.qemu_gid)
+            self.overlay.chmod(0o600)
+        self.image = self.overlay or self.base
+
+    def attach(self):
+        self.verify_owner()
+        options = {
+            "driver": "qcow2", "node-name": self.node,
+            "file": {"driver": "file", "filename": str(self.image)},
+        }
+        if not self.writable:
+            options["read-only"] = True
+        self.qmp(self.qmp_path, "blockdev-add", options)
+        try:
+            self.qmp(self.qmp_path, "device_add", {
+                "driver": "usb-storage", "id": self.device, "drive": self.node,
+                "bus": self.bus, "serial": self.serial, "removable": True,
+            })
+        except RuntimeError:
+            try:
+                self.qmp(self.qmp_path, "blockdev-del", {"node-name": self.node})
+            except RuntimeError as cleanup:
+                raise RuntimeError("Game library attachment requires reconciliation") from cleanup
+            raise
+
+    def detach(self):
+        self.verify_owner()
+        with ready_agent(self.agent_path, timeout=15) as send:
+            result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
+$ErrorActionPreference='Stop'
+$disks = @(Get-Disk | Where-Object {{
+    $_.SerialNumber -and $_.SerialNumber.Trim() -ceq '{self.serial}'
+}})
+if ($disks.Count -gt 1) {{ throw 'Ambiguous warm game library' }}
+if ($disks.Count -eq 0) {{
+    'WARM_GAME_ABSENT'
+}} else {{
+    $disk = $disks[0]
+    if ($disk.BusType -ne 'USB' -or $disk.IsBoot -or $disk.IsSystem) {{
+        throw 'Unexpected warm game disk identity'
+    }}
+    if (!$disk.IsOffline) {{
+        try {{ Set-Disk -Number $disk.Number -IsOffline $true }}
+        catch {{ }}
+    }}
+    if ((Get-Disk -Number $disk.Number).IsOffline) {{
+        'WARM_GAME_OFFLINE'
+    }} else {{
+        'WARM_GAME_ONLINE'
+    }}
+}}
+"""], timeout=30)
+        if result not in {"WARM_GAME_ABSENT", "WARM_GAME_OFFLINE", "WARM_GAME_ONLINE"}:
+            raise RuntimeError("Windows did not identify the warm game disk for ejection")
+        self.qmp(self.qmp_path, "device_del", {"id": self.device})
+        deadline = monotonic() + 15
+        while monotonic() < deadline:
+            try:
+                self.qmp(self.qmp_path, "blockdev-del", {"node-name": self.node})
+                break
+            except RuntimeError as error:
+                if "in use" not in str(error).lower():
+                    raise
+                sleep(0.25)
+        else:
+            raise TimeoutError("QEMU still retains the warm game disk")
+        with ready_agent(self.agent_path, timeout=15) as send:
+            result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
+$ErrorActionPreference='Stop'
+for ($attempt = 0; $attempt -lt 20; $attempt++) {{
+    $remaining = @(Get-Disk | Where-Object {{
+        $_.SerialNumber -and $_.SerialNumber.Trim() -ceq '{self.serial}'
+    }})
+    if ($remaining.Count -eq 0) {{ 'WARM_GAME_REMOVED'; break }}
+    Start-Sleep -Milliseconds 250
+}}
+"""], timeout=15)
+        if result != "WARM_GAME_REMOVED":
+            raise RuntimeError("Windows still exposes the ejected warm game disk")
+        if self.overlay is not None:
+            self.overlay.unlink(missing_ok=True)
+            try:
+                self.overlay.parent.rmdir()
+            except OSError:
+                pass
+
+
+class WindowsWarmRuntime:
+    def __init__(self, runtime, seat, profiles, guest, subnet, save_upstream, *,
+                 profile_bus, library_bus, games, qemu_uid, qemu_gid, verify_owner,
+                 idle_username, username):
+        self.runtime = runtime
+        self.seat = seat
+        self.profiles = profiles
+        self.guest = guest
+        self.idle_username = idle_username
+        self.username = username
+        self.subnet = subnet
+        self.save_upstream = save_upstream
+        self.profile_bus = profile_bus
+        self.library_bus = library_bus
+        self.games = games
+        self.qemu_uid, self.qemu_gid = qemu_uid, qemu_gid
+        self.verify_owner = verify_owner
+        self.active_session = None
+
+    def lease(self, session, account, setup, app_id):
+        if not isinstance(session, UUID) or self.active_session is not None:
+            raise RuntimeError("Expected one lease on the warm Windows VM")
+        self.verify_owner()
+        username = self.guest.username(account)
+        if type(account) is not int or account < 1:
+            raise ValueError("Expected an authorized catalog account ID")
+        if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", username) or username != self.username:
+            raise RuntimeError("The Windows customer seat identity is invalid")
+        volume = self.profiles.volume(account, self.runtime.sockets / "qmp.sock",
+            self.runtime.sockets / "agent.sock", bus=self.profile_bus, verify_owner=self.verify_owner)
+        library = None
+        if not setup:
+            if app_id not in self.games:
+                raise ValueError("Unsupported warm Windows catalog title")
+            spec = self.games[app_id]
+            library = WindowsWarmLibrary(
+                self.runtime.sockets / "qmp.sock",
+                self.runtime.sockets / "agent.sock",
+                spec["library"], app_id=app_id, writable=spec["writable"],
+                workspace=self.runtime.directory,
+                bus=self.library_bus, qemu_uid=self.qemu_uid, qemu_gid=self.qemu_gid,
+                verify_owner=self.verify_owner)
+        return WindowsWarmLease(self, session, account, username, volume, setup,
+                                app_id, library)
+
+
+class WindowsWarmLease:
+    def __init__(self, host, session, account, username, volume, setup, app_id, library):
+        self.host = host
+        self.session = session
+        self.account = account
+        self.username = username
+        self.volume = volume
+        self.setup = setup
+        self.app_id = app_id
+        self.library = library
+        self.scope = ExitStack()
+        self.guest_started = False
+        self.library_attached = False
+        self.profile_bound = False
+        self.console_switch_started = False
+        self.steam_selected = False
+
+    def _owns_network(self, session):
+        self.host.verify_owner()
+        return session == self.session and self.host.active_session == session
+
+    def enroll(self):
+        if self.host.guest.enroll_account(self.account, self.volume.seat_password()):
+            # Complete first-logon shell setup locally with no customer
+            # volume, game process, or capture in the guest.
+            self.volume.switch_console(self.host.idle_username, self.username, portable_target=False)
+            self.volume.verify_user_profile(self.username, portable=False)
+            self.volume.switch_console(self.username, self.host.idle_username, portable_target=False)
+
+    def prepare(self):
+        host = self.host
+        started = monotonic()
+        host.verify_owner()
+        if host.active_session is not None:
+            raise RuntimeError("The warm Windows network still has an owner")
+        host.active_session = self.session
+        network = WindowsLeaseNetwork(host.runtime, self.session, verify_warm_lease=self._owns_network)
+        network.prepare()
+        network_ready = monotonic()
+        self.scope.enter_context(network.saves(host.save_upstream))
+        if self.library is not None:
+            self.library.attach()
+            self.library_attached = True
+        library_ready = monotonic()
+        self.volume.bind_user_profile(self.username, bind=True)
+        self.profile_bound = True
+        profile_ready = monotonic()
+        self.console_switch_started = True
+        self.volume.switch_console(host.idle_username, self.username, portable_target=True)
+        self.volume.verify_user_profile(self.username, portable=True)
+        console_ready = monotonic()
+        self.steam_selected = True
+        self.volume.set_portable_steam(enabled=True, username=self.username)
+        steam_selected = monotonic()
+        # Treat partial guest activation as requiring cleanup.
+        self.guest_started = True
+        try:
+            guest_ready = host.guest.prepare(self.session, self.account, self.username,
+                                             self.setup, self.app_id)
+            if guest_ready is not True:
+                raise RuntimeError("Windows did not confirm the isolated customer login")
+        finally:
+            LOG.info(
+                "Warm lease %s timings: network=%.2fs library=%.2fs profile=%.2fs "
+                "console=%.2fs steam-selection=%.2fs guest=%.2fs total=%.2fs",
+                self.session, network_ready - started, library_ready - network_ready,
+                profile_ready - library_ready, console_ready - profile_ready,
+                steam_selected - console_ready, monotonic() - steam_selected,
+                monotonic() - started)
+        self.volume.verify_user_profile(self.username, portable=True)
+        return WindowsSender(
+            host.runtime, self.username, host.subnet, app_id=self.app_id), network
+
+    def launch_game(self):
+        if not self._owns_network(self.session):
+            raise RuntimeError("The Windows lease is no longer active")
+        return self.host.guest.launch_game(self.session, self.username, self.app_id)
+
+    def cleanup(self):
+        host = self.host
+        host.verify_owner()
+        if host.active_session not in (None, self.session):
+            raise RuntimeError("The warm Windows network has another owner")
+        if self.guest_started and host.guest.cleanup(
+                self.session, self.account, self.username, self.setup, self.app_id) is not True:
+            return False
+        if self.library_attached:
+            self.library.detach()
+            self.library_attached = False
+        if self.console_switch_started:
+            self.volume.switch_console(self.username, host.idle_username, portable_target=False)
+            if self.steam_selected:
+                self.volume.set_portable_steam(enabled=False, username=self.username)
+                self.steam_selected = False
+            self.console_switch_started = False
+        if self.profile_bound:
+            self.volume.bind_user_profile(self.username, bind=False)
+            self.profile_bound = False
+        self.scope.close()
+        host.active_session = None
+        return True

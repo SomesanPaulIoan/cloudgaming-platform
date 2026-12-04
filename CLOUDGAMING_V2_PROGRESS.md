@@ -699,3 +699,194 @@ Proba LAN de 633,261 s în prolog a măsurat 36,75 FPS decodate, 30,69 FPS estim
 ### 28 noiembrie · Recuperarea cadenței native a GTA
 
 Pe aceeași VM, GTA a repetat 44–47 Present/s înainte de intervenție. Profilarea KVM a localizat cele mai multe fault-uri de virtualizare pe pagina HPET. Cu HPET păstrat pentru boot și ceasurile sintetice Hyper-V active, Windows a trecut de la QPC 100 la 10 MHz. Prologul a măsurat 156,81 Present/s nativ și captura 59,22 cadre distincte/s. Într-o sesiune browser de 635,62 s cu mișcare în Story Mode, Rig 1 a măsurat 59,98 FPS decodate, 56,29 FPS estimate la prezentare și zero freeze-uri. Schimbarea este salvată numai pentru seat-ul Windows QA pe Rig 2. [Auditul nativ și validarea LAN](docs/WINDOWS_PILOT_ENGINEERING_AUDIT.md)
+
+## 3 decembrie · CS2 pe toate plăcile Rig 2
+
+CS2 poate fi ales acum pe `01`, `81`, `82`, `c1` și `c2`. S-a păstrat
+allowlistul de cont existent, dar s-a eliminat constrângerea exclusivă pe C2 din
+catalog, worker și gardul PostgreSQL. Alegerea automată distribuie cererea între
+sloturile eligibile; alegerea explicită acceptă oricare dintre cele cinci.
+
+Toate worker-ele rulează pachetul `/opt/cloudgaming-rig2-cs2-current`, montarea
+read-only `cs2-27045800.qcow2` și același profil criptat per cont ca GTA.
+`profiles/<account>/session.qcow2`, TPM, bibliotecile GTA/CS2 și discul Windows
+nu au fost recreate. Workerii tolerează acum un HTTP 502 tranzitoriu fără să se
+oprească, iar systemd îi repornește la eșec. Backupul complet este în
+`/var/backups/pcg-cs2-all-rig2.20261203`.
+
+Nouă teste CS2, două teste de integrare Windows pe PostgreSQL izolat și 14 teste
+Node au trecut. Proba rămasă este din browserul real, pe o placă diferită de C2,
+cu autentificarea Steam existentă și input în meci.
+
+## 3 decembrie · Reparația pornirii CS2
+
+Pornirea CS2 consuma aproximativ 122 s în `RunningInstallScript` deoarece
+Steam cerea elevare pentru Visual C++ 2019 și DirectX Jun2010. Captura
+Process Monitor a confirmat că serviciul Steam funcționa, dar Steam genera
+`runasadmin.vdf` pentru aceste precondiții lipsă. Instalarea lor ca SYSTEM și
+înregistrarea cheilor de finalizare în ambele view-uri de registry au eliminat
+promptul UAC.
+
+`Prepare-SteamCommonRedist.ps1` validează semnăturile Microsoft, rulează
+instalerele silențios și scrie cheile numai după reușită. Pe VM-ul QA,
+`RunningInstallScript` a scăzut sub o secundă, iar procesul CS2 a apărut în
+1,7–5,6 s fără `consent.exe`. Zece relansări consecutive au trecut în
+1,9–2,8 s, inclusiv după reboot. Suita Windows a avut 55 teste trecute, zero
+eșecuri și opt omise fără PostgreSQL izolat.
+
+Release-ul live este `/opt/cloudgaming-rig2-cs2-redist-20261203T2045Z`; ambele
+symlink-uri CS2 indică acum această versiune. Cele cinci worker-e sunt active,
+`ready` și fără restarturi. Rollback: repointarea symlink-urilor către
+`/opt/cloudgaming-rig2-cs2-all-gpus-20261203` și restarea celor cinci unități.
+
+## 3 decembrie · Cinci VM-uri Windows permanente pe Rig 2
+
+Sloturile `01`, `81`, `82`, `c1` și `c2` rulează acum câte o VM Windows
+permanentă, fiecare cu GPU-ul ei trecut prin VFIO. Unitățile
+`pcg-v2-windows-catalog@warm{01,81,82,c1,c2}.service` sunt active și activate la
+boot. Unitățile on-demand corespunzătoare au fost oprite și dezactivate, astfel
+încât după reboot nu mai pornesc două worker-e pentru aceeași placă.
+
+Configurațiile sunt generate de
+[`scripts/install-warm-catalog-configs.py`](scripts/install-warm-catalog-configs.py)
+în `/etc/pcg-windows-catalog-warm*.json`, cu permisiuni `0600`. Fiecare VM are
+identitate de mașină stabilă, un cont Windows separat pentru miner și atașează
+profilul portabil numai în timpul lease-ului clientului. La eliberare, jocul și
+Steam se închid, profilul și discul jocului se detașează, iar minerul revine în
+contul idle.
+
+Toate cele cinci profiluri de disc au trecut proba directă în guest:
+
+- CS2: disc USB, GPT, două partiții și volum `CS2-Library` NTFS, inclusiv prin
+  overlay-ul privat scriibil;
+- GTA Enhanced: disc USB read-only, GPT, două partiții, pe toate cele cinci
+  plăci;
+- Pearl: câte un share proaspăt acceptat în fiecare guest înainte ca worker-ul
+  să se declare `ready`.
+
+Release-ul warm este `/opt/cloudgaming-rig2-cs2-warm-20261204T090137Z`, expus
+prin `/opt/cloudgaming-rig2-cs2-warm-current`. Suita Windows a avut 58 teste
+trecute, zero eșecuri și opt omise fără PostgreSQL izolat. `git diff --check`
+este curat.
+
+Consumul măsurat cu toate cele cinci VM-uri pornite a fost de aproximativ
+86 GiB RAM utilizată și 39 GiB disponibilă. Fiecare VM are 16 GiB. Cele cinci
+overlay-uri Windows active ocupă aproximativ 2,4 GB; profilele portabile pentru
+conturile 1 și 157 ocupă aproximativ 6,3 GB. Imaginile golden și jocurile sunt
+partajate read-only, nu copiate per VM.
+
+Două defecte au fost găsite și reparate în timpul rollout-ului:
+
+1. Windows nu expune serialul USB configurat; librăria CS2 se identifică acum
+   prin model, magistrală USB și eticheta `CS2-Library`, nu prin serial;
+2. `blockdev-add` trimitea `backing: null` pentru overlay-ul CS2, ceea ce făcea
+   discul să apară `RAW` în Windows. Lanțul de backing este păstrat și un test
+   de regresie îl protejează.
+
+Configurațiile Pearl foloseau inițial același worker pentru toate cele cinci
+guest-uri. Pool-ul poate reasigna taskul între conexiuni cu aceeași identitate,
+iar `c2` nu a primit share în fereastra de admitere. Fiecare config are acum
+workerul propriu: `rig2-01-windows`, `rig2-81-windows`, `rig2-82-windows`,
+`rig2-c1-windows` și `rig2-c2-windows`. Toate cele cinci au confirmat din nou
+`MINER_SHARE_ACCEPTED`. Backupul configurărilor Pearl este în
+`/var/backups/pcg-warm-miner-configs-20261203T2352Z`.
+
+Pentru reluările aceluiași VM, scripturile oaspete sunt încărcate o singură dată
+și identificate printr-un manifest SHA-256. Precondițiile Steam sunt marcate
+după prima verificare în overlay-ul de sistem. Discurile USB hotplug folosesc
+politica Windows `OnlineAll`; ejectarea încearcă offline, apoi confirmă prin QMP
+și printr-o citire ulterioară în guest că discul a dispărut. Aceste măsuri reduc
+șansa unui cleanup blocat și evită rescanarea acelorași scripturi.
+
+Până la o autentificare Steam reușită, sesiunea CS2 se oprește controlat după
+fereastra oficială de login. Profilul portabil conține `loginusers.vdf`, dar nu
+conține niciun fișier `ssfn*`; Steam raportează `U:1:0`. Este necesară o singură
+autentificare prin fluxul existent **Conectează Steam**, după care tokenul
+persistent intră în profilul contului. Din acest motiv nu se poate încă afirma
+că intrarea completă în CS2 este sub 90 s. Pe canary, request →
+`PREPARING_STREAM` a durat 91,7 s la prima sesiune după reboot și 66,0 s la
+reluare. A doua rulare a avut `guest=22,36 s` din care montarea CS2 a fost
+10,64 s și pornirea Steam 6,30 s. Autentificarea a oprit sesiunea înainte de
+lansarea jocului; după login, cei aproximativ 24 s rămași până la 90 s trebuie
+confirmați cu primul cadru real în browser.
+
+Prima probă reală din 4 decembrie a găsit o eroare de rutare după
+autentificare: lease-ul CS2 a lansat CS2, dar senderul returnat către observator
+își pierdea `app_id=730` și revenea implicit la GTA. Worker-ul a așteptat apoi
+fereastra GTA până la timeout. `WindowsWarmLease.prepare()` păstrează acum
+AppID-ul, iar testul de regresie îl verifică. După rollout, toate cele cinci
+sloturi rulează release-ul corectat, sunt `ready` și au profilurile detachate în
+starea `idle`.
+
+Aceeași probă a scos în evidență două probleme de input. Intrarea în fullscreen
+era cerută după pointer lock, iar unele browsere abandonau lock-ul în timpul
+tranziției; fullscreen-ul este acum solicitat primul, iar pointer lock-ul este
+reîncercat după tranziție. Clickurile de gameplay nu mai sunt aruncate când
+DataChannel-ul de control are câteva sute de octeți în buffer. În guest,
+apăsarea și eliberarea sunt separate de cel puțin 35 ms, ca CEF-ul Steam și
+meniurile CS2 să proceseze clickul. Testele playerului au trecut 13/13, iar
+suita Windows a trecut 58/58, cu opt teste omise fără PostgreSQL izolat.
+
+Autentificarea Steam s-a finalizat în profilul portabil al contului 1.
+`loginusers.vdf` are `AutoLogin=1`, `config.vdf` conține contul, iar fișierul
+Windows Credentials din profil a fost actualizat în timpul loginului. Steam
+modern nu păstrează neapărat credentiala în fișiere `ssfn*`; absența lor nu
+înseamnă pierderea sesiunii. Profilul complet este detașat după oprirea Steam,
+deci tokenul rămâne în același volum criptat per cont.
+
+Probele următoare au arătat că Steam primea `cached creds not available`.
+Cauza era rotirea parolei Windows a lui `pcg-client` la fiecare înrolare:
+credentiala Steam este protejată prin Windows Credential Manager/DPAPI cu acea
+parolă. Fiecare VM crea astfel o cheie diferită, iar mutarea profilului între
+plăci sau următorul lease invalida tokenul. Parola tehnică este acum stabilă per
+cont și păstrată root-only lângă profilul portabil. Înainte de atașarea
+profilului, toate VM-urile primesc aceeași parolă și secretul portabil LSA;
+Steam pornește apoi cu JWT-ul persistent. Sincronizarea a fost verificată pe
+toate cele cinci VM-uri, cu același hash al secretului LSA. Backupul credentialei
+tehnice este în `/var/backups/pcg-portable-credentials-20261204T0915Z`.
+
+Rollback: oprirea unităților `warm*`, reactivarea și pornirea unităților
+on-demand, care folosesc `/opt/cloudgaming-rig2-cs2-current`. Release-ul warm
+`20261203T2130Z` rămâne numai pentru diagnostic și nu este o revenire funcțională,
+deoarece nu conține cele două reparații de storage. Backupurile configurărilor și
+stării de recuperare sunt în `/var/backups/pcg-warm-configs-20261203T2335Z` și
+`/var/backups/pcg-warm-c2-20261203T2315Z`. După un restart simultan care a lăsat
+jurnale VFIO fără QEMU activ, cele patru plăci au fost recuperate și CDI a fost
+regenerat; backupurile acelei operații sunt în
+`/var/backups/pcg-warm-recovery-20261204T0053Z`.
+
+## 4 decembrie · rollout final Windows pe 19 plăci
+
+Cele patru riguri expun acum simultan toate cele 19 GPU-uri Windows. Catalogul
+autentificat a returnat 19 sloturi `READY` pentru GTA V Enhanced
+(`3240220/25971420`) și aceleași 19 sloturi `READY` pentru CS2
+(`730/27045800`). Toate cele 19 rânduri din `windows_catalog_slots` erau `idle`,
+cu ambele AppID-uri, heartbeat de 0-2 secunde și zero sesiuni active.
+
+Release-ul comun curent pe Rig 1-4 este
+`/opt/cloudgaming-windows-all-20261204T1441Z`. Worker-ele au pornit cele 19 VM-uri
+permanente: 4 pe Rig 1, câte 5 pe Rig 2, Rig 3 și Rig 4. Pe fiecare guest,
+verificarea Pearl a raportat `MINER_SHARE_ACCEPTED`, iar cheile Valve pentru
+VC++ 2019 x86/x64 și DirectX Jun2010 au fost confirmate în ambele view-uri ale
+registry-ului.
+
+CS2 a fost probat end-to-end în Chrome cu H.264 pe Rig 4, placa `41`: sesiunea
+`3e64099f-8b8a-49bf-b0ca-2fde9850e23b` a ajuns `READY`, cu ofertă și răspuns
+WebRTC și `observed_frame=true`. GTA a fost retestat pe Rig 1, placa `17`:
+sesiunea `60794a9d-8bf9-46a4-96b8-9ee348cd8b66` a livrat primul cadru în
+browser după 35,7 secunde în generația de joc. Ambele sesiuni au revenit la
+cleanup, iar sloturile au fost re-admise numai după un share Pearl nou.
+
+Pachetul runtime include copiile oficiale verificate ale
+`VC_redist.x86.exe`, `VC_redist.x64.exe` și `directx_Jun2010_redist.exe` sub
+`windows-redist/` și le instalează în bootstrap-ul Windows. Scriptul Pearl
+limitează verificarea share-ului la coada logului și memorează ACK-ul pozitiv,
+astfel încât logurile mari să nu mai blocheze QGA. Testele Windows și CS2 au
+trecut 28/28, cu un test PostgreSQL omis în absența bazei izolate.
+
+Pe Rig 1, Rig 3 și Rig 4, inventarul activ conține numai
+`windows-client-26100.qcow2`, `gta-enhanced-25971420-native.qcow2` și
+`cs2-27045800.qcow2`; directoarele vechilor jocuri Linux nu mai există.
+Rig 4 are cinci servicii active, cinci QEMU-uri, zero restarturi și zero unități
+Windows eșuate; cu toate cele cinci VM-uri pornite avea aproximativ 44 GiB RAM
+și 1,53 TB spațiu liber. Release-urile anterioare rămân în `/opt` pentru rollback.

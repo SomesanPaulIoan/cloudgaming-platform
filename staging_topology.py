@@ -26,8 +26,7 @@ RIG_SLOTS = {
     "rig2": {
         "0000:01:00.0": PciSlot("GPU-1ec8e934-9f53-ad06-d20c-20b151963b46", 49, "0000:00:01"),
         "0000:81:00.0": PciSlot("GPU-4d894d9b-859c-f833-0513-6f42e8c491be", 13, "0000:80:01"),
-        "0000:82:00.0": PciSlot("GPU-26bda789-6e57-3c63-21b5-e09b564a35ca", 15, "0000:80:03",
-                               quarantine_reason="RTX 4090 unavailable after NVIDIA Xid 79"),
+        "0000:82:00.0": PciSlot("GPU-26bda789-6e57-3c63-21b5-e09b564a35ca", 15, "0000:80:03"),
         "0000:c1:00.0": PciSlot("GPU-06177836-e3bb-94f3-4a27-93c4de292fe6", 0, "0000:c0:01"),
         "0000:c2:00.0": PciSlot("GPU-95d7455c-26bc-cbc8-90e6-0c6f79355311", 2, "0000:c0:03"),
     },

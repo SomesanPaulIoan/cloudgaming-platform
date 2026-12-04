@@ -231,6 +231,7 @@ class MultiVMPlanTests(unittest.TestCase):
         store.backing.chmod(0o444)
         request = replace(self.first, guest="windows11", storage_bytes=None, media_mbps=50)
         launcher = Mock()
+        launcher.resources.setup_leases = ()
         launcher.run_windows_powershell.side_effect = [
             '{"status":"RESTORED","count":0}', '{"status":"CONFLICT"}',
             '{"status":"NO_LOCAL_SAVE"}',
@@ -258,6 +259,38 @@ class MultiVMPlanTests(unittest.TestCase):
                                       save_seat=lambda session, token: seat).stop(*identity))
         self.assertEqual(launcher.run_windows_powershell.call_count, 3)
         self.assertEqual(store.active(), [])
+
+    @unittest.skipUnless(shutil.which("qemu-img"), "requires qemu-img")
+    def test_persistent_windows_checkpoints_if_gta_waits_for_quit_confirmation(self):
+        from subprocess import run
+        from unittest.mock import call, patch
+        from windows_worker import WindowsGameCloseTimeout, WindowsSaveSeat, WindowsWorker
+
+        store = self.store()
+        run(["qemu-img", "create", "-f", "qcow2", str(store.backing), "64G"],
+            check=True, capture_output=True)
+        store.backing.chmod(0o444)
+        request = replace(self.first, guest="windows11", storage_bytes=None, media_mbps=50)
+        launcher = Mock()
+        launcher.resources.setup_leases = ()
+        launcher.resources.profile_leases = {request.session: self.work / "profile"}
+        launcher.revoke_windows_stream_and_stop_game.side_effect = WindowsGameCloseTimeout
+        launcher.run_windows_powershell.side_effect = [
+            '{"status":"RESTORED","count":0}', '{"status":"NO_LOCAL_SAVE"}',
+        ]
+        seat = WindowsSaveSeat(r"C:\CloudGaming\Sync-GtaStorySaves.ps1",
+                              r"C:\Users\Player\Profiles", r"C:\CloudGaming\Session",
+                              "https://controller.example/internal/game-save", "25971420")
+        worker = WindowsWorker(store, launcher, save_seat=lambda session, token: seat)
+        with patch("shutil.disk_usage", return_value=shutil._ntuple_diskusage(10**12, 0, 10**12)):
+            token = worker.start(request)
+        identity = (request.session, token)
+        self.assertTrue(worker.stop(*identity))
+        self.assertEqual(launcher.mock_calls[-3:], [
+            call.revoke_windows_stream_and_stop_game(*identity),
+            call.run_windows_powershell(*identity, seat.args("Checkpoint") + ["-AllowActiveCheckpoint"]),
+            call.cleanup_verified(*identity),
+        ])
 
     @unittest.skipUnless(shutil.which("qemu-img"), "requires qemu-img")
     def test_windows_installer_is_offline_and_verifies_input_media(self):

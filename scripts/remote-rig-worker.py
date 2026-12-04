@@ -84,6 +84,9 @@ class Worker:
     def windows_media(self, gpu, session, **payload):
         return self.request(gpu, "windows-media", [str(session)], windows=payload)
 
+    def pending_windows(self, gpu):
+        return self.request(gpu, "windows-pending", [])
+
     async def api(self, gpu, action, *args, snapshot=None):
         return await asyncio.to_thread(self.request, gpu, action, args, snapshot)
 
@@ -199,27 +202,11 @@ class Worker:
                     self.devices.pop(slot, None)
                     logging.error("GPU %s quarantined after unconfirmed recovery", slot)
 
-    def library_ready(self):
-        if self.rig != "rig1":
-            return True
-        library = Path("/var/lib/libvirt/images/gaming-pilot/library")
-        for app, build in BUILDS.items():
-            directory = library / str(app) / build
-            for name in ("base.qcow2", "sha256"):
-                candidate = directory / name
-                try:
-                    metadata = candidate.lstat()
-                except FileNotFoundError:
-                    return False
-                if not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != 0 or stat.S_IMODE(metadata.st_mode) != 0o444:
-                    return False
-        return True
-
     async def serve_device(self, slot, gpu):
         while not self.stop.is_set():
             try:
                 await self.multi_vm.settle_pending(slot, gpu)
-                available = (slot in self.enabled_slots and self.library_ready()
+                available = (slot in self.enabled_slots
                              and await asyncio.to_thread(self.multi_vm.clean, slot)
                              and await asyncio.to_thread(self.multi_vm.available, slot, gpu))
                 await self.api(gpu, "advertise", "on" if available else "off", "multi-vm")
@@ -246,10 +233,9 @@ class Worker:
                 await asyncio.gather(*(self.serve_device(slot, gpu) for slot, gpu in self.devices.items()))
                 return
             while not self.stop.is_set():
-                library_ready = self.library_ready()
                 for slot, gpu in list(self.devices.items()):
                     try:
-                        available = library_ready and slot in self.enabled_slots and await asyncio.to_thread(self.healthy, slot, gpu)
+                        available = slot in self.enabled_slots and await asyncio.to_thread(self.healthy, slot, gpu)
                         await self.api(gpu, "advertise", "on" if available else "off")
                         claim = await self.api(gpu, "claim") if available else None
                         if claim:

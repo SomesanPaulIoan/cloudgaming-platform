@@ -1,4 +1,5 @@
 """Verify Windows launcher ownership and fail-closed seat boundaries."""
+from contextlib import nullcontext
 from pathlib import Path
 import socket
 from tempfile import TemporaryDirectory
@@ -7,7 +8,7 @@ import unittest
 from unittest.mock import Mock, patch
 from uuid import uuid4
 
-from windows_qemu import CPU, WindowsQemuLauncher, command
+from windows_qemu import CPU, WindowsQemuLauncher, WindowsResources, command
 
 
 class WindowsQemuTest(unittest.TestCase):
@@ -64,6 +65,66 @@ class WindowsQemuTest(unittest.TestCase):
         with patch.object(launcher, "qmp", return_value={"UUID": str(uuid4())}):
             with self.assertRaisesRegex(RuntimeError, "ownership mismatch"):
                 launcher.start_or_reconcile(self.domain, self.token, self.disk)
+
+    def test_readonly_games_are_advertised_as_write_protected_usb_storage(self):
+        image = self.workspace / "shared.qcow2"
+        image.touch(mode=0o444)
+        self.runtime.game_disk = image
+        args = command(self.domain, self.runtime, self.disk)
+        self.assertIn(f"if=none,id=games,format=qcow2,readonly=on,file={image}", args)
+        self.assertIn("usb-storage,bus=games-usb.0,drive=games,serial=pcg-games", args)
+        image.chmod(0o644)
+        with self.assertRaisesRegex(RuntimeError, "library disk"):
+            command(self.domain, self.runtime, self.disk)
+
+    def test_cs2_overlay_is_hidden_at_boot_and_attached_only_to_the_verified_vm(self):
+        overlay = self.workspace / "game.qcow2"
+        overlay.touch()
+        self.runtime.game_disk = overlay
+        self.runtime.game_readonly = False
+        self.runtime.defer_game_disk = True
+        args = command(self.domain, self.runtime, self.disk)
+        self.assertIn("qemu-xhci,id=cs2-library-usb", args)
+        self.assertFalse(any(str(overlay) in arg for arg in args))
+        with patch("windows_qemu.verify_windows_owner") as owner, patch.object(WindowsQemuLauncher, "qmp", autospec=True) as qmp:
+            WindowsQemuLauncher.attach_cs2_library(self.runtime, self.session)
+            WindowsQemuLauncher.attach_cs2_library(self.runtime, self.session)
+        self.assertEqual(owner.call_count, 2)
+        self.assertEqual([entry.args[1] for entry in qmp.call_args_list], ["blockdev-add", "device_add"])
+        self.assertEqual(qmp.call_args.args[2]["bus"], "cs2-library-usb.0")
+
+    def test_different_game_leases_share_the_account_directory(self):
+        resources = object.__new__(WindowsResources)
+        resources.profile_root = self.workspace
+        resources.profile_accounts = frozenset({1, 157})
+        resources.profile_leases = {}
+        resources.setup_leases = set()
+        same_account = uuid4()
+        other_account = uuid4()
+        unauthorized = uuid4()
+        resources.select_profile(self.session, 1)
+        resources.select_profile(same_account, 1)
+        resources.select_profile(other_account, 157)
+        resources.select_profile(unauthorized, 2)
+        self.assertEqual(resources.profile_leases[self.session], self.workspace / "1")
+        self.assertEqual(resources.profile_leases[same_account], self.workspace / "1")
+        self.assertEqual(resources.profile_leases[other_account], self.workspace / "157")
+        self.assertNotIn(unauthorized, resources.profile_leases)
+
+    def test_persistent_shutdown_retries_inside_the_verified_guest(self):
+        resources = object.__new__(WindowsResources)
+        runtime = SimpleNamespace(directory=self.workspace / str(self.session), sockets=self.sockets,
+                                  windows_profile=self.workspace / "profile", token=self.token,
+                                  process=Mock())
+        send = Mock()
+        with patch("staging_ubuntu.UbuntuResources.wait_stopped", side_effect=[False, True]), \
+                patch("windows_qemu.verify_windows_owner") as owner, \
+                patch("windows_save_qga.agent", return_value=nullcontext(send)):
+            self.assertTrue(resources.wait_stopped(runtime, self.token))
+        owner.assert_called_once()
+        operation, payload = send.call_args.args
+        self.assertEqual(operation, "guest-exec")
+        self.assertEqual(payload["arg"], ["/s", "/f", "/t", "0"])
 
     def test_save_only_after_stream_revoke_and_gta_exit_in_the_owned_vm(self):
         self.open_socket("qmp.sock")

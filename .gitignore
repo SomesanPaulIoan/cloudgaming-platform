@@ -1,4 +1,16 @@
 .venv/
 __pycache__/
 .env
+.env.*
 runtime/
+*.dump
+*.backup
+*.qcow2
+*.iso
+*.img
+*.pem
+*.key
+*.p12
+*.pfx
+*.sql.gz
+secrets/

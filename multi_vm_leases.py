@@ -28,7 +28,7 @@ class LocalLeases:
         self.backing = backing
         self.workspace = workspace
         self.sysfs = sysfs
-        if approved_boot_gpu and (not ubuntu_pilot or approved_boot_gpu != "0000:65:00.0"):
+        if approved_boot_gpu and approved_boot_gpu != "0000:65:00.0":
             raise ValueError("Unexpected staging boot GPU approval")
         self.approved_boot_gpu = approved_boot_gpu
         with self.transaction() as conn:

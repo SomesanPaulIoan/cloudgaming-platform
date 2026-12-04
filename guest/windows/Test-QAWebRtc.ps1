@@ -7,6 +7,8 @@ param(
     [ValidateRange(0,2147483647)][int]$PatternWindowPid = 0,
     [switch]$Direct3DPattern,
     [switch]$GtaEnhanced,
+    [ValidateSet('auth','game')][string]$CustomerPhase,
+    [ValidateSet(3240220,730)][int]$CustomerAppId = 3240220,
     [switch]$UseWindowAdapter,
     [switch]$PilotStun,
     [switch]$PilotLan,
@@ -18,16 +20,29 @@ param(
     [switch]$PilotGameOnly,
     [switch]$PilotTrace,
     [switch]$PilotVideoOnly,
-    [ValidateSet(0,5000,8000,12000,15000)][int]$PilotVideoKbps = 0,
+    [ValidateSet(0,5000,8000,12000,15000,20000,25000)][int]$PilotVideoKbps = 0,
     [switch]$PilotGccFollow,
     [ValidateSet(-1,0,10,20)][int]$PilotFecPercent = -1,
+    [ValidateSet(64,96,128,160,192)][int]$PilotAudioKbps = 64,
+    [ValidateSet(10,20)][int]$PilotAudioFrameMs = 20,
+    [ValidateSet(0,20,30)][int]$PilotPlayoutMaxMs = 0,
+    [switch]$PilotSeparateAudioSync,
+    [ValidateSet(1920,2560)][int]$PilotWidth = 1920,
+    [ValidateSet(1080,1440)][int]$PilotHeight = 1080,
     [switch]$PilotOpus10ms,
     [switch]$PilotWhipVideoUnsynced,
     [switch]$PilotDataChannel,
     [ValidateRange(-1,15)][int]$AdapterIndex = -1,
-    [ValidateRange(90,750)][int]$DurationSeconds = 90
+    [ValidateRange(90,14700)][int]$DurationSeconds = 90
 )
 $ErrorActionPreference = 'Stop'
+if (($PilotWidth -eq 1920 -and $PilotHeight -ne 1080) -or
+    ($PilotWidth -eq 2560 -and $PilotHeight -ne 1440)) {
+    throw 'Unsupported customer display resolution.'
+}
+if ($CustomerAppId -eq 730 -and (!$CustomerPhase -or !$PilotGameOnly -or !$PilotDirectSender)) {
+    throw 'CS2 requires an isolated customer window and the direct sender.'
+}
 trap {
     if ($GtaEnhanced) {
         ($_.Exception.Message -replace '/[a-zA-Z0-9_-]{32}/','/[probe]/') |
@@ -43,19 +58,28 @@ if ($PilotDxgi -and (!$GtaEnhanced -or !$PilotLowDelay -or $UseWindowAdapter)) {
 if ($PilotGameOnly -and (!$GtaEnhanced -or !$PilotDataChannel -or $PilotDxgi -or $PilotGcc1ms)) {
     throw 'Game-only requires GTA window capture and DataChannel input.'
 }
-$source = @('videotestsrc','is-live=true','pattern=ball','!','video/x-raw,format=NV12,width=1920,height=1080,framerate=60/1','!','d3d11upload')
+if ($CustomerPhase -and (!$GtaEnhanced -or !$PilotGameOnly -or !$PilotDirectSender -or
+    ($CustomerPhase -eq 'auth' -and (!$PilotVideoOnly -or $PilotDirectAudio)))) {
+    throw 'Customer capture requires the isolated direct window sender.'
+}
+$source = @('videotestsrc','is-live=true','pattern=ball','!',"video/x-raw,format=NV12,width=$PilotWidth,height=$PilotHeight,framerate=60/1",'!','d3d11upload')
 $conversion = @()
 if ($PilotDirectAudio -and (!$PilotDirectSender -or !$PilotGameOnly -or $PilotVideoOnly)) {
     throw 'Direct audio requires the private Game-Only sender.'
 }
 if (($PilotVideoKbps -or $PilotGccFollow) -and !$PilotVideoOnly -and !$PilotDirectAudio) { throw 'Rate trials require a fixed pilot profile.' }
-if ($PilotFecPercent -ge 0 -and ((!$PilotVideoOnly -and !$PilotDirectAudio) -or $PilotVideoKbps -ne 5000 -or $PilotGccFollow)) {
-    throw 'FEC trials require the fixed 5 Mbps video-only profile.'
+if ($PilotFecPercent -ge 0 -and ((!$PilotVideoOnly -and !$PilotDirectAudio) -or $PilotGccFollow)) {
+    throw 'FEC trials require a fixed direct video profile.'
 }
 if ($PilotVideoOnly -and !$PilotTrace) { throw 'Video-only requires the private diagnostic profile.' }
 if ($PilotOpus10ms -and (!$PilotTrace -or $PilotVideoOnly)) { throw 'Opus trial requires private audio tracing.' }
+if (($PilotPlayoutMaxMs -gt 0 -or $PilotSeparateAudioSync) -and
+    (!$PilotDirectAudio -or !$PilotTrace -or !$PilotGameOnly)) {
+    throw 'Audio sync and playout trials require the private direct-audio sender.'
+}
 if ($PilotTrace -and ((!$PilotDxgi -and !$PilotGameOnly) -or !$PilotDataChannel)) { throw 'Tracing requires the GTA DataChannel pilot.' }
 if ($DurationSeconds -gt 600 -and !$PilotTrace) { throw 'Extended duration requires private pipeline tracing.' }
+if ($DurationSeconds -gt 750 -and $CustomerPhase -ne 'game') { throw 'Extended runtime requires a catalog game stream.' }
 if ($PilotWhipVideoUnsynced -and !$PilotTrace) { throw 'The WHIP experiment requires private pipeline tracing.' }
 if ($PilotGcc1ms -and (!$PilotDirectSender -or !$PilotTrace -or !$PilotVideoOnly -or !$PilotDataChannel)) {
     throw 'GCC pacing QA requires the traced direct video-only sender.'
@@ -86,48 +110,131 @@ if ($GtaEnhanced) {
     $inventory = Join-Path $env:TEMP 'cloudgaming-qa-graphics.json'
     $adapterInventory = Get-Content -Raw -LiteralPath $inventory | ConvertFrom-Json
     $nvidia = @($adapterInventory | Where-Object {
-        $_.Vendor -eq 4318 -and ($_.Outputs | Where-Object {$_.Attached -and $_.Width -eq 1920 -and $_.Height -eq 1080})
+        $_.Vendor -eq 4318 -and ($_.Outputs | Where-Object {$_.Attached -and $_.Width -eq $PilotWidth -and $_.Height -eq $PilotHeight})
     })
+    if ($CustomerPhase -and !$UseWindowAdapter -and !$nvidia.Count) {
+        $outputs = @($adapterInventory | Where-Object { $_.Vendor -eq 4318 -and !$_.Software } |
+            ForEach-Object { $_.Outputs } | Where-Object Attached)
+        if ($outputs.Count -ne 1) { throw 'Expected one active NVIDIA customer display.' }
+        $displayModeSource = @'
+using System;
+using System.Runtime.InteropServices;
+public static class CustomerDisplayMode {
+    [StructLayout(LayoutKind.Explicit, Size=220, CharSet=CharSet.Unicode)]
+    public struct Mode {
+        [FieldOffset(68)] public short Size;
+        [FieldOffset(72)] public int Fields;
+        [FieldOffset(168)] public int Depth;
+        [FieldOffset(172)] public int Width;
+        [FieldOffset(176)] public int Height;
+        [FieldOffset(184)] public int Refresh;
+    }
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+    static extern bool EnumDisplaySettings(string name, int index, ref Mode mode);
+    [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+    static extern int ChangeDisplaySettingsEx(string name, ref Mode mode, IntPtr window, int flags, IntPtr parameter);
+    public static bool SetGolden(string name) {
+        for (int i=0; i<1024; i++) {
+            var mode = new Mode { Size = 220 };
+            if (!EnumDisplaySettings(name, i, ref mode)) return false;
+            if (mode.Width != __WIDTH__ || mode.Height != __HEIGHT__ || mode.Depth != 32 || mode.Refresh != 60) continue;
+            mode.Fields = 0x005C0000;
+            return ChangeDisplaySettingsEx(name, ref mode, IntPtr.Zero, 2, IntPtr.Zero) == 0 &&
+                ChangeDisplaySettingsEx(name, ref mode, IntPtr.Zero, 0, IntPtr.Zero) == 0;
+        }
+        return false;
+    }
+}
+'@
+        $displayModeSource = $displayModeSource.Replace('__WIDTH__',[string]$PilotWidth).Replace('__HEIGHT__',[string]$PilotHeight)
+        Add-Type $displayModeSource
+        if (![CustomerDisplayMode]::SetGolden($outputs[0].Name)) {
+            Trace-Startup 'display-mode-unavailable'
+            throw "The customer console could not select ${PilotWidth}x${PilotHeight} at 60 Hz."
+        }
+        Start-Sleep -Milliseconds 500
+        & (Join-Path $PSScriptRoot 'Test-QAGraphics.ps1') -TopologyOnly
+        $adapterInventory = Get-Content -Raw -LiteralPath $inventory | ConvertFrom-Json
+        $nvidia = @($adapterInventory | Where-Object {
+            $_.Vendor -eq 4318 -and ($_.Outputs | Where-Object {$_.Attached -and $_.Width -eq $PilotWidth -and $_.Height -eq $PilotHeight})
+        })
+        Trace-Startup 'customer-display-applied'
+    }
     if (-not $UseWindowAdapter) {
-        if ($nvidia.Count -ne 1) { throw 'The required 1080p NVIDIA output is not verified.' }
+        if ($nvidia.Count -ne 1) { throw "The required ${PilotWidth}x${PilotHeight} NVIDIA output is not verified." }
         $AdapterIndex = [int]$nvidia[0].Index
     } elseif (-not ($adapterInventory.Outputs | Where-Object {
-        $_.Attached -and $_.Width -eq 1920 -and $_.Height -eq 1080
-    })) { throw 'No active 1080p output is verified.' }
+        $_.Attached -and $_.Width -eq $PilotWidth -and $_.Height -eq $PilotHeight
+    })) { throw "No active ${PilotWidth}x${PilotHeight} output is verified." }
     $game = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
-    $window = @(Get-Process -Name GTA5_Enhanced -ErrorAction SilentlyContinue | Where-Object {
+    if ($CustomerPhase) {
+        . (Join-Path $PSScriptRoot 'Get-CustomerStreamWindow.ps1')
+        $target = Get-CustomerStreamWindow -Stage $CustomerPhase -Focus -AppId $CustomerAppId
+        if (!$target) { throw 'No approved customer window in the foreground.' }
+        Trace-Startup 'authorized-window-ready'
+        $window = @($target.Process)
+        if ($CustomerAppId -eq 730 -and $CustomerPhase -eq 'game') {
+            $game = [QAGameImage]::Path($target.Process.Id)
+        }
+    } else {
+        $window = @(Get-Process -Name GTA5_Enhanced -ErrorAction SilentlyContinue | Where-Object {
         [QAGameImage]::Path($_.Id) -eq $game -and $_.SessionId -eq (Get-Process -Id $PID).SessionId -and $_.MainWindowHandle
     })
+    }
     if ($window.Count -ne 1) { throw 'The GTA Enhanced window is unavailable.' }
     $PatternWindowPid = $window[0].Id
+    if ($CustomerPhase -ne 'auth') {
     $signature = Get-AuthenticodeSignature -LiteralPath $game
-    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch 'Rockstar|Take-Two') {
-        throw 'Unexpected GTA Enhanced executable signature.'
+    $publisher = if ($CustomerAppId -eq 730) { '(?:^|,\s*)(?:CN|O)=Valve\b' } else { 'Rockstar|Take-Two' }
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch $publisher) {
+        throw 'Unexpected game executable signature.'
     }
     Trace-Startup 'signature-valid'
     $hardwareLuids = @($adapterInventory | Where-Object {
         $_.Vendor -eq 4318 -and -not $_.Software
     } | ForEach-Object Luid)
-    $hardwareSamples = 0
-    # Filter in the provider so unrelated GPU engines are not marshalled to PowerShell.
-    $engineFilter = "Name LIKE 'pid_${PatternWindowPid}_%' AND Name LIKE '%engtype_3D' AND UtilizationPercentage > 0"
-    for ($sample = 0; $sample -lt 5; $sample++) {
-        $engines = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -Filter $engineFilter |
-            Where-Object {
-                $_.Name -like "pid_${PatternWindowPid}_*" -and $_.Name -match 'engtype_3D$' -and
-                $_.UtilizationPercentage -gt 0
+    if ($CustomerPhase -eq 'game') {
+        # The menu can render a frame between cooked counter samples and then
+        # sit idle. Cumulative engine time proves which adapter rendered it.
+        $engineFilter = "Name LIKE 'pid_${PatternWindowPid}_%' AND Name LIKE '%engtype_3D'"
+        $hardwareVerified = $false
+        for ($sample = 0; $sample -lt 15; $sample++) {
+            $activeEngines = @(Get-CimInstance Win32_PerfRawData_GPUPerformanceCounters_GPUEngine -Filter $engineFilter |
+                Where-Object { $_.RunningTime -gt 0 })
+            $luids = @($activeEngines | ForEach-Object {
+                if ($_.Name -match '_luid_(0x[0-9a-f]+_0x[0-9a-f]+)_') { $Matches[1] }
             })
-        $luids = @($engines | ForEach-Object {
-            if ($_.Name -match 'luid_(0x[0-9a-f]+_0x[0-9a-f]+)') { $Matches[1] }
-        })
-        if ($luids | Where-Object { $_ -notin $hardwareLuids }) {
-            throw 'GTA reported 3D activity on an unapproved adapter.'
+            if ($luids.Count -ne $activeEngines.Count -or ($luids | Where-Object { $_ -notin $hardwareLuids })) {
+                throw 'GTA reported 3D activity on an unapproved adapter.'
+            }
+            if ($luids.Count) { $hardwareVerified = $true; break }
+            if ($sample -lt 14) { Start-Sleep -Milliseconds 600 }
         }
-        if ($luids | Where-Object { $_ -in $hardwareLuids }) { $hardwareSamples++ }
-        if ($sample -lt 4) { Start-Sleep -Milliseconds 600 }
+        if (!$hardwareVerified) { throw 'GTA hardware rendering is not yet confirmed.' }
+    } else {
+        $hardwareSamples = 0
+        # Filter in the provider so unrelated GPU engines are not marshalled to PowerShell.
+        $engineFilter = "Name LIKE 'pid_${PatternWindowPid}_%' AND Name LIKE '%engtype_3D' AND UtilizationPercentage > 0"
+        $startupSamples = 5
+        for ($sample = 0; $sample -lt $startupSamples; $sample++) {
+            $engines = @(Get-CimInstance Win32_PerfFormattedData_GPUPerformanceCounters_GPUEngine -Filter $engineFilter |
+                Where-Object {
+                    $_.Name -like "pid_${PatternWindowPid}_*" -and $_.Name -match 'engtype_3D$' -and
+                    $_.UtilizationPercentage -gt 0
+                })
+            $luids = @($engines | ForEach-Object {
+                if ($_.Name -match 'luid_(0x[0-9a-f]+_0x[0-9a-f]+)') { $Matches[1] }
+            })
+            if ($luids | Where-Object { $_ -notin $hardwareLuids }) {
+                throw 'GTA reported 3D activity on an unapproved adapter.'
+            }
+            if ($luids | Where-Object { $_ -in $hardwareLuids }) { $hardwareSamples++ }
+            if ($sample -lt ($startupSamples - 1)) { Start-Sleep -Milliseconds 600 }
+        }
+        if ($hardwareSamples -lt 3) { throw 'GTA hardware rendering is not yet confirmed.' }
     }
-    if ($hardwareSamples -lt 3) { throw 'GTA hardware rendering is not yet confirmed.' }
     Trace-Startup 'hardware-verified'
+    }
     Add-Type @'
 using System;
 using System.Runtime.InteropServices;
@@ -145,18 +252,21 @@ public static class QAGtaWindow {
 }
 if ($PatternWindowPid) {
     $window = Get-Process -Id $PatternWindowPid
-    $approved = if ($GtaEnhanced) { [QAGameImage]::Path($window.Id) -eq $game } elseif ($Direct3DPattern) {
+    $handle = if ($CustomerPhase) { $target.Handle } else { $window.MainWindowHandle }
+    $approved = if ($CustomerPhase) { [QAPilotInput]::GameWindowActive($handle, $window.Id) } elseif ($GtaEnhanced) { [QAGameImage]::Path($window.Id) -eq $game } elseif ($Direct3DPattern) {
         $window.Path -eq $launch -and $window.MainWindowTitle -match 'Direct3D|D3D11'
     } else { $window.MainWindowTitle -eq 'CloudGaming WGC test pattern' }
     if (-not $approved -or
             $window.SessionId -eq 0 -or $window.SessionId -ne (Get-Process -Id $PID).SessionId -or
-            $window.MainWindowHandle -eq [IntPtr]::Zero) {
+            $handle -eq [IntPtr]::Zero) {
         throw 'The interactive QA pattern window is not available.'
     }
-    $handle = $window.MainWindowHandle
     $probeLog = Join-Path $env:TEMP 'cloudgaming-wgc-probe.stderr'
     $capture = @('capture-api=wgc',"adapter=$AdapterIndex","window-handle=$($handle.ToInt64())")
-    if ($PilotGameOnly) { $capture += @('window-capture-mode=client','show-cursor=false') }
+    if ($PilotGameOnly) {
+        $showCursor = if ($CustomerAppId -eq 730 -and $CustomerPhase -eq 'game') { 'true' } else { 'false' }
+        $capture += @('window-capture-mode=client',"show-cursor=$showCursor")
+    }
     $capturePacing = @()
     if ($PilotDxgi) {
         Add-Type -AssemblyName System.Windows.Forms
@@ -173,8 +283,11 @@ if ($PatternWindowPid) {
     }
     $source = @('d3d11screencapturesrc') + $capture + $capturePacing + @(
         '!', 'video/x-raw(memory:D3D11Memory),framerate=60/1')
-    $conversion = @('!', 'd3d11convert', '!',
-        'video/x-raw(memory:D3D11Memory),format=NV12,width=1920,height=1080')
+    $conversion = @('!', 'd3d11convert')
+    if ($CustomerPhase -eq 'auth') { $conversion += 'add-borders=false' }
+    $outputCaps = "video/x-raw(memory:D3D11Memory),format=NV12,width=$PilotWidth,height=$PilotHeight"
+    if ($CustomerPhase -eq 'game') { $outputCaps += ',pixel-aspect-ratio=1/1' }
+    $conversion += @('!', $outputCaps)
 }
 $audio = if ($GtaEnhanced) {
     @('wasapi2src','name=pilot_wasapi','loopback=true','loopback-mode=include-process-tree',"loopback-target-pid=$PatternWindowPid",'low-latency=true')
@@ -192,13 +305,18 @@ if ($PilotLan -and (!$PilotTrace -or !$PilotDataChannel -or $PilotStun)) { throw
 if ($PilotStun) { $pipeline += 'stun-server=stun://31.97.46.227:27049' }
 $transport = @('!','sender.video_0')
 if ($PilotDirectSender) {
-    if ((!$PilotLan -and !$PilotStun) -or !$PilotTrace -or (!$PilotDxgi -and !$PilotGameOnly) -or (!$PilotVideoOnly -and !$PilotDirectAudio) -or $PilotGccFollow -or $PilotVideoKbps -ne 5000 -or $PilotFecPercent -ne 10) {
-        throw 'Direct sender requires fixed 5 Mbps traced GTA and an explicit ICE route.'
+    if ((!$PilotLan -and !$PilotStun) -or !$PilotTrace -or (!$PilotDxgi -and !$PilotGameOnly) -or (!$PilotVideoOnly -and !$PilotDirectAudio) -or $PilotGccFollow -or $PilotVideoKbps -notin @(5000,8000,12000,15000,20000,25000) -or $PilotFecPercent -notin @(0,10,20)) {
+        throw 'Direct sender requires a reviewed rate, traced GTA and an explicit ICE route.'
     }
     $pipeline = @('-v','webrtcbin','name=direct_sender','bundle-policy=max-bundle')
     if ($PilotStun) { $pipeline += 'stun-server=stun://31.97.46.227:27049' }
-    $transport = @('!','rtph264pay','name=direct_pay','mtu=1200','pt=96','config-interval=-1','aggregate-mode=zero-latency',
-        '!','application/x-rtp,media=video,encoding-name=H264,clock-rate=90000,payload=96,rtcp-fb-transport-cc=(boolean)true',
+    $directMtu = if ($PilotPlayoutMaxMs -gt 0) { 1192 } else { 1200 }
+    $directCaps = 'application/x-rtp,media=video,encoding-name=H264,clock-rate=90000,payload=96,rtcp-fb-transport-cc=(boolean)true'
+    if ($PilotPlayoutMaxMs -gt 0) {
+        $directCaps += ',extmap-3=(string)http://www.webrtc.org/experiments/rtp-hdrext/playout-delay'
+    }
+    $transport = @('!','rtph264pay','name=direct_pay',"mtu=$directMtu",'pt=96','config-interval=-1','aggregate-mode=zero-latency',
+        '!',$directCaps,
         '!','direct_sender.sink_0')
 }
 $rawQueue = @('queue')
@@ -228,15 +346,19 @@ $pipeline += $source + $traceSelected + @(
     'fpsdisplaysink','name=encode_rate','video-sink=fakesink','text-overlay=false','sync=false','fps-update-interval=1000',
     'encoded.') + $handoff
 if (!$PilotVideoOnly) {
-    $opus = @('opusenc')
-    if ($PilotOpus10ms) { $opus += 'frame-size=10' }
+    $opus = @('opusenc', "bitrate=$($PilotAudioKbps * 1000)", 'audio-type=generic')
+    if ($PilotOpus10ms -or $PilotAudioFrameMs -eq 10) { $opus += 'frame-size=10' }
     $audioTransport = if ($PilotDirectAudio) {
+        $audioCaps = 'application/x-rtp,media=audio,encoding-name=OPUS,clock-rate=48000,payload=111'
+        if ($PilotPlayoutMaxMs -gt 0) {
+            $audioCaps += ',extmap-3=(string)http://www.webrtc.org/experiments/rtp-hdrext/playout-delay'
+        }
         @('!', 'rtpopuspay', 'name=direct_audio_pay', 'pt=111', '!',
-          'application/x-rtp,media=audio,encoding-name=OPUS,clock-rate=48000,payload=111', '!', 'direct_sender.sink_1')
+          $audioCaps, '!', 'direct_sender.sink_1')
     } else { @('!','sender.audio_0') }
     $pipeline += $audio + $traceAudioSource + @('!','audioconvert','!','audioresample','!') + $opus + $traceAudio + $audioTransport
 }
-if ($PilotTrace) {
+if ($PilotTrace -and $CustomerPhase -ne 'auth') {
     $pipeline += @('captured.','!','queue','max-size-buffers=2','max-size-time=0','max-size-bytes=0','leaky=downstream',
         '!','d3d11convert','!','video/x-raw(memory:D3D11Memory),format=BGRA,width=64,height=36',
         '!','d3d11download','!','appsink','name=pilot_pixels','emit-signals=true','sync=false','max-buffers=2','drop=true')
@@ -251,8 +373,12 @@ if ($PilotDataChannel) {
     $receiver = Join-Path $PSScriptRoot 'Run-QAPilotInput.ps1'
     $pipeline = @('-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',('"' + $receiver + '"'),
         '-Pipeline',$description,'-WhipEndpoint',$Endpoint)
+    if ($CustomerPhase) { $pipeline += @('-CustomerPhase', $CustomerPhase, '-CustomerAppId', [string]$CustomerAppId) }
     if ($PilotGameOnly) { $pipeline += @('-GameOnlyWindow', [string]$handle.ToInt64()) }
     if ($PilotFecPercent -ge 0) { $pipeline += @('-PilotFecPercent', [string]$PilotFecPercent) }
+    if ($PilotVideoKbps) { $pipeline += @('-PilotVideoKbps', [string]$PilotVideoKbps) }
+    if ($PilotPlayoutMaxMs -gt 0) { $pipeline += @('-PilotPlayoutMaxMs', [string]$PilotPlayoutMaxMs) }
+    if ($PilotSeparateAudioSync) { $pipeline += '-PilotSeparateAudioSync' }
     if ($PilotLan) { $pipeline += '-PilotLan' }
     if ($PilotWhipVideoUnsynced) { $pipeline += '-PilotWhipVideoUnsynced' }
     if ($PilotTrace) { $pipeline += '-PilotStartupTrace' }
@@ -293,8 +419,23 @@ try {
     while ($until.Elapsed.TotalSeconds -lt $DurationSeconds -and -not $proc.WaitForExit(500)) {
         if ($PatternWindowPid) {
             $window.Refresh()
-            if ($window.HasExited -or $window.MainWindowHandle -ne $handle) {
+            if ($window.HasExited -or (!$CustomerPhase -and $window.MainWindowHandle -ne $handle)) {
                 throw 'The QA pattern window closed.'
+            }
+            if ($CustomerPhase -eq 'auth' -and
+                (![QAPilotInput]::WindowVisible($handle, $window.Id) -or
+                 [QAPilotInput]::WindowTitle($handle) -cne $target.Title)) {
+                throw 'The authorized customer dialog closed.'
+            }
+            if ($CustomerPhase -eq 'auth' -and $target.Title -ceq 'Rockstar Games Launcher' -and
+                !(Test-CustomerRockstarBootstrap $window.SessionId)) {
+                throw 'The GTA Rockstar setup dialog is no longer active.'
+            }
+            # Keep the verified window stream through transient focus changes.
+            # The input controller still requires the exact foreground HWND.
+            if ($CustomerPhase -eq 'auth' -and $target.Agreement -and
+                !(Test-CustomerSteamAgreementWindow $handle $target.Title)) {
+                throw 'Steam no longer reports an active Enhanced agreement.'
             }
             if ($PilotDxgi -and [QAGtaWindow]::MonitorFromWindow($handle, 0) -ne $monitor) {
                 throw 'GTA left the dedicated DXGI monitor.'

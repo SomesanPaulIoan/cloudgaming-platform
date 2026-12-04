@@ -312,6 +312,9 @@ class Gateway:
         save_request = (not self.public and request.path == "/internal/game-save"
                         and request.method in {"GET", "POST"}
                         and os.environ.get("PCG_WINDOWS_CUSTOMER_STREAM") == "1")
+        if os.environ.get("PCG_WINDOWS_CONTROL_ORIGIN") == "1" and not (
+                save_request or worker_request):
+            raise web.HTTPNotFound()
         if (request.path == "/internal" or request.path.startswith("/internal/")) and not (worker_request or save_request):
             raise web.HTTPNotFound()
         if request.host != self.site.netloc:
@@ -326,7 +329,8 @@ class Gateway:
                 if name in request.headers:
                     headers[name] = request.headers[name]
             request = request.clone(client_max_size=16384)
-        if request.path == "/api/commerce/otp/send":
+        if ((request.path in ("/api/commerce/otp/send", "/api/sessions") and request.method == "POST")
+                or (request.path == "/api/windows-ipv4/prove" and request.method == "GET")):
             peer = request.remote or ""
             forwarded = request.headers.get("X-PCG-Client-IP")
             if self.origin == "https://cloudgaming.ro" and self.public and forwarded and peer == "127.0.0.1":
@@ -354,6 +358,9 @@ class Gateway:
                         "Content-Type": src.headers.get("Content-Type", "application/octet-stream"),
                         "Cache-Control": src.headers.get("Cache-Control", "no-store"),
                     })
+                    if (request.path == "/api/windows-ipv4/prove"
+                            and src.headers.get("Access-Control-Allow-Origin") == "https://cloudgaming.ro"):
+                        response.headers["Access-Control-Allow-Origin"] = "https://cloudgaming.ro"
                     if worker_request and "X-PCG-Save-Parent" in src.headers:
                         response.headers["X-PCG-Save-Parent"] = src.headers["X-PCG-Save-Parent"]
                     if request.path.startswith("/api/commerce/orders/"):

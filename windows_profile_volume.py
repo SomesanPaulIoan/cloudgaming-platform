@@ -1,0 +1,421 @@
+"""Attach and safely eject a supplemental profile disk on a running Windows VM."""
+import fcntl
+import json
+import os
+from pathlib import Path, PureWindowsPath
+import re
+import secrets
+import shutil
+import stat
+import subprocess
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+from time import monotonic, sleep
+from uuid import UUID, uuid4
+
+from staging_qemu import QemuLauncher
+from windows_save_qga import POWERSHELL, WindowsSaveQga, powershell, ready_agent
+
+PROFILE_VOLUME_BYTES = 16 * 1024**3
+PROFILE_MIN_FREE_BYTES = 20 * 1024**3
+
+
+class WindowsProfileVolume:
+    def __init__(self, qmp_path, agent_path, disk, volume_id, *, bus, verify_owner, qmp=QemuLauncher.qmp,
+                 pending_init=None):
+        if not isinstance(volume_id, UUID) or not re.fullmatch(r"[a-z0-9-]+\.0", bus):
+            raise ValueError("Invalid Windows profile volume identity")
+        disk = Path(disk)
+        metadata = disk.lstat()
+        if (disk.suffix != ".qcow2" or not stat.S_ISREG(metadata.st_mode) or metadata.st_nlink != 1
+                or metadata.st_mode & 0o077):
+            raise ValueError("Expected a private, standalone profile volume")
+        self.disk = disk.resolve(strict=True)
+        self.pending_init = pending_init
+        image = json.loads(subprocess.check_output(
+            ["qemu-img", "info", "--output=json", str(self.disk)], timeout=15))
+        details = image.get("format-specific", {}).get("data", {})
+        if (image.get("format") != "qcow2" or image.get("backing-filename")
+                or details.get("data-file") or details.get("corrupt")):
+            raise ValueError("Profile disk must be an independent QCOW2 image")
+        self.serial = "pcg-" + volume_id.hex
+        # A fixed node name makes a second attachment fail even if another
+        # lease races to attach a different volume to the same VM.
+        self.node = "pcg-profile"
+        self.device = "pcg-profile-usb"
+        self.qmp_path = qmp_path
+        self.agent_path = agent_path
+        self.bus = bus
+        self.verify_owner = verify_owner
+        self.qmp = qmp
+
+    def seat_password(self):
+        """Keep one technical Windows password for a portable account."""
+        path = self.disk.parent / "seat-password"
+        if path.exists():
+            metadata = path.lstat()
+            if (not stat.S_ISREG(metadata.st_mode) or path.is_symlink()
+                    or metadata.st_uid != os.geteuid() or stat.S_IMODE(metadata.st_mode) != 0o600):
+                raise RuntimeError("Unexpected portable seat password file")
+            value = path.read_bytes()
+        else:
+            value = (secrets.token_urlsafe(32) + "Aa9!").encode("ascii")
+            with NamedTemporaryFile(dir=path.parent, mode="wb", delete=False) as pending:
+                pending.write(value)
+                pending.flush()
+                os.fchmod(pending.fileno(), 0o600)
+                os.fsync(pending.fileno())
+            try:
+                os.replace(pending.name, path)
+            except BaseException:
+                Path(pending.name).unlink(missing_ok=True)
+                raise
+        if not 12 <= len(value) <= 256 or b"\0" in value or b"\r" in value or b"\n" in value:
+            raise RuntimeError("Invalid portable seat password")
+        return value.decode("ascii")
+
+    def attach(self):
+        self.verify_owner()
+        self.qmp(self.qmp_path, "blockdev-add", {
+            "driver": "qcow2", "node-name": self.node, "backing": None,
+            "file": {"driver": "file", "filename": str(self.disk)},
+        })
+        try:
+            self.qmp(self.qmp_path, "device_add", {
+                "driver": "usb-storage", "id": self.device, "drive": self.node,
+                "bus": self.bus, "serial": self.serial, "removable": False,
+            })
+        except RuntimeError:
+            # If QEMU committed the device before disconnecting, blockdev-del
+            # will refuse to remove an in-use node.
+            try:
+                self.qmp(self.qmp_path, "blockdev-del", {"node-name": self.node})
+            except RuntimeError as cleanup:
+                raise RuntimeError("Profile attachment requires reconciliation") from cleanup
+            raise
+
+    def activate(self, username):
+        """Mount a prepared NTFS volume and grant its current limited seat access."""
+        if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", username):
+            raise ValueError("Expected a limited Windows profile account")
+        self.verify_owner()
+        with ready_agent(self.agent_path, timeout=15) as send:
+            result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
+$ErrorActionPreference='Stop'
+$user = Get-LocalUser -Name '{username}'
+$administrators = Get-LocalGroupMember -SID 'S-1-5-32-544'
+if (!$user.Enabled -or $user.SID -in @($administrators.SID)) {{
+    throw 'Expected an enabled limited profile account'
+}}
+for ($i = 0; $i -lt 12; ++$i) {{
+    $disks = @(Get-Disk | Where-Object {{
+        $_.SerialNumber -and $_.SerialNumber.Trim() -ceq '{self.serial}'
+    }})
+    if ($disks.Count) {{ break }}
+    Start-Sleep -Seconds 1
+}}
+if ($disks.Count -ne 1 -or $disks[0].BusType -ne 'USB' -or
+        $disks[0].IsBoot -or $disks[0].IsSystem -or $disks[0].IsReadOnly) {{
+    throw 'Expected one writable profile disk'
+}}
+$disk = $disks[0]
+if ($disk.IsOffline) {{ Set-Disk -Number $disk.Number -IsOffline $false }}
+if ($disk.PartitionStyle -eq 'RAW') {{
+    if ({'$false' if self.pending_init is not None else '$true'}) {{ throw 'Existing profile volume has no partition table' }}
+    Initialize-Disk -Number $disk.Number -PartitionStyle GPT
+    $fresh = New-Partition -DiskNumber $disk.Number -UseMaximumSize -AssignDriveLetter
+    $fresh | Format-Volume -FileSystem NTFS -NewFileSystemLabel 'PCG-PROFILE' -Confirm:$false | Out-Null
+}}
+$parts = @(Get-Partition -DiskNumber $disk.Number | Where-Object {{
+    $volume = $_ | Get-Volume -ErrorAction SilentlyContinue
+    $volume.FileSystem -eq 'NTFS' -and $volume.FileSystemLabel -ceq 'PCG-PROFILE'
+}})
+if ($parts.Count -ne 1) {{ throw 'Expected one prepared NTFS profile partition' }}
+$partition = $parts[0]
+if ($partition.DriveLetter -ne 'P') {{
+    if (Get-Volume -DriveLetter P -ErrorAction SilentlyContinue) {{ throw 'Profile drive letter is occupied' }}
+    Set-Partition -InputObject $partition -NewDriveLetter P
+}}
+$mounted = Get-Partition -DriveLetter P
+if ($mounted.DiskNumber -ne $disk.Number) {{ throw 'Profile drive letter has the wrong owner' }}
+$path = 'P:\Profile'
+if ((Test-Path -LiteralPath $path) -and
+    ((Get-Item -LiteralPath $path -Force).Attributes -band [IO.FileAttributes]::ReparsePoint)) {{
+    throw 'Profile path is a reparse point'
+}}
+$null = [IO.Directory]::CreateDirectory($path)
+$acl = [Security.AccessControl.DirectorySecurity]::new()
+$acl.SetAccessRuleProtection($true, $false)
+$system = [Security.Principal.SecurityIdentifier]::new('S-1-5-18')
+$acl.SetOwner($system)
+foreach ($sid in @($system, [Security.Principal.SecurityIdentifier]::new('S-1-5-32-544'), $user.SID)) {{
+    $rights = if ($sid -eq $user.SID) {{ 'Modify' }} else {{ 'FullControl' }}
+    $rule = [Security.AccessControl.FileSystemAccessRule]::new(
+        $sid, $rights, 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+    $acl.AddAccessRule($rule)
+}}
+Set-Acl -LiteralPath $path -AclObject $acl
+'PROFILE_ACTIVE'
+"""], timeout=45)
+        if result != "PROFILE_ACTIVE":
+            raise RuntimeError("Windows did not confirm the mounted profile volume")
+        if self.pending_init is not None:
+            self.pending_init.unlink(missing_ok=True)
+            self.pending_init = None
+
+    def bind_user_profile(self, username, *, bind):
+        """Switch the local user's profile path while the Windows hive is unloaded."""
+        if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", username) or type(bind) is not bool:
+            raise ValueError("Invalid portable Windows profile operation")
+        self.verify_owner()
+        action = "Bind" if bind else "Unbind"
+        source = Path(__file__).with_name("guest") / "windows" / "Set-PortableSeatProfile.ps1"
+        target = PureWindowsPath(r"C:\Program Files\CloudGaming\Customer") / source.name
+        with ready_agent(self.agent_path, timeout=15) as send:
+            WindowsSaveQga._write(send, target, source.read_bytes())
+            result = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
+                "-File", str(target), "-Action", action, "-SeatUser", username], timeout=30)
+        if result != ("PORTABLE_PROFILE_BOUND" if bind else "PORTABLE_PROFILE_UNBOUND"):
+            raise RuntimeError("Windows did not confirm the requested profile binding")
+
+    def verify_user_profile(self, username, *, portable=True):
+        if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", username):
+            raise ValueError("Invalid portable Windows profile user")
+        profile_path = r"P:\Profile\Windows" if portable else (
+            str(PureWindowsPath(r"C:\Users") / username))
+        self.verify_owner()
+        with ready_agent(self.agent_path, timeout=15) as send:
+            result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
+$ErrorActionPreference='Stop'
+$user = Get-LocalUser -Name '{username}'
+$sid = $user.SID.Value
+$profile = Get-CimInstance Win32_UserProfile -Filter "SID='$sid'"
+if (!$profile.Loaded -or $profile.LocalPath -ne '{profile_path}' -or
+        ($profile.Status -band 1) -or !(Test-Path "Registry::HKEY_USERS\$sid")) {{
+    throw 'Windows did not load the expected non-temporary user profile'
+}}
+'PORTABLE_PROFILE_LOADED'
+"""], timeout=25)
+        if result != "PORTABLE_PROFILE_LOADED":
+            raise RuntimeError("The Windows profile is not active on the attached volume")
+
+    def switch_console(self, source_user, target_user, *, portable_target):
+        """Switch between two pre-enrolled local accounts without exporting their passwords."""
+        if (source_user == target_user or type(portable_target) is not bool
+                or any(not re.fullmatch(r"pcg-[a-z0-9]{1,16}", name)
+                       for name in (source_user, target_user))):
+            raise ValueError("Invalid Windows console switch")
+        self.verify_owner()
+        assets = Path(__file__).with_name("guest") / "windows"
+        root = PureWindowsPath(r"C:\Program Files\CloudGaming\Customer")
+        enroll = root / "Enable-QAPilotAutologon.ps1"
+        switch = root / "Switch-PortableSeatConsole.ps1"
+        with ready_agent(self.agent_path, timeout=15) as send:
+            for name in ("CustomerConsole.cs", enroll.name, switch.name):
+                WindowsSaveQga._write(send, root / name, (assets / name).read_bytes())
+            result = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                "RemoteSigned", "-Command", rf"""
+$ErrorActionPreference='Stop'
+Add-Type -Path '{root / 'CustomerConsole.cs'}'
+$source = Get-LocalUser -Name '{source_user}'
+$target = Get-LocalUser -Name '{target_user}'
+if ([CustomerConsole]::IsOwnedBy($target.SID.Value) -and
+        !(Test-Path "Registry::HKEY_USERS\$($source.SID.Value)")) {{
+    'PORTABLE_CONSOLE_SWITCHED'
+    return
+}}
+if (![CustomerConsole]::IsOwnedBy($source.SID.Value)) {{ throw 'Unexpected console owner' }}
+$winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+$existing = Get-ItemProperty -LiteralPath $winlogon
+if ($existing.DefaultPassword -or
+        ($existing.AutoAdminLogon -eq '1' -and $existing.DefaultUserName -ne $source.Name)) {{
+    throw 'Unexpected existing automatic logon configuration'
+}}
+try {{
+    Set-ItemProperty -LiteralPath $winlogon -Name AutoAdminLogon -Value '0'
+    & '{enroll}' -SeatUser '{target_user}' -UseStoredSeatPassword | Out-Null
+    & '{switch}' -SourceUser '{source_user}' -TargetUser '{target_user}' {'-PortableTarget' if portable_target else ''}
+}} catch {{
+    'PORTABLE_CONSOLE_ERROR: ' + $_.Exception.Message
+}} finally {{
+    Set-ItemProperty -LiteralPath $winlogon -Name AutoAdminLogon -Value '0'
+    Set-ItemProperty -LiteralPath $winlogon -Name ForceAutoLogon -Value '0'
+}}
+"""], timeout=140)
+        if result.startswith("PORTABLE_CONSOLE_ERROR: "):
+            raise RuntimeError(result)
+        if result != "PORTABLE_CONSOLE_SWITCHED":
+            raise RuntimeError("The target Windows user did not take ownership of the console")
+
+    def set_portable_steam(self, *, enabled, username):
+        """Select the per-volume Steam installation from a trusted controller."""
+        if (type(enabled) is not bool
+                or not isinstance(username, str)
+                or not re.fullmatch(r"pcg-[a-z0-9]{1,16}", username)):
+            raise ValueError("Invalid portable Steam mode")
+        self.verify_owner()
+        assets = Path(__file__).with_name("guest") / "windows"
+        root = PureWindowsPath(r"C:\Program Files\CloudGaming\Customer")
+        resolver = root / "Get-CustomerSteamRoot.ps1"
+        with ready_agent(self.agent_path, timeout=15) as send:
+            WindowsSaveQga._write(send, resolver, (assets / resolver.name).read_bytes())
+            result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
+$ErrorActionPreference='Stop'
+if (Get-Process steam,steamwebhelper -ErrorAction SilentlyContinue) {{
+    throw 'Steam must be stopped before changing the profile volume'
+}}
+$flag = '{root / 'portable-steam'}'
+if ({'$true' if enabled else '$false'}) {{
+    $parent = Get-Item -LiteralPath 'P:\Profile' -Force
+    if (!$parent.PSIsContainer -or ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            !(Get-Acl -LiteralPath $parent.FullName).AreAccessRulesProtected) {{
+        throw 'Expected the active protected profile root'
+    }}
+    $steam = 'P:\Profile\Steam'
+    if (Test-Path -LiteralPath $steam) {{
+        $existing = Get-Item -LiteralPath $steam -Force
+        if (!$existing.PSIsContainer -or ($existing.Attributes -band [IO.FileAttributes]::ReparsePoint)) {{
+            throw 'Unexpected per-account Steam path'
+        }}
+    }} else {{
+        $null = [IO.Directory]::CreateDirectory($steam)
+    }}
+    $binary = Join-Path $steam 'steam.exe'
+    if (!(Test-Path -LiteralPath $binary)) {{
+        $source = Join-Path ${{env:ProgramFiles(x86)}} 'Steam\steam.exe'
+        $seedSignature = Get-AuthenticodeSignature -LiteralPath $source
+        if ($seedSignature.Status -ne 'Valid' -or $seedSignature.SignerCertificate.Subject -notmatch '(CN|O)=Valve') {{
+            throw 'The stock Steam bootstrap did not pass Valve signature verification'
+        }}
+        [IO.File]::Copy($source, $binary, $false)
+    }}
+    $aclMarker = 'P:\Profile\.steam-acl-ready'
+    if (!(Test-Path -LiteralPath $aclMarker -PathType Leaf)) {{
+        $seat = Get-LocalUser -Name '{username}'
+        & icacls.exe $steam /grant ('*' + $seat.SID.Value + ':(OI)(CI)F') /T /C /Q | Out-Null
+        if ($LASTEXITCODE -ne 0) {{ throw 'Could not grant the seat access to its Steam installation' }}
+        [IO.File]::WriteAllText($aclMarker, 'ready')
+    }}
+    $file = Get-Item -LiteralPath $binary -Force
+    $signature = Get-AuthenticodeSignature -LiteralPath $binary
+    if ($file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+            $signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(CN|O)=Valve') {{
+        throw 'The per-account Steam binary did not pass Valve signature verification'
+    }}
+    [IO.File]::WriteAllText($flag, 'portable')
+    'PORTABLE_STEAM_ENABLED'
+}} else {{
+    [IO.File]::Delete($flag)
+    'PORTABLE_STEAM_DISABLED'
+}}
+"""], timeout=45)
+        if result != ("PORTABLE_STEAM_ENABLED" if enabled else "PORTABLE_STEAM_DISABLED"):
+            raise RuntimeError("The per-account Steam installation could not be selected")
+
+    def logoff_user(self, username):
+        """Close the verified console after streaming is revoked and saves are committed."""
+        if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", username):
+            raise ValueError("Invalid portable Windows profile user")
+        self.verify_owner()
+        assets = Path(__file__).with_name("guest") / "windows"
+        root = PureWindowsPath(r"C:\Program Files\CloudGaming\Customer")
+        script = root / "Close-PortableSeatSession.ps1"
+        with ready_agent(self.agent_path, timeout=15) as send:
+            for name in ("CustomerConsole.cs", script.name):
+                WindowsSaveQga._write(send, root / name, (assets / name).read_bytes())
+            result = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
+                "-File", str(script), "-SeatUser", username], timeout=60)
+        if result != "PORTABLE_PROFILE_LOGGED_OFF":
+            raise RuntimeError("The Windows user did not release its profile")
+
+    def detach(self):
+        """Take the disk offline after the caller has saved and logged off the user."""
+        self.verify_owner()
+        with ready_agent(self.agent_path, timeout=15) as send:
+            result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
+$ErrorActionPreference='Stop'
+$disks = @(Get-Disk | Where-Object {{
+    $_.SerialNumber -and $_.SerialNumber.Trim() -ceq '{self.serial}'
+}})
+if ($disks.Count -ne 1 -or $disks[0].BusType -ne 'USB' -or
+        $disks[0].IsBoot -or $disks[0].IsSystem) {{ throw 'Profile disk identity is ambiguous' }}
+$disk = $disks[0]
+if (!$disk.IsOffline) {{
+    Set-Disk -Number $disk.Number -IsOffline $true
+}}
+if (!(Get-Disk -Number $disk.Number).IsOffline) {{ throw 'Profile disk is still online' }}
+'PROFILE_OFFLINE'
+"""], timeout=25)
+        if result != "PROFILE_OFFLINE":
+            raise RuntimeError("Windows did not confirm profile disk offline")
+        self.verify_owner()
+        self.qmp(self.qmp_path, "device_del", {"id": self.device})
+        deadline = monotonic() + 15
+        while monotonic() < deadline:
+            try:
+                self.qmp(self.qmp_path, "blockdev-del", {"node-name": self.node})
+                return
+            except RuntimeError as error:
+                if "in use" not in str(error).lower():
+                    raise
+                sleep(0.25)
+        raise TimeoutError("QEMU still retains the profile disk after eject")
+
+class WindowsPortableProfiles:
+    """Store supplemental disks separately from the legacy system overlays."""
+    def __init__(self, profile_mount, qemu_uid, qemu_gid):
+        mount = Path(profile_mount)
+        source = subprocess.check_output(
+            ["findmnt", "-n", "--mountpoint", str(mount), "-o", "SOURCE"],
+            timeout=5, text=True).strip()
+        if source != "/dev/mapper/pcg-windows-profile" or mount.is_symlink():
+            raise ValueError("Expected the dedicated encrypted Windows profile mount")
+        if type(qemu_uid) is not int or qemu_uid < 1 or type(qemu_gid) is not int or qemu_gid < 1:
+            raise ValueError("Expected an unprivileged QEMU identity")
+        self.root = mount.resolve(strict=True) / "portable"
+        self.qemu_uid, self.qemu_gid = qemu_uid, qemu_gid
+        self.root.mkdir(mode=0o750, exist_ok=True)
+        self._directory(self.root)
+
+    def _directory(self, path):
+        owner = path.lstat()
+        if not stat.S_ISDIR(owner.st_mode) or owner.st_uid != 0 or owner.st_mode & 0o027:
+            raise RuntimeError("Unexpected portable profile directory permissions")
+        os.chown(path, 0, self.qemu_gid)
+        # mkdir's mode is filtered by the worker's umask. QEMU needs to
+        # traverse the directories, while the profile image stays private.
+        path.chmod(0o710)
+
+    def volume(self, account, qmp_path, agent_path, *, bus, verify_owner):
+        if type(account) is not int or account < 1:
+            raise ValueError("Expected an authorized catalog account ID")
+        directory = self.root / str(account)
+        with (self.root / ".profiles.lock").open("a") as lock:
+            fcntl.flock(lock, fcntl.LOCK_EX)
+            if not directory.exists():
+                if shutil.disk_usage(self.root).free < PROFILE_MIN_FREE_BYTES:
+                    raise RuntimeError("Insufficient space for a new Windows profile volume")
+                with TemporaryDirectory(prefix=".creating-", dir=self.root) as temporary:
+                    seed = Path(temporary) / "profile"
+                    seed.mkdir(mode=0o750)
+                    self._directory(seed)
+                    image = seed / "profile.qcow2"
+                    subprocess.run(["qemu-img", "create", "-q", "-f", "qcow2",
+                                    str(image), str(PROFILE_VOLUME_BYTES)],
+                                   check=True, timeout=20)
+                    os.chown(image, self.qemu_uid, self.qemu_gid)
+                    image.chmod(0o600)
+                    marker = seed / "volume-id"
+                    marker.write_text(str(uuid4()) + "\n")
+                    marker.chmod(0o600)
+                    (seed / "initialization-pending").touch(mode=0o600)
+                    seed.rename(directory)
+            self._directory(directory)
+            volume_id = UUID((directory / "volume-id").read_text().strip())
+            image = directory / "profile.qcow2"
+            if image.lstat().st_uid != self.qemu_uid:
+                raise RuntimeError("The profile is owned by a different QEMU account")
+            pending = directory / "initialization-pending"
+            if pending.exists() and (not stat.S_ISREG(pending.lstat().st_mode) or pending.stat().st_uid != 0):
+                raise RuntimeError("Unexpected portable profile initialization marker")
+            return WindowsProfileVolume(qmp_path, agent_path, image, volume_id, bus=bus,
+                verify_owner=verify_owner, pending_init=pending if pending.exists() else None)

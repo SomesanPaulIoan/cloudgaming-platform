@@ -18,7 +18,9 @@ import time
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from staging_egress import SteamEgress
+from staging_topology import RIG_SLOTS
 from windows_seat_storage import SeatStorage
+from windows_storage import AUXILIARY_BYTES, host_reserve, qcow_measure
 
 RIG = "paul-ioan-somesan-rig-ai-2"
 MICROSOFT_LTSC_EN_US = "67cec5865eaa037a72ddc633a717a10a2bed50778862267223ddb9c60ef5da68"
@@ -36,9 +38,9 @@ def check_iso(path, expected):
     return path
 
 
-def qmp_command(sock, command, arguments=None):
+def qmp_command(sock, command, arguments=None, *, timeout=3):
     with socket.socket(socket.AF_UNIX) as channel:
-        channel.settimeout(3)
+        channel.settimeout(timeout)
         channel.connect(str(sock))
         with channel.makefile("rwb", buffering=0) as io:
             json.loads(io.readline())
@@ -63,11 +65,12 @@ def wait_socket(sock, process):
 
 
 @contextmanager
-def qa_uplink():
+def qa_uplink(*, client_build=False):
     route = json.loads(subprocess.check_output(["ip","-4","-j","route","get","1.1.1.1"]))
     if len(route) != 1 or route[0].get("dev") != "eno1":
         raise RuntimeError("Unexpected Rig 2 uplink")
-    egress = SteamEgress(uuid4(), IPv4Network("172.31.254.240/30"), "eno1",
+    network = "172.31.254.244/30" if client_build else "172.31.254.240/30"
+    egress = SteamEgress(uuid4(), IPv4Network(network), "eno1",
                          tuple(map(IPv4Address, ("31.97.46.227", "82.29.168.56", "192.168.1.136"))))
 
     def privileged(args, **kwargs):
@@ -84,13 +87,23 @@ def qa_uplink():
 
 
 def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=False,
-        guest_devices=False, vfio_slot_01=False, seat_release=None, hyperv_clock=False):
+        guest_devices=False, vfio_slot_01=False, seat_release=None, hyperv_clock=False, client_build=False,
+        readonly_library=None, vfio_bdf=None):
     if socket.gethostname().split(".")[0] != RIG or os.getuid() == 0:
         raise RuntimeError("Use the unprivileged development account on Rig 2")
+    if vfio_bdf is not None:
+        selected_gpu = RIG_SLOTS["rig2"].get(vfio_bdf)
+        if vfio_slot_01 or not client_build or not selected_gpu or selected_gpu.quarantine_reason:
+            raise ValueError("Expected one eligible GPU for an isolated client image")
+        vfio_slot_01 = True
+    gpu_bdf = vfio_bdf or "0000:01:00.0"
+    gpu_group = RIG_SLOTS["rig2"][gpu_bdf].group
     if hyperv_clock and not (resume and vfio_slot_01 and qa_egress and guest_devices and not seat_release):
         raise ValueError("Clock selection is restricted to the existing private Windows QA seat")
     if qa_egress and not resume:
         raise ValueError("Egress is reserved for the installed QA guest")
+    if client_build and not (resume and qa_egress and guest_devices and not seat_release):
+        raise ValueError("Client image preparation requires an installed isolated builder")
     os.umask(0o077)
     media = check_iso(media, MICROSOFT_LTSC_EN_US)
     virtio = check_iso(virtio, virtio_hash)
@@ -111,6 +124,9 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
     committed = disk.stat().st_blocks * 512 if resume and not seat_release else 0
     remaining = max(0, 100 * 1024**3 - committed)
     reserve = free.total // 5
+    if not resume:
+        reserve = host_reserve(free.total, windows=True) + AUXILIARY_BYTES
+        remaining = qcow_measure(96 * 1024**3)
     if preserve_gta_install:
         if gta_install.is_symlink() or not gta_install.is_file():
             raise RuntimeError("Unexpected GTA install disk")
@@ -162,13 +178,18 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
     vfio = []
     if vfio_slot_01:
         if not (resume and qa_egress) or any(
-            (Path("/sys/bus/pci/devices") / f"0000:01:00.{fn}" / "driver").resolve(strict=True).name
+            (Path("/sys/bus/pci/devices") / f"{gpu_bdf[:-1]}{fn}" / "driver").resolve(strict=True).name
             != "vfio-pci" for fn in (0, 1)
         ):
             raise RuntimeError("Expected the prepared Rig 2 GPU and audio function on VFIO")
+        if client_build:
+            holder = subprocess.run(["sudo", "-n", "fuser", "-s", f"/dev/vfio/{gpu_group}"],
+                                    timeout=8, capture_output=True)
+            if holder.returncode != 1 or holder.stderr or holder.stdout:
+                raise RuntimeError("The dedicated Windows GPU is still owned")
         vfio = ["-device", "pcie-root-port,id=qa-gpu,chassis=1",
-                "-device", "vfio-pci,host=0000:01:00.0,bus=qa-gpu,addr=0.0,multifunction=on",
-                "-device", "vfio-pci,host=0000:01:00.1,bus=qa-gpu,addr=0.1"]
+                "-device", f"vfio-pci,host={gpu_bdf},bus=qa-gpu,addr=0.0,multifunction=on",
+                "-device", f"vfio-pci,host={gpu_bdf[:-1]}1,bus=qa-gpu,addr=0.1"]
     game_devices = []
     game_disk = workspace / "game-library/seat01-preparation.qcow2"
     if shared_games is not None:
@@ -190,9 +211,16 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
     if preserve_gta_install:
         game_devices += ["-drive", f"if=none,id=qa-gta-enhanced,format=qcow2,file={gta_install}",
                          "-device", "usb-storage,id=qa-gta-drive,drive=qa-gta-enhanced,bus=pcg-usb.0,serial=PCGQAGTA125"]
+    if readonly_library is not None:
+        library = readonly_library.resolve(strict=True)
+        if (not resume or not guest_devices or game_devices or library.stat().st_mode & 0o222
+                or not library.is_file() or "," in str(library) or "\n" in str(library)):
+            raise RuntimeError("Expected one prebuilt read-only library for the QA guest")
+        game_devices = ["-drive", f"if=none,id=games,format=qcow2,readonly=on,file={library}",
+                        "-device", "usb-storage,id=readonly-games,drive=games,bus=pcg-usb.0,serial=pcg-games"]
     audio_devices = ["-audiodev", "none,id=qa-audio", "-device", "ich9-intel-hda",
                      "-device", "hda-output,audiodev=qa-audio"] if vfio_slot_01 else []
-    network_scope = qa_uplink() if qa_egress else nullcontext()
+    network_scope = qa_uplink(client_build=client_build) if qa_egress else nullcontext()
     with tempfile.TemporaryDirectory(prefix="pcg-v2-qmp-") as temporary, network_scope as netns:
         sockets = Path(temporary)
         qmp, tpm_socket = sockets / "qmp", sockets / "tpm"
@@ -242,7 +270,7 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
                     str(transport), str(workspace / "guest-agent.sock"),
                 ])
                 wait_socket(workspace / "guest-agent.sock", agent_relay)
-            qmp_command(qmp,"cont")
+            qmp_command(qmp, "cont", timeout=90 if vfio_bdf else 25)
             for _ in range(0 if resume else 4):
                 time.sleep(1)
                 qmp_command(qmp,"send-key",{"keys":[{"type":"qcode","data":"ret"}]})
@@ -285,7 +313,10 @@ if __name__ == "__main__":
     cli.add_argument("--qa-egress",action="store_true")
     cli.add_argument("--guest-devices",action="store_true")
     cli.add_argument("--vfio-slot-01",action="store_true")
+    cli.add_argument("--vfio-bdf")
     cli.add_argument("--hyperv-clock", action="store_true")
+    cli.add_argument("--client-build", action="store_true")
+    cli.add_argument("--readonly-library", type=Path)
     cli.add_argument("--seat-release", nargs=4, metavar=("ROOT", "SESSION", "WINDOWS", "GAMES"))
     signal.signal(signal.SIGTERM,interrupted)
     raise SystemExit(run(**vars(cli.parse_args())))

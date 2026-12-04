@@ -1,5 +1,6 @@
 """Bridge the native Windows sender to its assigned customer WebRTC lease."""
 from contextlib import ExitStack
+from contextlib import suppress
 from threading import Event, Lock
 from time import monotonic
 from urllib.error import HTTPError
@@ -14,6 +15,7 @@ class WindowsMediaExchange:
         self.permit_media = permit_media
         self.closed = Event()
         self.media_permitted = Event()
+        self.replacing = Event()
         self.media = ExitStack()
         self.lock = Lock()
 
@@ -46,18 +48,35 @@ class WindowsMediaExchange:
         """Publish readiness only while the native sender verifies live media."""
         try:
             while not self.closed.is_set() and sender_alive():
-                self.request("poll")
-                if self.media_permitted.is_set() and media_verified():
+                row = self.request("poll")
+                if row["observed_frame"] and self.media_permitted.is_set() and media_verified():
                     self.request("ready")
                 self.closed.wait(2)
         finally:
             try:
                 self.close()
             finally:
-                self.request("revoke")
+                if not self.replacing.is_set():
+                    self.request("revoke")
 
     def close(self):
         self.closed.set()
         with self.lock:
             self.media_permitted.clear()
             self.media.close()
+
+    def handoff(self, phase, stop_sender):
+        """Rotate the lease only after the old sender and its UDP permission are gone."""
+        if self.closed.is_set():
+            raise SignalingConflict("Windows media has been closed")
+        self.replacing.set()
+        try:
+            self.close()
+            if stop_sender() is not True:
+                raise RuntimeError("The previous Windows sender did not stop")
+            result = self.request("select-phase", phase=phase)
+            return type(self)(self.call, result["generation"], self.permit_media)
+        except Exception:
+            with suppress(SignalingConflict):
+                self.request("revoke")
+            raise

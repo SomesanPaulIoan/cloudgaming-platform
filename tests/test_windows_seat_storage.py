@@ -78,6 +78,17 @@ class WindowsSeatStorageTest(unittest.TestCase):
         self.io(second / "games-overlay.qcow2", "read -P 0x33 0 4k")
         self.assertEqual(save.read_bytes(), b"private save")
 
+    def test_readonly_game_release_requires_only_a_system_overlay(self):
+        session = uuid4()
+        seat = self.storage.prepare("01", session, "base", "v1", readonly_games=True)
+        self.assertEqual((seat / "games-release").read_text(), "v1\n")
+        self.assertEqual(len(self.storage.report()["overlays"]), 1)
+        self.assertEqual(self.storage.prepare("01", session, "base", "v1", readonly_games=True), seat)
+        with self.assertRaises(ValueError):
+            self.storage.prepare("01", session, "base", "v1")
+        self.storage.reset_after_cleanup("01", session, cleanup_verified=True)
+        self.assertFalse(seat.exists())
+
     def test_profile_follows_user_between_slots_and_is_fenced_until_cleanup(self):
         user, other_user = uuid4(), uuid4()
         first, second = uuid4(), uuid4()

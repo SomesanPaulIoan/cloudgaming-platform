@@ -1,0 +1,248 @@
+"""Run an assigned catalog lease through the real Windows launcher and GOLDEN."""
+from contextlib import nullcontext
+import logging
+from time import monotonic
+from uuid import UUID
+
+from windows_display import prepare_display
+from windows_lease_network import WindowsLeaseNetwork
+from windows_pilot_signaling import SignalingConflict
+from windows_sender import WindowsSender, run_golden
+from windows_qemu import WindowsQemuLauncher
+from windows_warm_seat import WindowsHandoffCancelled
+
+
+LOG = logging.getLogger(__name__)
+
+
+class WindowsCatalogWorker:
+    def __init__(self, backend, worker, gpu, request, username, *, stopping, audio=False,
+                 gpu_scope=nullcontext, warm_runtime=None, cs2_worker=None):
+        self.backend = backend
+        self.worker = worker
+        self.gpu = gpu
+        self.request = request
+        self.username = username
+        self.stopping = stopping
+        self.audio = audio
+        self.gpu_scope = gpu_scope
+        self.warm_runtime = warm_runtime
+        self.cs2_worker = cs2_worker
+        self.next_health_check = 0
+
+    def serve(self, stop_event, wait_seconds=2):
+        """Poll for customer leases until the service is asked to stop."""
+        while not stop_event.is_set():
+            try:
+                pending = self.run_pending()
+            except OSError as exc:
+                # A controller/gateway restart is transient. Keep the verified
+                # images and worker process alive instead of rehashing them.
+                LOG.warning("Windows controller unavailable (%s); retrying", type(exc).__name__)
+                pending = False
+            if not pending:
+                stop_event.wait(wait_seconds)
+
+    def run_pending(self):
+        applications = sorted(self.warm_runtime.games) if self.warm_runtime is not None else [
+            app_id for app_id, worker in ((3240220, self.worker), (730, self.cs2_worker))
+            if worker is not None
+        ]
+        if self.warm_runtime is not None:
+            now = monotonic()
+            if now >= self.next_health_check:
+                self.warm_runtime.verify_owner()
+                self.next_health_check = now + 15
+            if not self.warm_runtime.seat.idle():
+                self.warm_runtime.seat.reconcile()
+                return False
+        pending = self.backend.request(self.gpu, "windows-pending", [], apps=applications)
+        if not pending:
+            return False
+        if self.warm_runtime is not None:
+            return self.run_warm_lease(pending)
+        with self.gpu_scope():
+            return self.run_lease(pending)
+
+    def run_lease(self, pending):
+        session = UUID(pending["id"])
+        generation = pending["generation"]
+        app_id = pending.get("app_id", 3240220)
+        def media(**payload):
+            return self.backend.windows_media(self.gpu, session, **payload)
+
+        def control(action, *args):
+            return self.backend.request(self.gpu, action, [str(session), *args])
+
+        if app_id not in (3240220, 730) or (app_id == 730 and (self.cs2_worker is None or pending["setup"])):
+            LOG.error("Unsupported Windows lease %s for Steam AppID %s on this slot", session, app_id)
+            control("stop")
+            control("finalize", "FAILED")
+            return True
+        worker = self.cs2_worker if app_id == 730 else self.worker
+
+        request = self.request(session)
+        media(operation="claim", generation=generation)
+        token = None
+        ready = False
+        try:
+            worker.launcher.resources.select_profile(session, pending["account_id"], pending["setup"])
+            for state in ("PREPARING_GPU", "CREATING_VM", "BOOTING_VM"):
+                control("advance", state)
+            token = worker.start(request)
+            if control("state") not in ("STOPPING", "CLEANING"):
+                control("advance", "PREPARING_STREAM")
+                runtime = worker.launcher.load_running(session, token)
+                network = WindowsLeaseNetwork(runtime, session)
+                sender = WindowsSender(runtime, self.username, request.slot.egress, app_id=app_id)
+                if app_id == 730:
+                    worker.launcher.start_windows_steam(session, token)
+
+                def launch_game():
+                    if app_id == 3240220:
+                        worker.launcher.start_windows_game(session, token)
+                    elif sender.launch_authenticated_game() not in ("CS2_LAUNCH_DISPATCHED", "ALREADY_LAUNCHING"):
+                        raise RuntimeError("Steam authentication was lost before the CS2 launch")
+
+                ready = run_golden(sender, network, media, generation,
+                    lambda: self.stopping() or control("state") in ("STOPPING", "CLEANING"),
+                    audio=self.audio, setup=pending["setup"],
+                    launch_game=launch_game)
+        except SignalingConflict:
+            LOG.info("Windows signaling ended for %s", session)
+        except Exception:
+            LOG.exception("Windows catalog lease %s failed", session)
+        finally:
+            control("stop")
+            if token is None:
+                token = next((owner for item, owner, _ in worker.leases.active()
+                              if item.session == session), None)
+            if token is not None and not worker.stop(session, token):
+                raise RuntimeError("Windows hardware remains fenced after lease cleanup")
+            control("finalize", "COMPLETED" if ready else "FAILED")
+        return True
+
+    def run_warm_lease(self, pending):
+        session = UUID(pending["id"])
+        generation = pending["generation"]
+        app_id = pending.get("app_id", 3240220)
+        warm = self.warm_runtime
+        if app_id not in (3240220, 730):
+            raise ValueError("Unsupported warm Windows catalog title")
+
+        def media(**payload):
+            return self.backend.windows_media(self.gpu, session, **payload)
+
+        def control(action, *args):
+            return self.backend.request(self.gpu, action, [str(session), *args])
+
+        def stopping():
+            return self.stopping() or control("state") in ("STOPPING", "CLEANING")
+
+        # Resolve the encrypted volume and seat identity first. A provisioning
+        # error must not consume a reservation or disturb the idle miner.
+        lease = warm.lease(session, pending["account_id"], pending["setup"], app_id)
+        media(operation="claim", generation=generation)
+        control("advance", "PREPARING_GPU")
+        ready = False
+
+        def cleanup():
+            control("stop")
+            return lease.cleanup()
+
+        def sync_profile():
+            if not hasattr(warm.profiles, "sync_push"):
+                return
+            try:
+                warm.profiles.sync_push(pending["account_id"])
+            except Exception:
+                # The replication layer keeps a dirty marker and retries before
+                # the next pull. Mining and session finalization must still
+                # proceed when the authority is temporarily unavailable.
+                LOG.exception("Portable profile %s will retry its authority push",
+                              pending["account_id"])
+
+        try:
+            with warm.seat.checkout(session, lease.volume, lease.username, cleanup,
+                                    enroll=lease.enroll,
+                                    after_detach=sync_profile):
+                try:
+                    if not stopping():
+                        # Keep the existing backend transition contract. The
+                        # seat is already running during both preparation stages.
+                        control("advance", "CREATING_VM")
+                        control("advance", "BOOTING_VM")
+                        sender, network = lease.prepare()
+                        if not stopping():
+                            control("advance", "PREPARING_STREAM")
+                            ready = run_golden(sender, network, media, generation, stopping,
+                                audio=self.audio, setup=pending["setup"], launch_game=lease.launch_game)
+                except SignalingConflict:
+                    LOG.info("Windows warm signaling ended for %s", session)
+                except Exception:
+                    LOG.exception("Windows warm lease %s failed", session)
+        except WindowsHandoffCancelled:
+            LOG.warning("Windows handoff %s was cancelled before profile attachment", session)
+            control("stop")
+        except Exception:
+            # Checkout can fail while a profile is attached or a miner is
+            # quiesced. Leave the slot fenced until its durable state is reconciled.
+            control("stop")
+            raise
+        control("finalize", "COMPLETED" if ready else "FAILED")
+        return True
+
+
+def prepare_catalog_guest(username, save_upstream, build, display_assets, *, story_mode=False):
+    def prepare(runtime, domain):
+        request = domain.request
+        started = monotonic()
+        sender = WindowsSender(runtime, username, request.slot.egress)
+        network = WindowsLeaseNetwork(runtime, request.session)
+        network.prepare()
+        sender.synchronize_clock()
+        if not sender.configure():
+            raise RuntimeError("The Windows guest did not configure its lease adapters")
+        if not getattr(runtime, "save_bridge_started", False):
+            runtime.uplink_cleanup.enter_context(network.saves(save_upstream))
+            runtime.save_bridge_started = True
+        network_ready = monotonic()
+        sender.install_capture_scripts(story_mode=story_mode)
+        if not getattr(runtime, "display_ready", False):
+            prepare_display(runtime, display_assets)
+            runtime.display_ready = True
+        display_ready = monotonic()
+        if runtime.windows_setup:
+            LOG.info("%s: Steam setup network %.1fs, capture and display %.1fs",
+                     request.session, network_ready - started, display_ready - network_ready)
+            return
+        if not sender.mount_library(build):
+            raise RuntimeError("The Windows guest did not attach its Enhanced library")
+        library_ready = monotonic()
+        if not getattr(runtime, "gta_prerequisites_ready", False):
+            sender.prepare_gta_prerequisites()
+            runtime.gta_prerequisites_ready = True
+        LOG.info("%s: Windows network %.1fs, capture and display %.1fs, library %.1fs, GTA prerequisites %.1fs",
+                 request.session, network_ready - started, display_ready - network_ready,
+                 library_ready - display_ready, monotonic() - library_ready)
+
+    return prepare
+
+
+def prepare_cs2_guest(username, build, digest, display_assets):
+    def prepare(runtime, domain):
+        request = domain.request
+        sender = WindowsSender(runtime, username, request.slot.egress, app_id=730)
+        WindowsLeaseNetwork(runtime, request.session).prepare()
+        sender.synchronize_clock()
+        if not sender.configure():
+            raise RuntimeError("The Windows guest did not configure the CS2 network")
+        sender.install_capture_scripts()
+        if not sender.mount_library(build, executable_sha256=digest, stop_steam_only=True):
+            raise RuntimeError("Steam did not release the CS2 library before attachment")
+        WindowsQemuLauncher.attach_cs2_library(runtime, request.session)
+        if not sender.mount_library(build, executable_sha256=digest):
+            raise RuntimeError("The Windows guest did not verify the CS2 library")
+        prepare_display(runtime, display_assets)
+
+    return prepare

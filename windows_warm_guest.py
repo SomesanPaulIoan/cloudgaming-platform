@@ -1,0 +1,354 @@
+"""Run the isolated Steam, GTA and Vault lifecycle on a persistent guest."""
+import json
+import logging
+from pathlib import Path
+from time import monotonic
+from uuid import UUID, uuid4
+
+from windows_interactive import SCRIPTS, WindowsInteractiveSeat
+from windows_lease_network import GUEST_SAVE_ENDPOINT
+from windows_save_qga import WindowsSaveQga, ready_agent
+from windows_sender import WindowsSender
+from windows_worker import WindowsGameCloseTimeout
+
+
+LOG = logging.getLogger(__name__)
+
+
+class WindowsWarmGuest:
+    def __init__(self, runtime, egress, verify_owner, issue_grant, username, games):
+        self.runtime = runtime
+        self.egress = egress
+        self.verify_owner = verify_owner
+        self.username_value = username
+        self.games = games
+        self.lease = None
+        self.vault = WindowsSaveQga(
+            self._runtime, issue_grant, verify_runtime=self._verify_runtime)
+
+    def username(self, account):
+        if type(account) is not int or account < 1:
+            raise ValueError("Expected an authorized catalog account ID")
+        if self.username_value is None:
+            raise ValueError("Expected a dedicated Windows customer account")
+        return self.username_value
+
+    def _runtime(self, session, token):
+        self.verify_owner()
+        if self.lease is None or (session, token) != (self.lease.session, self.lease.token):
+            raise RuntimeError("The Vault grant belongs to another Windows lease")
+        return self.runtime
+
+    def _verify_runtime(self, runtime, session, token):
+        if self._runtime(session, token) is not runtime:
+            raise RuntimeError("The Vault socket belongs to another Windows machine")
+
+    def enroll_account(self, account, password):
+        self.verify_owner()
+        username = self.username(account)
+        if not isinstance(password, str) or not 12 <= len(password) <= 256:
+            raise ValueError("Expected a stable portable seat password")
+        name = "Enable-QAPilotAutologon.ps1"
+        script = Path(__file__).with_name("guest") / "windows" / name
+        secret = SCRIPTS / f"enroll-secret-{uuid4().hex}.txt"
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            WindowsSaveQga._write(send, SCRIPTS / name, script.read_bytes())
+            WindowsSaveQga._write(send, secret, password.encode("utf-8"))
+        sender = WindowsSender(self.runtime, username, self.egress)
+        receipt = sender.invoke(rf"""
+try {{
+$user = Get-LocalUser -Name '{username}' -ErrorAction SilentlyContinue
+if (!$user) {{
+    $initial = [guid]::NewGuid().ToString('N') + 'Aa9!'
+    $user = New-LocalUser -Name '{username}' -Description 'CloudGaming managed seat' -PasswordNeverExpires `
+        -Password (ConvertTo-SecureString $initial -AsPlainText -Force)
+    Remove-Variable initial
+    try {{
+        Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $user
+    }} catch {{
+        Remove-LocalUser -SID $user.SID
+        throw
+    }}
+}} else {{
+    if (!$user.Enabled -or $user.SID -in @((Get-LocalGroupMember -SID 'S-1-5-32-544').SID)) {{
+        throw 'Unexpected account in the reserved CloudGaming namespace.'
+    }}
+    if ($user.Description -cne 'CloudGaming managed seat') {{
+        Set-LocalUser -Name '{username}' -Description 'CloudGaming managed seat'
+    }}
+}}
+$enrolled = & '{SCRIPTS / name}' -SeatUser '{username}' -PortablePasswordFile '{secret}' -EnrollPortableSeat -EnrollmentOnly
+if ($enrolled -ne 'CUSTOMER_ACCOUNT_ENROLLED') {{ throw 'The Windows user secret was not enrolled.' }}
+$key = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$($user.SID.Value)"
+$base = Join-Path $env:SystemDrive ('Users\' + $user.Name)
+if (!(Test-Path -LiteralPath $key) -or !(Test-Path -LiteralPath $base -PathType Container)) {{
+    'CUSTOMER_ACCOUNT_NEEDS_PROFILE'
+}} else {{
+    'CUSTOMER_ACCOUNT_ENROLLED'
+}}
+}} catch {{
+    'ACCOUNT_ENROLL_ERROR: ' + $_.Exception.Message
+}}
+finally {{
+    [IO.File]::Delete('{secret}')
+}}
+""")
+        if receipt.startswith("ACCOUNT_ENROLL_ERROR: "):
+            raise RuntimeError(receipt)
+        if receipt not in ("CUSTOMER_ACCOUNT_ENROLLED", "CUSTOMER_ACCOUNT_CREATED",
+                           "CUSTOMER_ACCOUNT_NEEDS_PROFILE"):
+            raise RuntimeError("Windows did not enroll the dedicated customer account")
+        return receipt != "CUSTOMER_ACCOUNT_ENROLLED"
+
+    def prepare(self, session, account, username, setup, app_id):
+        self.verify_owner()
+        if (self.lease is not None or not isinstance(session, UUID)
+                or type(setup) is not bool or username != self.username(account)):
+            raise RuntimeError("Expected an exclusive Windows customer account")
+        if app_id not in self.games:
+            raise ValueError("Unsupported warm Windows catalog title")
+        if app_id == 730 and setup:
+            raise RuntimeError("CS2 does not support the Windows setup mode")
+        lease_type = _CS2CustomerLease if app_id == 730 else _CustomerLease
+        self.lease = lease_type(self, session, account, username, setup, app_id=app_id)
+        return self.lease.prepare()
+
+    def launch_game(self, session, username, app_id):
+        self.verify_owner()
+        lease = self.lease
+        if (lease is None or (session, username) != (lease.session, lease.username)
+                or lease.app_id != app_id):
+            raise RuntimeError("Game launch belongs to another Windows lease")
+        return lease.launch_game()
+
+    def cleanup(self, session, account, username, setup, app_id):
+        self.verify_owner()
+        lease = self.lease
+        if lease is None:
+            return True
+        if ((session, account, username, setup, app_id) !=
+                (lease.session, lease.account, lease.username, lease.setup, lease.app_id)):
+            raise RuntimeError("Windows cleanup belongs to another lease")
+        lease.cleanup()
+        self.lease = None
+        return True
+
+
+class _CustomerLease:
+    def __init__(self, host, session, account, username, setup, *, app_id=3240220):
+        if app_id != 3240220:
+            raise ValueError("Expected a GTA customer lease")
+        self.host = host
+        self.session = session
+        self.account = account
+        self.username = username
+        self.setup = setup
+        self.app_id = app_id
+        self.token = uuid4()
+        self.sender = WindowsSender(host.runtime, username, host.egress)
+        self.interactive = WindowsInteractiveSeat(
+            username, lambda *_: self.sender.stop(),
+            home=r"P:\Profile\Windows",
+        )
+        self.save_seat = None
+        self.restore_verified = False
+        self.checkpoint_verified = False
+        self.launch_attempted = False
+
+    def prepare(self):
+        self.sender.install_capture_scripts(story_mode=True)
+        register = "Register-CustomerGtaTasks.ps1"
+        source = Path(__file__).with_name("guest") / "windows" / register
+        with ready_agent(self.host.runtime.sockets / "agent.sock") as send:
+            WindowsSaveQga._write(send, SCRIPTS / register, source.read_bytes())
+        self.sender.invoke(f"$ErrorActionPreference = 'Stop'; & '{SCRIPTS / register}' -SeatUser '{self.username}'")
+        if not self.setup:
+            spec = self.host.games[self.app_id]
+            if not self.sender.mount_library(spec["build"]):
+                raise RuntimeError("The Enhanced library did not mount")
+            if not getattr(self.host.runtime, "gta_prerequisites_ready", False):
+                self.sender.prepare_gta_prerequisites()
+                self.host.runtime.gta_prerequisites_ready = True
+            self.save_seat = self.host.vault.prepare(self.session, self.token,
+                self.interactive.profiles(self.session, self.token), GUEST_SAVE_ENDPOINT,
+                spec["build"])
+            receipt = self.save("Restore")
+            if (receipt.get("status") != "RESTORED" or type(receipt.get("count")) is not int
+                    or not 0 <= receipt["count"] <= 96):
+                raise RuntimeError("Windows did not verify the Vault restore")
+            self.restore_verified = True
+        return self.interactive.start_steam(self.host.runtime)
+
+    def save(self, action, *, active=False):
+        args = self.save_seat.args(action)
+        if action == "Checkpoint":
+            self.host.vault.refresh_grant(self.session, self.token)
+            args.append("-AllowActiveCheckpoint" if active else "-ClearCommittedLocalSaves")
+        return json.loads(self.host.vault.run_powershell(self.session, self.token, args))
+
+    def checkpoint(self, *, active=False):
+        receipt = self.save("Checkpoint", active=active)
+        if receipt.get("status") != "NO_LOCAL_SAVE" and (
+                receipt.get("status") != "COMMITTED" or str(UUID(receipt["id"])) != receipt["id"]):
+            raise RuntimeError("Windows did not verify the Vault checkpoint")
+
+    def launch_game(self):
+        if not self.restore_verified:
+            raise RuntimeError("GTA launch requires a verified Vault restore")
+        self.launch_attempted = True
+        if not self.interactive.start(self.session, self.token, self.host.runtime):
+            raise RuntimeError("Windows did not dispatch GTA")
+        return True
+
+    def cleanup(self):
+        if not self.sender.stop():
+            raise RuntimeError("The previous Windows sender is still active")
+        if self.launch_attempted:
+            runtime = self.host.runtime
+            try:
+                closed = self.interactive.stop(self.session, self.token, runtime)
+            except WindowsGameCloseTimeout:
+                if not self.restore_verified:
+                    raise
+                self.checkpoint(active=True)
+                closed = self.interactive.stop(self.session, self.token, runtime, force_close=True)
+            if not closed:
+                raise RuntimeError("Windows did not confirm GTA closure")
+        if self.restore_verified and not self.checkpoint_verified:
+            self.checkpoint()
+            self.checkpoint_verified = True
+        result = self.sender.invoke(rf"""
+$ErrorActionPreference = 'Stop'
+try {{
+$principal = Get-LocalUser -Name '{self.username}'
+$running = @(Get-CimInstance Win32_Process -Filter "Name = 'steam.exe' OR Name = 'steamwebhelper.exe'")
+foreach ($process in $running) {{
+    $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid
+    if ($owner.ReturnValue -ne 0 -or $owner.Sid -ne $principal.SID.Value) {{
+        throw 'Unexpected Steam process owner.'
+    }}
+}}
+if ($running.Count) {{
+    . '{SCRIPTS}\Get-CustomerSteamRoot.ps1'
+    $steam = Join-Path (Get-CustomerSteamRoot) 'steam.exe'
+    $signature = Get-AuthenticodeSignature -LiteralPath $steam
+    if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(CN|O)=Valve') {{
+        throw 'Expected the signed Steam client.'
+    }}
+    Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
+    [CustomerConsole]::Run($principal.SID.Value, $steam, '-shutdown', 0) | Out-Null
+    $until = [DateTime]::UtcNow.AddSeconds(35)
+    while (Get-Process -Name steam,steamwebhelper -ErrorAction SilentlyContinue) {{
+        if ([DateTime]::UtcNow -gt $until) {{ throw 'Steam did not exit.' }}
+        Start-Sleep -Milliseconds 500
+    }}
+}}
+$grant = 'C:\Program Files\CloudGaming\SaveSeats\{self.session}'
+if ([IO.Directory]::Exists($grant)) {{
+    [IO.File]::Delete((Join-Path $grant 'save-grant.txt'))
+}}
+'CUSTOMER_GUEST_CLOSED'
+}} catch {{
+    'CUSTOMER_CLEANUP_FAILED: ' + $_.Exception.GetType().Name
+}}
+""", command_timeout=50)
+        if result != "CUSTOMER_GUEST_CLOSED":
+            raise RuntimeError(f"Windows did not finish customer cleanup ({result})")
+
+
+class _CS2CustomerLease:
+    def __init__(self, host, session, account, username, setup, *, app_id):
+        if app_id != 730 or setup:
+            raise ValueError("Expected an installed CS2 customer lease")
+        self.host = host
+        self.session = session
+        self.account = account
+        self.username = username
+        self.setup = setup
+        self.app_id = app_id
+        self.sender = WindowsSender(host.runtime, username, host.egress, app_id=730)
+        self.interactive = WindowsInteractiveSeat(
+            username, lambda *_: self.sender.stop(),
+            home=r"P:\Profile\Windows",
+        )
+        self.launch_attempted = False
+
+    def prepare(self):
+        started = monotonic()
+        spec = self.host.games[self.app_id]
+        self.sender.install_capture_scripts()
+        scripts_ready = monotonic()
+        if not self.sender.mount_library(
+                spec["build"], executable_sha256=spec["executable_sha256"]):
+            raise RuntimeError("The CS2 library did not mount")
+        library_ready = monotonic()
+        result = self.interactive.start_steam(self.host.runtime)
+        LOG.info(
+            "CS2 lease %s timings: capture-scripts=%.2fs library=%.2fs steam=%.2fs",
+            self.session, scripts_ready - started, library_ready - scripts_ready,
+            monotonic() - library_ready)
+        return result
+
+    def launch_game(self):
+        self.launch_attempted = True
+        result = self.sender.launch_authenticated_game()
+        if result not in ("CS2_LAUNCH_DISPATCHED", "ALREADY_LAUNCHING"):
+            raise RuntimeError("Steam did not dispatch the CS2 launch")
+        return True
+
+    def cleanup(self):
+        if not self.sender.stop():
+            raise RuntimeError("The previous CS2 sender is still active")
+        if self.launch_attempted:
+            result = self.sender.invoke(rf"""
+$ErrorActionPreference = 'Stop'
+$principal = Get-LocalUser -Name '{self.username}'
+$game = 'G:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe'
+$targets = @(Get-CimInstance Win32_Process -Filter "Name='cs2.exe'")
+foreach ($process in $targets) {{
+    $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid
+    if ($process.SessionId -eq 0 -or $process.ExecutablePath -ne $game -or
+            $owner.ReturnValue -ne 0 -or $owner.Sid -ne $principal.SID.Value) {{
+        throw 'Unexpected CS2 process during cleanup.'
+    }}
+    Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
+}}
+$until = [DateTime]::UtcNow.AddSeconds(35)
+while (@(Get-CimInstance Win32_Process -Filter "Name='cs2.exe'").Count) {{
+    if ([DateTime]::UtcNow -gt $until) {{ throw 'CS2 did not exit.' }}
+    Start-Sleep -Milliseconds 500
+}}
+'CS2_GAME_CLOSED'
+""", command_timeout=50)
+            if result != "CS2_GAME_CLOSED":
+                raise RuntimeError(f"Windows did not close CS2 ({result})")
+        result = self.sender.invoke(rf"""
+$ErrorActionPreference = 'Stop'
+$principal = Get-LocalUser -Name '{self.username}'
+$running = @(Get-CimInstance Win32_Process -Filter "Name = 'steam.exe' OR Name = 'steamwebhelper.exe'")
+foreach ($process in $running) {{
+    $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid
+    if ($owner.ReturnValue -ne 0 -or $owner.Sid -ne $principal.SID.Value) {{
+        throw 'Unexpected Steam process owner.'
+    }}
+}}
+if ($running.Count) {{
+    . '{SCRIPTS}\Get-CustomerSteamRoot.ps1'
+    $steam = Join-Path (Get-CustomerSteamRoot) 'steam.exe'
+    $signature = Get-AuthenticodeSignature -LiteralPath $steam
+    if ($signature.Status -ne 'Valid' -or
+            $signature.SignerCertificate.Subject -notmatch '(CN|O)=Valve') {{
+        throw 'Expected the signed Steam client.'
+    }}
+    Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
+    [CustomerConsole]::Run($principal.SID.Value, $steam, '-shutdown', 0) | Out-Null
+    $until = [DateTime]::UtcNow.AddSeconds(35)
+    while (Get-Process -Name steam,steamwebhelper -ErrorAction SilentlyContinue) {{
+        if ([DateTime]::UtcNow -gt $until) {{ throw 'Steam did not exit.' }}
+        Start-Sleep -Milliseconds 500
+    }}
+}}
+'CS2_CUSTOMER_GUEST_CLOSED'
+""", command_timeout=50)
+        if result != "CS2_CUSTOMER_GUEST_CLOSED":
+            raise RuntimeError(f"Windows did not finish CS2 cleanup ({result})")

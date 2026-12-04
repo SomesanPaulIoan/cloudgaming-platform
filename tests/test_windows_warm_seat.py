@@ -1,0 +1,312 @@
+"""Check the warm handoff order and its failure fence."""
+import json
+from contextlib import nullcontext
+from ipaddress import IPv4Network
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
+from unittest import TestCase
+from unittest.mock import Mock, call, patch
+from uuid import uuid4
+
+from windows_catalog_worker import WindowsCatalogWorker
+from windows_warm_seat import WindowsHandoffCancelled, WindowsWarmSeat
+from windows_warm_guest import _CS2CustomerLease, _CustomerLease
+from windows_profile_volume import WindowsProfileVolume
+from windows_warm_runtime import WindowsWarmLease, WindowsWarmLibrary
+from windows_worker import WindowsGameCloseTimeout
+
+
+class WarmSeatTests(TestCase):
+    def setUp(self):
+        directory = TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        self.trace = Mock()
+        self.trace.cleanup.return_value = True
+        self.trace.share.return_value = True
+        self.seat = WindowsWarmSeat(Path(directory.name), Path(directory.name) / "agent.sock",
+                                    f"GPU-{uuid4()}", self.trace.verify, self.trace.share)
+        self.seat._miner = self.trace.miner
+        self.lease = uuid4()
+        self.seat.start_idle(uuid4(), 1)
+        self.trace.reset_mock()
+
+    def state(self):
+        return json.loads(self.seat.state_path.read_text())
+
+    def test_detaches_profile_before_resuming_idle_mining(self):
+        with self.seat.checkout(self.lease, self.trace.volume, "pcg-client", self.trace.cleanup,
+                                enroll=self.trace.enroll):
+            self.trace.game()
+        self.assertEqual(self.trace.mock_calls, [
+            call.miner("Quiesce", self.lease, 2),
+            call.enroll(),
+            call.volume.attach(),
+            call.volume.activate("pcg-client"),
+            call.game(),
+            call.cleanup(),
+            call.volume.detach(),
+        ])
+        self.assertEqual(self.state(), {
+            "revision": 3, "session": str(self.lease), "phase": "resuming"})
+        self.assertFalse(self.seat.idle())
+        self.seat._miner_receipt = Mock(
+            return_value={"outcome": "MINER_SHARE_ACCEPTED", "revision": 3})
+        self.assertFalse(self.seat.reconcile())
+        self.assertEqual(self.state()["phase"], "mining")
+        self.assertTrue(self.seat.reconcile())
+        self.assertEqual(self.state(), {"revision": 3, "phase": "idle"})
+        self.assertTrue(self.seat.idle())
+
+    def test_profile_replication_runs_only_after_volume_detach(self):
+        order = []
+        self.trace.volume.detach.side_effect = lambda: order.append("detach")
+        with self.seat.checkout(self.lease, self.trace.volume, "pcg-client", self.trace.cleanup,
+                                after_detach=lambda: order.append("sync")):
+            pass
+        self.assertEqual(order, ["detach", "sync"])
+        self.assertEqual(self.state()["phase"], "resuming")
+
+    def test_failed_cleanup_fences_out_the_next_lease(self):
+        self.trace.cleanup.return_value = False
+        with self.assertRaisesRegex(RuntimeError, "has not been cleaned"):
+            with self.seat.checkout(self.lease, self.trace.volume, "pcg-client", self.trace.cleanup):
+                pass
+        self.assertEqual(self.state()["phase"], "cleaning")
+        self.trace.volume.detach.assert_not_called()
+        self.assertEqual(self.trace.miner.call_args_list, [call("Quiesce", self.lease, 2)])
+        with self.assertRaisesRegex(RuntimeError, "not certified idle"):
+            with self.seat.checkout(uuid4(), self.trace.volume, "pcg-client", self.trace.cleanup):
+                self.fail("An incomplete handoff accepted a new lease")
+
+    def test_missing_pool_acknowledgement_keeps_seat_out_of_admission(self):
+        self.trace.share.return_value = False
+        with self.seat.checkout(self.lease, self.trace.volume, "pcg-client", self.trace.cleanup):
+            pass
+        self.seat._miner_receipt = Mock(
+            return_value={"outcome": "MINER_SHARE_PENDING", "revision": 3})
+        self.assertFalse(self.seat.reconcile())
+        self.assertFalse(self.seat.reconcile())
+        self.assertEqual(self.state()["phase"], "mining")
+        self.assertFalse(self.seat.idle())
+
+    @patch("windows_warm_seat.sleep")
+    def test_quiesce_retries_same_fence_once_before_attaching_profile(self, _sleep):
+        self.seat._miner = WindowsWarmSeat._miner.__get__(self.seat)
+        self.seat._miner_receipt = Mock(side_effect=[
+            TimeoutError(), {"outcome": "GPU_QUIESCED"}, {"outcome": "MINER_PROCESS_OBSERVED"},
+        ])
+        with self.seat.checkout(self.lease, self.trace.volume, "pcg-client", self.trace.cleanup):
+            self.trace.volume.attach.assert_called_once()
+        self.seat.reconcile()
+        self.assertEqual(self.seat._miner_receipt.call_args_list, [
+            call("Quiesce", self.lease, 2), call("Quiesce", self.lease, 2), call("Resume", self.lease, 3),
+        ])
+
+    @patch("windows_warm_seat.sleep")
+    def test_second_quiesce_timeout_keeps_profile_detached(self, _sleep):
+        self.seat._miner = WindowsWarmSeat._miner.__get__(self.seat)
+        self.seat._miner_receipt = Mock(side_effect=[
+            TimeoutError(), TimeoutError(), {"outcome": "MINER_PROCESS_OBSERVED"},
+        ])
+        with self.assertRaises(WindowsHandoffCancelled):
+            with self.seat.checkout(self.lease, self.trace.volume, "pcg-client", self.trace.cleanup):
+                self.fail("Checkout passed without a GPU receipt")
+        self.trace.volume.attach.assert_not_called()
+        self.assertEqual(self.seat._miner_receipt.call_args_list, [
+            call("Quiesce", self.lease, 2), call("Quiesce", self.lease, 2), call("Resume", self.lease, 3),
+        ])
+        self.assertEqual(self.state()["phase"], "idle")
+
+    @patch("windows_warm_seat.sleep")
+    @patch("windows_warm_seat.monotonic", side_effect=[0, 0, 0, 190, 190, 230])
+    def test_share_can_arrive_after_the_old_startup_deadline(self, _clock, _sleep):
+        self.seat._miner_receipt = Mock(side_effect=[
+            {"outcome": "MINER_SHARE_PENDING"},
+            {"outcome": "MINER_SHARE_PENDING"},
+            {"outcome": "MINER_SHARE_ACCEPTED"},
+        ])
+        self.assertTrue(self.seat._wait_for_share(self.lease, 2))
+        self.assertEqual(self.seat._miner_receipt.call_count, 3)
+
+
+class WarmCatalogHandoffTests(TestCase):
+    def test_non_idle_slot_reconciles_mining_before_accepting_work(self):
+        backend = Mock()
+        warm = Mock()
+        warm.games = {3240220: {}, 730: {}}
+        warm.seat.idle.return_value = False
+        warm.seat.reconcile.return_value = False
+        worker = WindowsCatalogWorker(backend, Mock(), str(uuid4()), Mock(), "pcg-client",
+                                      stopping=lambda: False, warm_runtime=warm)
+        self.assertFalse(worker.run_pending())
+        warm.seat.reconcile.assert_called_once_with()
+        backend.request.assert_not_called()
+
+    def test_safely_cancelled_handoff_releases_the_catalog_session(self):
+        backend = Mock()
+        warm = Mock()
+        warm.seat.checkout.side_effect = WindowsHandoffCancelled
+        gpu, session = str(uuid4()), str(uuid4())
+        worker = WindowsCatalogWorker(backend, Mock(), gpu, Mock(), "pcg-client",
+                                      stopping=lambda: False, warm_runtime=warm)
+        self.assertTrue(worker.run_warm_lease({
+            "id": session, "generation": 1, "account_id": 1, "setup": False,
+        }))
+        self.assertEqual(backend.request.call_args_list, [
+            call(gpu, "advance", [session, "PREPARING_GPU"]),
+            call(gpu, "stop", [session]),
+            call(gpu, "finalize", [session, "FAILED"]),
+        ])
+
+
+class WarmGameCleanupTests(TestCase):
+    def setUp(self):
+        self.trace = Mock()
+        self.trace.host.egress = IPv4Network("172.31.0.0/30")
+        self.lease = _CustomerLease(self.trace.host, uuid4(), 1, "pcg-a1", False)
+        self.lease.interactive = self.trace.interactive
+        self.lease.sender = self.trace.sender
+        self.lease.checkpoint = self.trace.checkpoint
+        self.lease.restore_verified = True
+        self.lease.launch_attempted = True
+        self.trace.sender.stop.return_value = True
+        self.trace.sender.invoke.return_value = "CUSTOMER_GUEST_CLOSED"
+        self.trace.interactive.stop.side_effect = [WindowsGameCloseTimeout("test"), True]
+        self.stop_args = (self.lease.session, self.lease.token, self.trace.host.runtime)
+
+    def test_checkpoints_before_force_and_verifies_saves_after_stop(self):
+        self.lease.cleanup()
+        self.assertEqual(self.trace.mock_calls[:5], [
+            call.sender.stop(),
+            call.interactive.stop(*self.stop_args),
+            call.checkpoint(active=True),
+            call.interactive.stop(*self.stop_args, force_close=True),
+            call.checkpoint(),
+        ])
+        self.assertTrue(self.lease.checkpoint_verified)
+
+    def test_failed_checkpoint_prevents_forced_closure(self):
+        self.trace.checkpoint.side_effect = RuntimeError("Vault unavailable")
+        with self.assertRaisesRegex(RuntimeError, "Vault unavailable"):
+            self.lease.cleanup()
+        self.trace.interactive.stop.assert_called_once_with(*self.stop_args)
+        self.trace.sender.invoke.assert_not_called()
+        self.assertFalse(self.lease.checkpoint_verified)
+
+
+class WarmMultiGameTests(TestCase):
+    def test_portable_password_is_stable_and_used_for_enrollment(self):
+        with TemporaryDirectory() as directory:
+            volume = object.__new__(WindowsProfileVolume)
+            volume.disk = Path(directory) / "profile.qcow2"
+            first = volume.seat_password()
+            self.assertEqual(first, volume.seat_password())
+            self.assertGreaterEqual(len(first), 12)
+            self.assertEqual((Path(directory) / "seat-password").stat().st_mode & 0o777, 0o600)
+
+        guest = Mock()
+        guest.enroll_account.return_value = False
+        volume = Mock()
+        volume.seat_password.return_value = "stable-seat-password"
+        lease = WindowsWarmLease(
+            SimpleNamespace(guest=guest), uuid4(), 1, "pcg-client",
+            volume, False, 730, None)
+        lease.enroll()
+        volume.seat_password.assert_called_once_with()
+        guest.enroll_account.assert_called_once_with(1, "stable-seat-password")
+
+    def test_warm_library_keeps_the_backing_chain_when_attached(self):
+        with TemporaryDirectory() as directory:
+            base = Path(directory) / "cs2.qcow2"
+            base.touch()
+            base.chmod(0o444)
+            image = {
+                "format": "qcow2",
+                "virtual-size": 128849018880,
+                "format-specific": {"data": {"corrupt": False}},
+            }
+            qmp = Mock()
+            with patch("windows_warm_runtime.subprocess.check_output",
+                       return_value=json.dumps(image).encode()), \
+                    patch("windows_warm_runtime.subprocess.run"), \
+                    patch("windows_warm_runtime.os.chown"), \
+                    patch.object(Path, "chmod"):
+                library = WindowsWarmLibrary(
+                    Path(directory) / "qmp.sock", Path(directory) / "agent.sock",
+                    base, app_id=730, writable=True, workspace=Path(directory),
+                    bus="warmusb.0", qemu_uid=123, qemu_gid=456,
+                    verify_owner=Mock(), qmp=qmp)
+                library.attach()
+
+            blockdev = qmp.call_args_list[0]
+            self.assertEqual(blockdev.args[:2], (Path(directory) / "qmp.sock", "blockdev-add"))
+            self.assertNotIn("backing", blockdev.args[2])
+            self.assertEqual(blockdev.args[2]["file"]["filename"], str(library.image))
+            self.assertTrue(qmp.call_args_list[1].args[2]["removable"])
+
+    def test_warm_lease_binds_profile_and_hotplugs_the_selected_game(self):
+        runtime = SimpleNamespace(
+            sockets=Path("/unused"), directory=Path("/unused"), active_session=None)
+        network = Mock()
+        network.saves.return_value = nullcontext()
+        guest = Mock()
+        guest.prepare.return_value = True
+        guest.cleanup.return_value = True
+        host = SimpleNamespace(
+            verify_owner=Mock(), idle_username="pcg-idle", runtime=runtime,
+            active_session=None, subnet=IPv4Network("172.31.22.0/30"),
+            guest=guest, save_upstream=Mock())
+        volume = Mock()
+        library = Mock()
+        lease = WindowsWarmLease(
+            host, uuid4(), 1, "pcg-client", volume, False, 730, library)
+
+        with patch("windows_warm_runtime.WindowsLeaseNetwork", return_value=network):
+            sender, returned = lease.prepare()
+
+        self.assertIs(returned, network)
+        self.assertEqual(sender.app_id, 730)
+        library.attach.assert_called_once_with()
+        volume.bind_user_profile.assert_called_once_with("pcg-client", bind=True)
+        volume.switch_console.assert_called_once_with(
+            "pcg-idle", "pcg-client", portable_target=True)
+        volume.verify_user_profile.assert_called_with("pcg-client", portable=True)
+        guest.prepare.assert_called_once_with(
+            lease.session, 1, "pcg-client", False, 730)
+
+        self.assertTrue(lease.cleanup())
+        library.detach.assert_called_once_with()
+        volume.switch_console.assert_called_with(
+            "pcg-client", "pcg-idle", portable_target=False)
+        volume.bind_user_profile.assert_called_with("pcg-client", bind=False)
+        guest.cleanup.assert_called_once_with(
+            lease.session, 1, "pcg-client", False, 730)
+
+    def test_cs2_warm_guest_uses_the_portable_steam_and_writable_overlay(self):
+        runtime = Mock()
+        sender = Mock()
+        sender.mount_library.return_value = True
+        interactive = Mock()
+        interactive.start_steam.return_value = True
+        game = {
+            "library": Path("/game/cs2.qcow2"),
+            "build": "27045800",
+            "executable_sha256": "a" * 64,
+            "writable": True,
+        }
+        host = SimpleNamespace(
+            runtime=runtime, egress=IPv4Network("172.31.22.0/30"), games={730: game})
+        lease = _CS2CustomerLease(
+            host, uuid4(), 1, "pcg-client", False, app_id=730)
+        lease.sender = sender
+        lease.interactive = interactive
+
+        self.assertTrue(lease.prepare())
+        sender.install_capture_scripts.assert_called_once_with()
+        sender.mount_library.assert_called_once_with(
+            "27045800", executable_sha256="a" * 64)
+        interactive.start_steam.assert_called_once_with(runtime)
+
+        sender.launch_authenticated_game.return_value = "CS2_LAUNCH_DISPATCHED"
+        self.assertTrue(lease.launch_game())

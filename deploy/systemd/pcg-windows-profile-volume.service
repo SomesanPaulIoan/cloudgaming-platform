@@ -1,0 +1,12 @@
+[Unit]
+Description=Encrypted storage for the private CloudGaming Windows profile
+After=local-fs.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'cryptsetup status pcg-windows-profile >/dev/null 2>&1 || cryptsetup open --key-file /etc/pcg-windows-profile.key /var/lib/pcg-windows-catalog/profile.luks pcg-windows-profile; mountpoint -q /var/lib/pcg-windows-catalog/profiles || mount -o nodev,nosuid,noexec /dev/mapper/pcg-windows-profile /var/lib/pcg-windows-catalog/profiles; chown root:kvm /var/lib/pcg-windows-catalog/profiles; chmod 0750 /var/lib/pcg-windows-catalog/profiles'
+ExecStop=/bin/sh -c 'mountpoint -q /var/lib/pcg-windows-catalog/profiles && umount /var/lib/pcg-windows-catalog/profiles || true; cryptsetup status pcg-windows-profile >/dev/null 2>&1 && cryptsetup close pcg-windows-profile || true'
+
+[Install]
+WantedBy=multi-user.target

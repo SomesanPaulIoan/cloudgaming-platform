@@ -1,0 +1,896 @@
+"""Run the pinned GOLDEN sender in the customer's limited interactive seat."""
+from base64 import b64encode
+from contextlib import suppress
+from hashlib import sha256
+from ipaddress import IPv4Network
+import logging
+import os
+import re
+from pathlib import Path
+from time import monotonic, sleep, time_ns
+
+from windows_interactive import SCRIPTS, launch_receipt, read_launch_receipt
+from windows_lease_network import GUEST_ADDRESS, MEDIA_MAC, WindowsLeaseNetwork
+from windows_media_exchange import WindowsMediaExchange
+from windows_pilot_signaling import SignalingConflict
+from windows_save_qga import POWERSHELL, WindowsSaveQga, powershell, ready_agent
+
+LOG = logging.getLogger(__name__)
+
+CS2_VIDEO_KBPS = frozenset((5000, 8000, 12000, 15000, 20000, 25000))
+CS2_AUDIO_KBPS = frozenset((64, 96, 128, 160, 192))
+CS2_AUDIO_FRAME_MS = frozenset((10, 20))
+CS2_PLAYOUT_MAX_MS = frozenset((0, 20, 30))
+WINDOWS_REDIST_ASSETS = {
+    "VC_redist.x86.exe": "0c09f2611660441084ce0df425c51c11e147e6447963c3690f97e0b25c55ed64",
+    "VC_redist.x64.exe": "cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b",
+    "directx_Jun2010_redist.exe": "053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b",
+}
+
+
+def cs2_media_profile():
+    """Read the CS2 canary controls without changing the GOLDEN defaults."""
+    values = {}
+    for name, default, allowed in (
+            ("PCG_CS2_VIDEO_KBPS", 5000, CS2_VIDEO_KBPS),
+            ("PCG_CS2_VIDEO_FEC_PERCENT", 10, (0, 10, 20)),
+            ("PCG_CS2_AUDIO_KBPS", 64, CS2_AUDIO_KBPS),
+            ("PCG_CS2_AUDIO_FRAME_MS", 20, CS2_AUDIO_FRAME_MS),
+            ("PCG_CS2_PLAYOUT_MAX_MS", 0, CS2_PLAYOUT_MAX_MS),
+            ("PCG_CS2_SEPARATE_AUDIO_SYNC", 0, (0, 1)),
+            ("PCG_CS2_WIDTH", 1920, (1920, 2560)),
+            ("PCG_CS2_HEIGHT", 1080, (1080, 1440))):
+        raw = os.environ.get(name, str(default))
+        if not raw.isdecimal() or int(raw) not in allowed:
+            raise ValueError(f"Invalid {name}")
+        values[name] = int(raw)
+    if (values["PCG_CS2_WIDTH"], values["PCG_CS2_HEIGHT"]) not in ((1920, 1080), (2560, 1440)):
+        raise ValueError("Unsupported CS2 resolution")
+    return values
+
+
+class WindowsSender:
+    def __init__(self, runtime, username, egress, *, app_id=3240220):
+        if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", username):
+            raise ValueError("Expected the limited Windows username")
+        if (not isinstance(egress, IPv4Network) or egress.prefixlen != 30
+                or not egress.subnet_of(IPv4Network("172.31.0.0/16"))):
+            raise ValueError("Expected the lease egress subnet")
+        self.runtime = runtime
+        self.username = username
+        self.egress = egress
+        if app_id not in (3240220, 730):
+            raise ValueError("Unsupported Windows catalog title")
+        self.app_id = app_id
+
+    def invoke(self, code, *, boot_timeout=20, command_timeout=25):
+        command = "$ErrorActionPreference='Stop';" + code
+        with ready_agent(self.runtime.sockets / "agent.sock", timeout=boot_timeout) as send:
+            return powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
+                                     "-Command", command], timeout=command_timeout)
+
+    def _ensure_script_bundle(self, names):
+        scripts = Path(__file__).with_name("guest") / "windows"
+        contents = {name: (scripts / name).read_bytes() for name in names}
+        identity = sha256(b"".join(
+            name.encode() + b"\0" + content for name, content in sorted(contents.items()))).hexdigest()
+        bundle = sha256("\0".join(sorted(names)).encode()).hexdigest()[:16]
+        marker = SCRIPTS / f"bundle-{bundle}.sha256"
+        name_list = ", ".join(f"'{name}'" for name in sorted(names))
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            current = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
+$root = '{SCRIPTS}'
+$names = @({name_list})
+$missing = @($names | Where-Object {{ !(Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf) }})
+$marker = '{marker}'
+if ($missing.Count -eq 0 -and (Test-Path -LiteralPath $marker -PathType Leaf)) {{
+    Get-Content -LiteralPath $marker -Raw
+}} else {{
+    'MISSING'
+}}
+"""], timeout=15)
+            if current.strip() != identity:
+                for name, content in contents.items():
+                    WindowsSaveQga._write(send, SCRIPTS / name, content)
+                WindowsSaveQga._write(send, marker, identity.encode("ascii"))
+
+    def _ensure_redistributables(self):
+        """Stage signed Microsoft runtimes in the guest once per system image."""
+        root = Path("/var/lib/pcg-windows-catalog/assets/redist")
+        assets = {}
+        for name, expected in WINDOWS_REDIST_ASSETS.items():
+            path = root / name
+            metadata = path.lstat()
+            content = path.read_bytes()
+            if (not path.is_file() or path.is_symlink() or metadata.st_mode & 0o022
+                    or sha256(content).hexdigest() != expected):
+                raise RuntimeError(f"Invalid Windows redistributable asset {name}")
+            assets[name] = content
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            bundle = SCRIPTS / "WindowsRedist"
+            powershell(send, ["-NoProfile", "-NonInteractive", "-Command",
+                              f"$null = [IO.Directory]::CreateDirectory('{bundle}')"], timeout=15)
+            for name, content in assets.items():
+                target = bundle / name
+                current = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
+if (Test-Path -LiteralPath '{target}' -PathType Leaf) {{
+    (Get-FileHash -LiteralPath '{target}' -Algorithm SHA256).Hash.ToLower()
+}}
+"""], timeout=30)
+                if current.strip() != WINDOWS_REDIST_ASSETS[name]:
+                    WindowsSaveQga._write(send, target, content)
+
+    def synchronize_clock(self):
+        tolerance_ns = 5_000_000_000
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            if abs(send("guest-get-time", {}) - time_ns()) <= tolerance_ns:
+                return
+            send("guest-set-time", {"time": time_ns()})
+            if abs(send("guest-get-time", {}) - time_ns()) > tolerance_ns:
+                raise RuntimeError("The Windows guest clock did not synchronize with the host")
+
+    def configure(self):
+        egress_mac = self.runtime.egress_mac
+        if not egress_mac or not re.fullmatch(r"(?:[0-9a-f]{2}:){5}[0-9a-f]{2}", egress_mac):
+            raise ValueError("Invalid lease egress NIC")
+        result = self.invoke(rf"""
+try {{
+$managedMacs = @('{MEDIA_MAC.replace(":", "")}', '{egress_mac.replace(":", "")}')
+function Set-SeatNic($Mac, $Address, $Prefix, $Gateway) {{
+    $target = $Mac -replace '[:-]', ''
+    for ($attempt=0; $attempt -lt 12; ++$attempt) {{
+        $visible = @(Get-NetAdapter)
+        $adapters = @($visible | Where-Object {{ ($_.MacAddress -replace '[:-]', '') -eq $target }})
+        if ($adapters.Count) {{ break }}
+        if ($attempt -eq 1) {{ & "$env:SystemRoot\System32\pnputil.exe" /scan-devices | Out-Null }}
+        Start-Sleep -Seconds 1
+    }}
+    if ($adapters.Count -ne 1) {{
+        $hardware = @(Get-PnpDevice -PresentOnly | Where-Object {{
+            $_.InstanceId -like 'PCI\VEN_1AF4*' -and $_.FriendlyName -match 'Network|Ethernet'
+        }})
+        throw "Expected one lease adapter $Mac, found $($adapters.Count). Visible MACs: $($visible.MacAddress -join ','). VirtIO network devices: $($hardware.Status -join ',')."
+    }}
+    $index = $adapters[0].IfIndex
+    $ip = @{{InterfaceIndex=$index; AddressFamily='IPv4'; IPAddress=$Address; PolicyStore='ActiveStore'}}
+    if (!(Get-NetIPAddress @ip -ErrorAction SilentlyContinue)) {{
+        try {{ New-NetIPAddress @ip -PrefixLength $Prefix | Out-Null }}
+        catch {{
+            if (!(Get-NetIPAddress @ip -ErrorAction SilentlyContinue)) {{
+                $originalError = $_.Exception.Message
+                $removed = $false
+                $installed = @(Get-NetAdapter -IncludeHidden)
+                foreach ($store in @('PersistentStore', 'ActiveStore')) {{
+                    $lookup = @{{AddressFamily='IPv4'; IPAddress=$Address; PolicyStore=$store; IncludeAllCompartments=$true}}
+                    $entries = @(Get-NetIPAddress @lookup -ErrorAction SilentlyContinue)
+                    foreach ($entry in $entries) {{
+                        if ($store -eq 'ActiveStore' -and $entry.InterfaceIndex -eq $index) {{ continue }}
+                        $other = $installed | Where-Object IfIndex -eq $entry.InterfaceIndex
+                        if ($entry.InterfaceIndex -ne $index -and $other.Status -contains 'Up' -and
+                            ($other.MacAddress -replace '[:-]', '') -notin $managedMacs) {{
+                            throw 'The lease address is already in use by an unmanaged active adapter.'
+                        }}
+                        Remove-NetIPAddress @lookup -InterfaceIndex $entry.InterfaceIndex -Confirm:$false
+                        $removed = $true
+                    }}
+                }}
+                if (!$removed) {{ throw ('Lease address: ' + $originalError) }}
+                if (!(Get-NetIPAddress @ip -ErrorAction SilentlyContinue)) {{
+                    New-NetIPAddress @ip -PrefixLength $Prefix | Out-Null
+                }}
+            }}
+        }}
+    }}
+    if ($Gateway) {{
+        $route = @{{InterfaceIndex=$index; AddressFamily='IPv4'; DestinationPrefix='0.0.0.0/0';
+                   NextHop=$Gateway; PolicyStore='ActiveStore'}}
+        if (!(Get-NetRoute @route -ErrorAction SilentlyContinue)) {{
+            try {{ New-NetRoute @route | Out-Null }}
+            catch {{
+                if (!(Get-NetRoute @route -ErrorAction SilentlyContinue)) {{
+                    throw ('Lease default route: ' + $_.Exception.Message)
+                }}
+            }}
+        }}
+        Set-DnsClientServerAddress -InterfaceIndex $index -ServerAddresses @('1.1.1.1','9.9.9.9')
+    }}
+}}
+Set-SeatNic '{MEDIA_MAC.replace(':', '-')}' '{GUEST_ADDRESS}' 24 $null
+Set-SeatNic '{egress_mac.replace(':', '-')}' '{self.egress.network_address + 2}' 30 '{self.egress.network_address + 1}'
+'NETWORK_READY'
+}} catch {{
+    'WINDOWS_NETWORK_ERROR: ' + $_.Exception.Message
+}}
+""", boot_timeout=100, command_timeout=45)
+        if result.startswith("WINDOWS_NETWORK_ERROR: "):
+            raise RuntimeError(result)
+        return result == "NETWORK_READY"
+
+    def install_capture_scripts(self, *, story_mode=False):
+        names = ("Control-CustomerGta.ps1", "Get-CustomerStreamWindow.ps1", "QAPilotSendInput.cs",
+                 "PilotGst.cs", "Test-QAWebRtc.ps1", "Run-QAPilotInput.ps1", "Start-QAGame.ps1",
+                 "Get-CustomerSteamRoot.ps1", "Observe-CustomerWindow.ps1", "Start-CS2Gsi.ps1")
+        if self.app_id == 730:
+            # The on-demand golden predates these process and console owner checks.
+            names += ("Get-QAGameImage.ps1", "CustomerConsole.cs")
+        self._ensure_script_bundle(names)
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            mode = SCRIPTS / "story-mode"
+            if story_mode:
+                WindowsSaveQga._write(send, mode, b"Story Mode\n")
+            else:
+                powershell(send, ["-NoProfile", "-NonInteractive", "-Command",
+                                  f"[IO.File]::Delete('{mode}')"])
+
+    def prepare_gta_prerequisites(self):
+        name = "Prepare-GtaPrerequisites.ps1"
+        script = Path(__file__).with_name("guest") / "windows" / name
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            WindowsSaveQga._write(send, SCRIPTS / name, script.read_bytes())
+            command = f"try {{ & '{SCRIPTS / name}' }} catch {{ 'GTA_PREREQUISITES_ERROR: ' + $_.Exception.Message }}"
+            result = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                                       "RemoteSigned", "-Command", command], timeout=210)
+        if result.startswith("GTA_PREREQUISITES_ERROR: "):
+            raise RuntimeError(result)
+        if result != "GTA_PREREQUISITES_READY":
+            raise RuntimeError("The Windows guest did not verify the GTA prerequisites")
+
+    def observe(self):
+        result = self.invoke(rf"""
+if ({self.app_id} -eq 730 -or (Test-Path -LiteralPath '{SCRIPTS}\portable-steam')) {{
+    . '{SCRIPTS}\Get-CustomerSteamRoot.ps1'
+    $steamRoot = Get-CustomerSteamRoot
+    $manifestPath = '{SCRIPTS}\capture-executables.json'
+    $manifest = Get-Content -LiteralPath $manifestPath -Raw | ConvertFrom-Json
+    $paths = @{{steam='steam.exe'; steamwebhelper='bin\cef\cef.win64\steamwebhelper.exe'}}
+    $changed = $false
+    foreach ($name in $paths.Keys) {{
+        $candidate = Join-Path $steamRoot $paths[$name]
+        if (!(Test-Path -LiteralPath $candidate -PathType Leaf)) {{ continue }}
+        $file = Get-Item -LiteralPath $candidate -Force
+        if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) {{ throw 'Unexpected Steam binary link' }}
+        $hash = (Get-FileHash -LiteralPath $candidate).Hash
+        $entry = $manifest.PSObject.Properties[$name].Value
+        if (!$entry) {{ throw 'Expected an approved Steam capture manifest entry' }}
+        if ($entry.sha256 -ne $hash) {{
+            $signature = Get-AuthenticodeSignature -LiteralPath $candidate
+            if ($signature.Status -ne 'Valid' -or
+                $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)(?:CN|O)=Valve\b') {{
+                throw 'Steam portable update failed signature verification'
+            }}
+            $entry.sha256 = $hash
+            $changed = $true
+        }}
+    }}
+    if ($changed) {{
+        $next = $manifestPath + '.portable.new'
+        [IO.File]::WriteAllText($next, ($manifest | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
+        [IO.File]::Replace($next, $manifestPath, [NullString]::Value)
+    }}
+}}
+Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
+$seat = (Get-LocalUser -Name '{self.username}').SID.Value
+$action = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "{SCRIPTS}\\Observe-CustomerWindow.ps1" -AppId {self.app_id}'
+[CustomerConsole]::Run($seat, '{POWERSHELL}', $action, 45000)
+""", command_timeout=65)
+        if result not in ("10", "11", "12", "14", "15"):
+            raise RuntimeError("The customer window observer could not verify its configuration")
+        self.auth_window = {"11": "sign-in", "14": "steam-agreement", "15": "rockstar"}.get(result)
+        return "game" if result == "10" else "auth" if self.auth_window else None
+
+    def steam_authenticated(self):
+        return self.invoke(rf"""
+$seat = Get-LocalUser -Name '{self.username}'
+$state = Get-ItemProperty -LiteralPath ('Registry::HKEY_USERS\' + $seat.SID.Value + '\Software\Valve\Steam\ActiveProcess') -ErrorAction SilentlyContinue
+$steam = if ($state -and $state.pid) {{
+    Get-CimInstance Win32_Process -Filter ('ProcessId = ' + [int]$state.pid)
+}}
+. '{SCRIPTS}\Get-CustomerSteamRoot.ps1'
+$expected = Join-Path (Get-CustomerSteamRoot) 'steam.exe'
+if ($state -and $state.ActiveUser -and $steam -and $steam.SessionId -ne 0 -and
+    $steam.ExecutablePath -eq $expected -and
+    (Invoke-CimMethod -InputObject $steam -MethodName GetOwnerSid).Sid -eq $seat.SID.Value) {{
+    'AUTHENTICATED'
+}} else {{
+    'WAITING'
+}}
+""") == "AUTHENTICATED"
+
+    def game_running(self):
+        if self.app_id == 730:
+            result = self.invoke(rf"""
+$principal = Get-LocalUser -Name '{self.username}'
+Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
+if (![CustomerConsole]::IsOwnedBy($principal.SID.Value)) {{ 'CONSOLE_UNVERIFIED'; return }}
+. '{SCRIPTS}\Get-QAGameImage.ps1'
+$game = 'G:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe'
+foreach ($process in Get-CimInstance Win32_Process -Filter "Name='cs2.exe'") {{
+    if ($process.SessionId -ne 0 -and [QAGameImage]::Path($process.ProcessId) -eq $game -and
+        [QAGameImage]::OwnerSid($process.ProcessId) -eq $principal.SID.Value) {{ 'RUNNING'; return }}
+}}
+'NOT_RUNNING'
+""")
+            if result not in ("RUNNING", "NOT_RUNNING"):
+                raise RuntimeError("The CS2 process check could not verify the interactive Windows seat")
+            return result == "RUNNING"
+        return self.invoke(r"""
+$game = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
+if (Get-CimInstance Win32_Process -Filter "Name='GTA5_Enhanced.exe'" |
+    Where-Object { $_.SessionId -ne 0 -and $_.ExecutablePath -eq $game }) { 'RUNNING' }
+""") == "RUNNING"
+
+    def launch_authenticated_game(self, *, use_cs2_uri=False):
+        # Steam may discard the initial -applaunch while its sign-in window
+        # is open. Send the same launch command after Steam reports a user.
+        if self.app_id == 730:
+            if not self.steam_authenticated():
+                return "WAITING_FOR_STEAM"
+            if self.game_running():
+                return "ALREADY_LAUNCHING"
+            arguments = "steam://run/730" if use_cs2_uri else "-applaunch 730"
+            with ready_agent(self.runtime.sockets / "agent.sock") as send:
+                result = launch_receipt(send, rf"""
+$principal = Get-LocalUser -Name '{self.username}'
+. '{SCRIPTS}\Get-CustomerSteamRoot.ps1'
+$steam = Get-Item -LiteralPath (Join-Path (Get-CustomerSteamRoot) 'steam.exe')
+$signature = Get-AuthenticodeSignature -LiteralPath $steam.FullName
+if (($steam.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+    $signature.Status -ne 'Valid' -or
+    $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)(?:CN|O)=Valve\b') {{
+    throw 'The CS2 launcher requires a signed Steam executable.'
+}}
+Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
+[CustomerConsole]::Run($principal.SID.Value, $steam.FullName, '{arguments}', 0) | Out-Null
+'CS2_LAUNCH_DISPATCHED'
+""")
+            if result != "CS2_LAUNCH_DISPATCHED":
+                raise RuntimeError("Unexpected CS2 launch receipt")
+            return result
+        command = rf"""
+$principal = Get-LocalUser -Name '{self.username}'
+$registry = 'Registry::HKEY_USERS\' + $principal.SID.Value + '\Software\Valve\Steam\ActiveProcess'
+$active = Get-ItemProperty -LiteralPath $registry -ErrorAction SilentlyContinue
+if (!$active -or !$active.ActiveUser) {{ 'WAITING_FOR_STEAM'; return }}
+. '{SCRIPTS}\Get-CustomerSteamRoot.ps1'
+$console = Join-Path (Get-CustomerSteamRoot) 'logs\console_log.txt'
+$action = Get-Content -LiteralPath $console -Tail 100 -ErrorAction SilentlyContinue |
+    Where-Object {{ $_ -match 'GameAction \[AppID 3240220, ActionID \d+\]' }} | Select-Object -Last 1
+if ($action -match '^\[(?<when>\d{{4}}-\d{{2}}-\d{{2}} \d{{2}}:\d{{2}}:\d{{2}})\].*LaunchApp waiting for user response to ShowEula') {{
+    $when = [DateTime]::ParseExact($Matches.when,'yyyy-MM-dd HH:mm:ss',[Globalization.CultureInfo]::InvariantCulture)
+    if ((Get-Date) - $when -lt [TimeSpan]::FromSeconds(30)) {{ 'ALREADY_LAUNCHING'; return }}
+}}
+$launching = @(Get-Process | Where-Object ProcessName -in @(
+    'GTA5_Enhanced','GTA5_Enhanced_BE','PlayGTAV'
+))
+if ($launching | Where-Object {{
+    $_.SessionId -ne 0 -and $_.Path -in @(
+        'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe',
+        'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced_BE.exe',
+        'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\PlayGTAV.exe')
+}}) {{ 'ALREADY_LAUNCHING'; return }}
+$steam = Get-Item -LiteralPath (Join-Path (Get-CustomerSteamRoot) 'steam.exe')
+if ($steam.Attributes -band [IO.FileAttributes]::ReparsePoint) {{ throw 'Unexpected Steam executable.' }}
+$signature = Get-AuthenticodeSignature -LiteralPath $steam.FullName
+if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(CN|O)=Valve') {{
+    throw 'The installed Steam executable did not pass Valve signature verification.'
+}}
+Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
+$arguments = '-applaunch 3240220'
+if (Test-Path -LiteralPath '{SCRIPTS}\story-mode' -PathType Leaf) {{ $arguments += ' -nobattleye' }}
+[CustomerConsole]::Run($principal.SID.Value, $steam.FullName, $arguments, 0) | Out-Null
+'GTA_LAUNCH_DISPATCHED'
+"""
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            result = launch_receipt(send, command)
+        if result not in ("WAITING_FOR_STEAM", "ALREADY_LAUNCHING", "GTA_LAUNCH_DISPATCHED"):
+            raise RuntimeError("Unexpected post-authentication launch receipt")
+        return result
+
+    def cs2_launch_diagnostics(self):
+        """Report launch state without exporting Steam log lines or account data."""
+        return self.invoke(rf"""
+. '{SCRIPTS}\Get-CustomerSteamRoot.ps1'
+$root = Get-CustomerSteamRoot
+$library = 'G:\SteamLibrary'
+$vdf = Join-Path $root 'steamapps\libraryfolders.vdf'
+$registered = (Test-Path -LiteralPath $vdf) -and
+    (Select-String -LiteralPath $vdf -Pattern 'G:\\SteamLibrary' -SimpleMatch -Quiet)
+$manifest = Join-Path $library 'steamapps\appmanifest_730.acf'
+$state = 'missing'
+if (Test-Path -LiteralPath $manifest -PathType Leaf) {{
+    $match = [regex]::Match([IO.File]::ReadAllText($manifest), '"StateFlags"\s+"([0-9]{{1,9}})"')
+    $state = if ($match.Success) {{ $match.Groups[1].Value }} else {{ 'invalid' }}
+}}
+$count = @(Get-CimInstance Win32_Process -Filter "Name='cs2.exe'").Count
+$steamEvents = @(foreach ($name in @('console_log.txt','content_log.txt','gameprocess_log.txt')) {{
+    $path = Join-Path (Join-Path $root 'logs') $name
+    if (Test-Path -LiteralPath $path -PathType Leaf) {{
+        Get-Content -LiteralPath $path -Tail 160 |
+            Where-Object {{ $_ -match '(?i)(?:AppID|AppId=|App)\s*730\b' }}
+    }}
+}})
+$flags = @(if ($steamEvents -match 'disk write|read.only|access.denied|not writable') {{ 'storage' }}
+           if ($steamEvents -match 'update required|update queued|downloading|verifying|reconfiguring') {{ 'update' }}
+           if ($steamEvents -match 'no licenses|missing license|not owned') {{ 'license' }}
+           if ($steamEvents -match 'launch failed|failed to start|failed to launch') {{ 'launch-failed' }}
+           if ($steamEvents -match 'waiting for user response|ShowEula') {{ 'dialog' }}
+           if ($steamEvents -match 'adding process|process added|running application') {{ 'process-started' }})
+$connection = 'unknown'
+$connectionLog = Join-Path (Join-Path $root 'logs') 'connection_log.txt'
+if (Test-Path -LiteralPath $connectionLog -PathType Leaf) {{
+    $transition = Get-Content -LiteralPath $connectionLog -Tail 160 |
+        Where-Object {{ $_ -match 'Session Replaced|ConnectionDisconnected|LogOnCompleted' }} |
+        Select-Object -Last 1
+    if ($transition -match 'Session Replaced') {{ $connection = 'replaced' }}
+    elseif ($transition -match 'ConnectionDisconnected') {{ $connection = 'disconnected' }}
+    elseif ($transition -match 'LogOnCompleted') {{ $connection = 'logon-completed' }}
+}}
+"registered=$registered steam_state=$state cs2_processes=$count steam_events=$($steamEvents.Count) flags=$($flags -join ',') steam_connection=$connection"
+""")
+
+    def mount_library(self, game_build, *, executable_sha256=None, stop_steam_only=False):
+        if not re.fullmatch(r"[0-9]{1,15}", game_build):
+            raise ValueError("Expected the configured Enhanced build")
+        if self.app_id == 730:
+            if not isinstance(executable_sha256, str) or not re.fullmatch(r"[a-fA-F0-9]{64}", executable_sha256):
+                raise ValueError("Expected the pinned CS2 executable digest")
+            self._ensure_script_bundle((
+                "Test-CS2Library.ps1", "Prepare-CS2Library.ps1",
+                "Prepare-SteamCommonRedist.ps1",
+                "Get-CustomerSteamRoot.ps1", "cs2-27045800.acf",
+                "gamestate_integration_cloudgaming.cfg"))
+            self._ensure_redistributables()
+            seat = "" if self.runtime.game_readonly else f" -OverlaySeat '{self.username}'"
+            action = " -StopSteamOnly" if stop_steam_only else ""
+            result = self.invoke(
+                f"& '{SCRIPTS / 'Prepare-CS2Library.ps1'}' -Build '{game_build}' -ExecutableSha256 '{executable_sha256}'{seat}{action}",
+                command_timeout=100,
+            )
+            if re.fullmatch(r"CS2_LIBRARY_ERROR stage=[a-z-]+ type=[A-Za-z0-9]+", result):
+                raise RuntimeError(result)
+            expected = "CS2_STEAM_STOPPED" if stop_steam_only else "CS2_LIBRARY_READY"
+            if result != expected:
+                raise RuntimeError(
+                    f"CS2 library preparation returned {result or 'no receipt'}")
+            return True
+        seed = ""
+        if game_build == "25971420":
+            asset = Path(__file__).with_name("guest") / "windows" / f"gta-enhanced-{game_build}.acf"
+            manifest = asset.read_bytes()
+            if sha256(manifest).hexdigest() != "07fb2606b6182bb6008ecab9d9384727a09211251eb9e5932e43ba3a9546ad15":
+                raise RuntimeError("The sealed Enhanced manifest did not match its provenance")
+            seed = b64encode(manifest).decode("ascii")
+        result = self.invoke(rf'''
+try {{
+. '{SCRIPTS}\Get-CustomerSteamRoot.ps1'
+$steam = Get-CustomerSteamRoot
+$steamExe = Join-Path $steam 'steam.exe'
+$steamSignature = Get-AuthenticodeSignature -LiteralPath $steamExe
+if ($steamSignature.Status -ne 'Valid' -or $steamSignature.SignerCertificate.Subject -notmatch '(CN|O)=Valve') {{
+    throw 'The installed Steam executable did not pass Valve signature verification.'
+}}
+$principal = Get-LocalUser -Name '{self.username}'
+$runKey = [Microsoft.Win32.Registry]::Users.OpenSubKey(
+    ($principal.SID.Value + '\Software\Microsoft\Windows\CurrentVersion\Run'), $true)
+if ($runKey) {{
+    try {{
+        $autoStart = $runKey.GetValue('Steam')
+        if ($autoStart -and $autoStart -match ('^"?'+[regex]::Escape($steamExe)+'"?(?:\s|$)')) {{
+            $runKey.DeleteValue('Steam', $false)
+        }}
+    }} finally {{ $runKey.Dispose() }}
+}}
+if (Get-Process -Name steam -ErrorAction SilentlyContinue) {{
+    Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
+    [CustomerConsole]::Run($principal.SID.Value, $steamExe, '-shutdown', 0) | Out-Null
+    for ($attempt=0; $attempt -lt 15 -and (Get-Process -Name steam -ErrorAction SilentlyContinue); ++$attempt) {{
+        Start-Sleep -Seconds 1
+    }}
+    if (Get-Process -Name steam -ErrorAction SilentlyContinue) {{ throw 'Steam must be stopped during library setup.' }}
+}}
+for ($attempt=0; $attempt -lt 12; ++$attempt) {{
+    $library = @(Get-Volume -FileSystemLabel 'PCG-WIN-GAMES' -ErrorAction SilentlyContinue | Where-Object FileSystem -eq NTFS)
+    if ($library.Count -gt 1 -or ($library.Count -eq 1 -and $library[0].DriveLetter)) {{ break }}
+    Start-Sleep -Seconds 1
+}}
+if ($library.Count -ne 1 -or !$library[0].DriveLetter) {{ throw 'Missing or ambiguous Windows game volume.' }}
+$partition = Get-Partition -DriveLetter $library[0].DriveLetter
+$disk = Get-Disk -Number $partition.DiskNumber
+$nvme = $disk.BusType -eq 'NVMe' -and $disk.Model -eq 'QEMU NVMe Ctrl' -and
+    $disk.SerialNumber -cmatch '^pcg-games {{11}}_00000001\.$'
+$sata = $disk.BusType -eq 'SATA' -and $disk.SerialNumber.Trim() -eq 'pcg-games'
+$usb = $disk.BusType -eq 'USB' -and $disk.IsReadOnly -and
+    $disk.Model.Trim() -eq 'QEMU HARDDISK' -and $disk.SerialNumber.Trim() -eq 'pcg-games'
+if ($partition.IsBoot -or $partition.IsSystem -or !($nvme -or $sata -or $usb)) {{
+    throw 'The game volume does not belong to the leased library disk.'
+}}
+if ($library[0].DriveLetter -ne 'G') {{
+    if (Get-Volume -DriveLetter G -ErrorAction SilentlyContinue) {{ throw 'The game drive letter is already occupied.' }}
+    Set-Partition -InputObject $partition -NewDriveLetter G
+}}
+$manifest = 'G:\SteamLibrary\steamapps\appmanifest_3240220.acf'
+$game = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
+for ($attempt=0; $attempt -lt 30; ++$attempt) {{
+    if ([IO.File]::Exists($game)) {{ break }}
+    Start-Sleep -Seconds 1
+}}
+if (![IO.File]::Exists($game) -and !$disk.IsReadOnly) {{
+    try {{
+        $check = [IO.File]::OpenRead($game)
+        $check.Dispose()
+    }} catch {{
+        $failure = $_.Exception.GetBaseException()
+        if (($failure.HResult -band 65535) -eq 1392) {{
+            # Repair only the disposable game overlay after Windows reports
+            # filesystem corruption on the verified library disk.
+            $repair = Start-Process -FilePath "$env:SystemRoot\System32\chkdsk.exe" -ArgumentList 'G:', '/x', '/f' -PassThru -WindowStyle Hidden
+            if (!$repair.WaitForExit(45000)) {{
+                Stop-Process -InputObject $repair -Force
+                throw 'The Windows game-volume repair timed out.'
+            }}
+        }}
+    }}
+}}
+if (![IO.File]::Exists($game)) {{
+    $currentPartition = Get-Partition -DriveLetter G -ErrorAction SilentlyContinue
+    $volume = Get-Volume -DriveLetter G -ErrorAction SilentlyContinue
+    $locations = @('G:\SteamLibrary','G:\SteamLibrary\steamapps',
+        'G:\SteamLibrary\steamapps\common',
+        'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced')
+    $counts = foreach ($location in $locations) {{
+        if ([IO.Directory]::Exists($location)) {{
+            [IO.Directory]::GetFileSystemEntries($location).Length
+        }} else {{ 'missing' }}
+    }}
+    $direct = $volume.Path + $game.Substring(3)
+    try {{
+        $check = [IO.File]::OpenRead($game)
+        $check.Dispose()
+        $failure = 'read succeeded after retry'
+    }} catch {{ $failure = $_.Exception.GetBaseException().Message }}
+    throw "Enhanced executable not visible on disk $($currentPartition.DiskNumber), directory counts $($counts -join ','), volume path visible $([IO.File]::Exists($direct)). $failure"
+}}
+$existingManifest = Get-Item -LiteralPath $manifest -ErrorAction SilentlyContinue
+if ($existingManifest -and ($existingManifest.PSIsContainer -or
+    ($existingManifest.Attributes -band [IO.FileAttributes]::ReparsePoint))) {{
+    throw 'The Enhanced library manifest path is invalid.'
+}}
+$signature = Get-AuthenticodeSignature -LiteralPath $game
+if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)(?:CN|O)="?(?:Rockstar Games|Take-Two)') {{
+    throw 'The approved library does not contain a signed Rockstar executable.'
+}}
+$gameHash = (Get-FileHash -LiteralPath $game).Hash
+$content = if ($existingManifest) {{ [IO.File]::ReadAllText($manifest) }} else {{ '' }}
+$id = [regex]::Match($content, '"appid"\s+"([0-9]+)"').Groups[1].Value
+$build = [regex]::Match($content, '"buildid"\s+"([0-9]+)"').Groups[1].Value
+$approvedManifest = '{seed}'
+if (!$disk.IsReadOnly -and !$build -and $id -in @('', '3240220') -and $approvedManifest -and
+    $gameHash -eq 'b48e80f5fc899eb89e5dcc9f3b68e9551cc8dcfac78b2a940b207e569e9987ea') {{
+    # Repair only a missing build record in the disposable game overlay from
+    # the sealed library. A reported different build always fails validation.
+    $replacement = $manifest + '.pcg-' + [Guid]::NewGuid().ToString('N')
+    try {{
+        [IO.File]::WriteAllBytes($replacement, [Convert]::FromBase64String($approvedManifest))
+        if ($existingManifest) {{
+            [IO.File]::Replace($replacement, $manifest, [NullString]::Value)
+        }} else {{
+            [IO.File]::Move($replacement, $manifest)
+        }}
+    }} finally {{
+        if ([IO.File]::Exists($replacement)) {{ [IO.File]::Delete($replacement) }}
+    }}
+    $content = [IO.File]::ReadAllText($manifest)
+    $id = [regex]::Match($content, '"appid"\s+"([0-9]+)"').Groups[1].Value
+    $build = [regex]::Match($content, '"buildid"\s+"([0-9]+)"').Groups[1].Value
+}}
+if ($id -ne '3240220' -or $build -ne '{game_build}') {{
+    throw "The Enhanced manifest does not match approved build {game_build}. Observed build: '$build'."
+}}
+$pins = Join-Path '{SCRIPTS}' 'capture-executables.json'
+$current = Get-Content -LiteralPath $pins -Raw | ConvertFrom-Json
+$current | Add-Member -NotePropertyName steam -NotePropertyValue @{{sha256=(Get-FileHash -LiteralPath $steamExe).Hash}} -Force
+$current | Add-Member -NotePropertyName GTA5_Enhanced -NotePropertyValue @{{sha256=$gameHash}} -Force
+$pending = $pins + '.new'
+[IO.File]::WriteAllText($pending, ($current | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
+[IO.File]::Replace($pending, $pins, [NullString]::Value)
+$steamApps = Join-Path $steam 'steamapps'
+$null = [IO.Directory]::CreateDirectory($steamApps)
+$primary = $steam.Replace('\','\\')
+$folders = @"
+"libraryfolders"
+{{
+    "0"
+    {{
+        "path" "$primary"
+        "apps" {{}}
+    }}
+    "1"
+    {{
+        "path" "G:\\SteamLibrary"
+        "apps"
+        {{
+            "3240220" "0"
+        }}
+    }}
+}}
+"@
+[IO.File]::WriteAllText((Join-Path $steamApps 'libraryfolders.vdf'), $folders, [Text.UTF8Encoding]::new($false))
+'WINDOWS_LIBRARY_READY'
+}} catch {{
+    'WINDOWS_LIBRARY_ERROR: ' + $_.Exception.Message
+}}
+''', command_timeout=130)
+        if result.startswith("WINDOWS_LIBRARY_ERROR: "):
+            raise RuntimeError(result)
+        return result == "WINDOWS_LIBRARY_READY"
+
+    def start(self, phase, endpoint, audio=False):
+        if phase not in ("game", "auth") or not re.fullmatch(
+                r"http://10\.0\.2\.2:18751/[A-Za-z0-9_-]{32}/whip", endpoint):
+            raise ValueError("Unexpected customer media generation")
+        track = "-PilotDirectAudio" if audio and phase == "game" else "-PilotVideoOnly"
+        media = cs2_media_profile() if self.app_id == 730 and phase == "game" else {
+            "PCG_CS2_VIDEO_KBPS": 5000,
+            "PCG_CS2_VIDEO_FEC_PERCENT": 10,
+            "PCG_CS2_AUDIO_KBPS": 64,
+            "PCG_CS2_AUDIO_FRAME_MS": 20,
+            "PCG_CS2_PLAYOUT_MAX_MS": 0,
+            "PCG_CS2_SEPARATE_AUDIO_SYNC": 0,
+            "PCG_CS2_WIDTH": 1920,
+            "PCG_CS2_HEIGHT": 1080,
+        }
+        duration = 14700 if phase == "game" else 750
+        args = (f'-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "{SCRIPTS}\\Test-QAWebRtc.ps1" '
+                f'-Endpoint {endpoint} -GtaEnhanced -CustomerPhase {phase} -CustomerAppId {self.app_id} -PilotGameOnly '
+                f'-PilotDirectSender -PilotDataChannel -PilotLowDelay -PilotTrace -PilotStun {track} '
+                f'-PilotVideoKbps {media["PCG_CS2_VIDEO_KBPS"]} '
+                f'-PilotFecPercent {media["PCG_CS2_VIDEO_FEC_PERCENT"]} '
+                f'-PilotAudioKbps {media["PCG_CS2_AUDIO_KBPS"]} '
+                f'-PilotAudioFrameMs {media["PCG_CS2_AUDIO_FRAME_MS"]} '
+                f'-PilotPlayoutMaxMs {media["PCG_CS2_PLAYOUT_MAX_MS"]} '
+                f'{"-PilotSeparateAudioSync " if media["PCG_CS2_SEPARATE_AUDIO_SYNC"] else ""}'
+                f'-PilotWidth {media["PCG_CS2_WIDTH"]} '
+                f'-PilotHeight {media["PCG_CS2_HEIGHT"]} -DurationSeconds {duration}')
+        command = f"""
+$principal = Get-LocalUser -Name '{self.username}'
+if (!$principal.Enabled -or $principal.SID -in @((Get-LocalGroupMember -SID 'S-1-5-32-544').SID)) {{
+    throw 'Expected the limited customer seat.'
+}}
+Add-Type -Path '{SCRIPTS}\\CustomerConsole.cs'
+$id = [CustomerConsole]::Run($principal.SID.Value, '{POWERSHELL}', '{args}', 0)
+$media = Get-Process -Id $id -ErrorAction Stop
+[string]$id + ':' + $media.StartTime.ToFileTimeUtc()
+"""
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            result = launch_receipt(send, command, defer_read=self.app_id == 730)
+        if self.app_id == 730:
+            result = read_launch_receipt(lambda: ready_agent(self.runtime.sockets / "agent.sock", timeout=12), result)
+        if not re.fullmatch(r"[0-9]{1,10}:[0-9]{1,20}", result):
+            raise RuntimeError("Unverified Windows sender process identity")
+        self.runtime.windows_sender_process = tuple(map(int, result.split(":")))
+        return True
+
+    def process_check(self, action, *, timeout=25):
+        process = getattr(self.runtime, "windows_sender_process", None)
+        if process is None:
+            return False
+        pid, started = process
+        image_identity = (Path(__file__).with_name("guest") / "windows" / "Get-QAGameImage.ps1").read_text()
+        result = self.invoke(f"""
+function Test-Sender {{
+    param($Process)
+    if (!$Process) {{ return $false }}
+    try {{ return !$Process.HasExited -and $Process.StartTime.ToFileTimeUtc() -eq {started} }}
+    catch [InvalidOperationException] {{ return $false }}
+}}
+$media = Get-Process -Id {pid} -ErrorAction SilentlyContinue
+if (!(Test-Sender $media)) {{ 'ABSENT'; return }}
+{image_identity}
+$owner = [QAGameImage]::OwnerSid({pid})
+$image = [QAGameImage]::Path({pid})
+if (!(Test-Sender $media)) {{ 'ABSENT'; return }}
+if ($owner -ne (Get-LocalUser -Name '{self.username}').SID.Value -or
+    $image -ne '{POWERSHELL}') {{ 'OWNER_UNVERIFIED'; return }}
+{action}
+""", command_timeout=timeout)
+        if result not in ("ABSENT", "PRESENT"):
+            raise RuntimeError(f"Windows sender process verification failed: {result if result == 'OWNER_UNVERIFIED' else 'INVALID_RECEIPT'}")
+        return result == "PRESENT"
+
+    def alive(self):
+        return self.process_check("'PRESENT'")
+
+    def stop(self):
+        self.process_check("""
+if (!$media.WaitForExit(2500)) {
+    try { & taskkill.exe /F /T /PID $media.Id 2>$null | Out-Null }
+    finally {
+        if (!$media.WaitForExit(2500)) { throw 'The Windows sender process tree is still active.' }
+    }
+}
+'ABSENT'
+""", timeout=55)
+        self.runtime.windows_sender_process = None
+        return True
+
+
+def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping, *, audio=False, setup=False,
+               launch_game=None):
+    """Run the sender for an already restored/booting catalog lease."""
+    exchange = WindowsMediaExchange(call, generation, network.permit_media)
+    phase = None
+    verified_game = False
+    started = monotonic()
+    deadline = started + 240
+    next_launch_check = None
+    launch_attempts = 0
+    cs2_silent_dispatch = False
+    initial_launch_pending = not setup and launch_game is not None
+    next_steam_check = started
+    auth_windows_seen = set()
+    observer_timed_out = False
+    game_capture_retry_used = False
+    try:
+        while not stopping():
+            if phase == "lobby":
+                if not exchange.request("poll").get("launch_requested"):
+                    sleep(1)
+                    continue
+                waiting = exchange.request("select-phase", phase="game")
+                exchange = WindowsMediaExchange(call, waiting["generation"], network.permit_media)
+                launch_game()
+                phase = None
+                deadline = monotonic() + 240
+                launch_attempts = 0
+                cs2_silent_dispatch = False
+                game_capture_retry_used = False
+                next_launch_check = None
+            if setup and sender.steam_authenticated():
+                sleep(5)
+                return sender.steam_authenticated()
+            if initial_launch_pending and monotonic() >= next_steam_check:
+                if sender.steam_authenticated():
+                    launch_game()
+                    LOG.info("%s: Steam authentication verified, game launch dispatched",
+                             network.session)
+                    next_launch_check = monotonic() + 8
+                    initial_launch_pending = False
+                    deadline = monotonic() + 240
+                next_steam_check = monotonic() + 2
+            try:
+                target = sender.observe()
+            except TimeoutError:
+                if observer_timed_out or monotonic() >= deadline:
+                    raise
+                observer_timed_out = True
+                LOG.warning("%s: Windows window observation timed out, retrying once", network.session)
+                continue
+            observer_timed_out = False
+            if setup and target == "game":
+                raise RuntimeError("Unexpected game window during Steam setup")
+            if target == "auth" and sender.auth_window not in auth_windows_seen:
+                auth_windows_seen.add(sender.auth_window)
+                deadline = max(deadline, monotonic() + 180)
+            if target == "auth" and monotonic() >= deadline:
+                raise TimeoutError("Official Windows authentication timed out")
+            if not target:
+                if (not setup and not initial_launch_pending and next_launch_check is not None
+                        and launch_attempts < 2 and monotonic() >= next_launch_check):
+                    if sender.app_id == 730 and cs2_silent_dispatch:
+                        result = sender.launch_authenticated_game(use_cs2_uri=True)
+                    else:
+                        result = sender.launch_authenticated_game()
+                    if result in {"GTA_LAUNCH_DISPATCHED", "CS2_LAUNCH_DISPATCHED"}:
+                        launch_attempts += 1
+                        deadline = max(deadline, monotonic() + 90)
+                    LOG.info("%s: Windows game launch status %s", network.session, result)
+                    if result == "CS2_LAUNCH_DISPATCHED":
+                        try:
+                            report = sender.cs2_launch_diagnostics()
+                            LOG.info("%s: CS2 launch diagnostics %s", network.session, report)
+                            cs2_silent_dispatch = " cs2_processes=0 steam_events=0 " in report
+                        except (RuntimeError, TimeoutError, OSError):
+                            LOG.warning("%s: CS2 launch diagnostics unavailable", network.session)
+                    next_launch_check = monotonic() + 30
+                if monotonic() >= deadline:
+                    raise TimeoutError("No approved Windows authentication or game window appeared")
+                sleep(0.5)
+                continue
+            next_exchange = exchange.request("select-phase", phase=target)
+            exchange = WindowsMediaExchange(call, next_exchange["generation"], network.permit_media)
+            phase = target
+            capture_started = monotonic()
+            LOG.info("%s: selected %s window after %.1fs, media generation %s",
+                     network.session, phase, capture_started - started, exchange.generation)
+            retry_requested = False
+            with network.signal(exchange) as broker:
+                if not sender.start(phase, broker.endpoint, audio=audio):
+                    raise RuntimeError("Could not dispatch GOLDEN from the interactive seat")
+                cs2_game = sender.app_id == 730 and phase == "game"
+                media_started = last_media = monotonic()
+                generation_ready = False
+                sleep(1)
+                while not stopping():
+                    # The verified CS2 sender and browser already report media
+                    # activity. Keep polling them while Windows initializes CS2.
+                    if not cs2_game and not sender.alive():
+                        break
+                    if setup and sender.steam_authenticated():
+                        sleep(5)
+                        return sender.steam_authenticated()
+                    if phase == "auth" and initial_launch_pending and monotonic() >= next_steam_check:
+                        if sender.steam_authenticated():
+                            break
+                        next_steam_check = monotonic() + 2
+                    row = exchange.request("poll")
+                    connected = broker.media_connected()
+                    if connected:
+                        last_media = monotonic()
+                    if row.get("retry_requested"):
+                        LOG.info("%s: browser requested media retry for %s generation %s (answer=%s, UDP authorized=%s, sender connected=%s)",
+                                 network.session, phase, exchange.generation,
+                                 bool(row.get("answer")), exchange.media_permitted.is_set(), connected)
+                        retry_requested = True
+                        break
+                    if (phase == "game" and row["observed_frame"] and exchange.media_permitted.is_set()
+                            and connected):
+                        exchange.request("ready")
+                        if not verified_game:
+                            LOG.info("%s: first browser game frame after %.1fs in generation %s",
+                                     network.session, monotonic() - capture_started,
+                                     exchange.generation)
+                        verified_game = True
+                        generation_ready = True
+                    if cs2_game and (monotonic() - last_media >= 15 if generation_ready
+                                     else monotonic() - media_started >= 75):
+                        LOG.warning("%s: CS2 media deadline expired in generation %s (first frame=%s)",
+                                    network.session, exchange.generation, generation_ready)
+                        break
+                    if phase == "auth" and monotonic() >= deadline:
+                        raise TimeoutError("Official Windows authentication timed out")
+                    sleep(1)
+            if sender.app_id == 730 and stopping():
+                break
+            if not sender.stop():
+                raise RuntimeError("Could not stop the previous Windows sender")
+            if phase == "auth" and not stopping():
+                # Steam can hand off to another official dialog. Only the
+                # window observer may promote the session to game capture.
+                waiting = exchange.request("select-phase", phase="auth")
+                exchange = WindowsMediaExchange(call, waiting["generation"], network.permit_media)
+                if not initial_launch_pending:
+                    next_launch_check = monotonic() + 8
+            if phase == "game" and not retry_requested and not stopping():
+                if verified_game and not sender.game_running() and launch_game is not None:
+                    lobby = exchange.request("select-phase", phase="lobby")
+                    exchange = WindowsMediaExchange(call, lobby["generation"], network.permit_media)
+                    phase = "lobby"
+                elif not verified_game:
+                    row = exchange.request("poll")
+                    if game_capture_retry_used or row.get("offer") or not sender.game_running():
+                        break
+                    game_capture_retry_used = True
+                    deadline = max(deadline, monotonic() + 35)
+                    LOG.warning("%s: Game is still running after capture stopped before its offer, retrying once",
+                                network.session)
+                else:
+                    deadline = monotonic() + 90
+    except SignalingConflict:
+        # Closing the browser revokes the lease. Once a game frame was
+        # confirmed, that is a normal stop rather than a failed launch.
+        if not verified_game:
+            raise
+    finally:
+        try:
+            exchange.close()
+            try:
+                if not sender.stop():
+                    raise RuntimeError("Could not stop the Windows sender")
+            except (TimeoutError, ConnectionError):
+                if sender.app_id != 730:
+                    raise
+                LOG.warning("%s: CS2 sender could not be contacted during final VM cleanup", network.session)
+        finally:
+            with suppress(SignalingConflict):
+                exchange.request("revoke")
+    return verified_game
