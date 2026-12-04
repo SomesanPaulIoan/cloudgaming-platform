@@ -16,7 +16,8 @@ sau modificarea bazei de producție:
 - monitor extern independent.
 
 Commit software:
-`74945ac52825ed617ab5d19c59ee4b23023d1e32`.
+`5048aa460de414b5b9079c71bb5af32929341337`.
+Tag: `production-hardening-20261204`.
 
 ## Acces
 

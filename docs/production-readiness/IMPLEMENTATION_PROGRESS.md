@@ -64,6 +64,8 @@ validarea live.**
 - `4965ea6df6167394d19a0b00841f45dcbaf2806f` — baseline v2 și rapoarte audit.
 - `74945ac52825ed617ab5d19c59ee4b23023d1e32` — hardening acces, capacitate,
   incidente, waitlist și compensare.
+- `5048aa460de414b5b9079c71bb5af32929341337` — certificate alerts, loading
+  states și copy tehnic generic; tag `production-hardening-20261204`.
 
 ## Teste și rezultate
 
