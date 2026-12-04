@@ -221,11 +221,31 @@ class _CustomerLease:
 $ErrorActionPreference = 'Stop'
 try {{
 $principal = Get-LocalUser -Name '{self.username}'
-$running = @(Get-CimInstance Win32_Process -Filter "Name = 'steam.exe' OR Name = 'steamwebhelper.exe'")
+$running = $null
+for ($attempt = 0; $attempt -lt 5; ++$attempt) {{
+    try {{
+        $running = @(Get-CimInstance Win32_Process -Filter "Name = 'steam.exe' OR Name = 'steamwebhelper.exe'")
+        break
+    }} catch {{
+        if ($attempt -eq 4) {{ throw ('CIM process query failed: ' + $_.Exception.Message) }}
+        Start-Sleep -Seconds 1
+    }}
+}}
 foreach ($process in $running) {{
-    $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid
+    $owner = $null
+    for ($attempt = 0; $attempt -lt 3; ++$attempt) {{
+        try {{
+            $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid
+            break
+        }} catch {{
+            if ($attempt -eq 2) {{
+                throw ('Steam owner query failed for PID ' + $process.ProcessId + ': ' + $_.Exception.Message)
+            }}
+            Start-Sleep -Milliseconds 500
+        }}
+    }}
     if ($owner.ReturnValue -ne 0 -or $owner.Sid -ne $principal.SID.Value) {{
-        throw 'Unexpected Steam process owner.'
+        throw ('Unexpected Steam process owner for PID ' + $process.ProcessId + ' (rc=' + $owner.ReturnValue + ').')
     }}
 }}
 if ($running.Count) {{
@@ -249,7 +269,7 @@ if ([IO.Directory]::Exists($grant)) {{
 }}
 'CUSTOMER_GUEST_CLOSED'
 }} catch {{
-    'CUSTOMER_CLEANUP_FAILED: ' + $_.Exception.GetType().Name
+    'CUSTOMER_CLEANUP_FAILED: ' + $_.Exception.Message
 }}
 """, command_timeout=50)
         if result != "CUSTOMER_GUEST_CLOSED":
@@ -325,11 +345,31 @@ while (@(Get-CimInstance Win32_Process -Filter "Name='cs2.exe'").Count) {{
         result = self.sender.invoke(rf"""
 $ErrorActionPreference = 'Stop'
 $principal = Get-LocalUser -Name '{self.username}'
-$running = @(Get-CimInstance Win32_Process -Filter "Name = 'steam.exe' OR Name = 'steamwebhelper.exe'")
+$running = $null
+for ($attempt = 0; $attempt -lt 5; ++$attempt) {{
+    try {{
+        $running = @(Get-CimInstance Win32_Process -Filter "Name = 'steam.exe' OR Name = 'steamwebhelper.exe'")
+        break
+    }} catch {{
+        if ($attempt -eq 4) {{ throw ('CIM process query failed: ' + $_.Exception.Message) }}
+        Start-Sleep -Seconds 1
+    }}
+}}
 foreach ($process in $running) {{
-    $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid
+    $owner = $null
+    for ($attempt = 0; $attempt -lt 3; ++$attempt) {{
+        try {{
+            $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid
+            break
+        }} catch {{
+            if ($attempt -eq 2) {{
+                throw ('Steam owner query failed for PID ' + $process.ProcessId + ': ' + $_.Exception.Message)
+            }}
+            Start-Sleep -Milliseconds 500
+        }}
+    }}
     if ($owner.ReturnValue -ne 0 -or $owner.Sid -ne $principal.SID.Value) {{
-        throw 'Unexpected Steam process owner.'
+        throw ('Unexpected Steam process owner for PID ' + $process.ProcessId + ' (rc=' + $owner.ReturnValue + ').')
     }}
 }}
 if ($running.Count) {{

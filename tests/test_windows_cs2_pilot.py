@@ -248,29 +248,31 @@ class WindowsCS2PilotTests(TestCase):
         self.assertIn(b"OwnerSid(int pid)", files["Get-QAGameImage.ps1"])
         self.assertIn(b"IsOwnedBy(string seatSid)", files["CustomerConsole.cs"])
 
-    def test_all_configured_rig2_slots_are_available_to_the_allowlisted_cs2_account(self):
+    def test_all_configured_rig2_slots_are_available_to_every_approved_account(self):
         rig = "rig2"
         gta, c1, cs2 = (RIG_SLOTS[rig][bdf].uuid for bdf in
                         ("0000:01:00.0", "0000:c1:00.0", "0000:c2:00.0"))
         with patch.dict(os.environ, {
             "PCG_WINDOWS_CUSTOMER_STREAM": "1",
-            "PCG_WINDOWS_CUSTOMER_ACCOUNTS": "allowed,other",
-            "PCG_WINDOWS_CS2_ACCOUNT": "allowed",
+            # A stale deployment allowlist must not narrow commercial access.
+            "PCG_WINDOWS_CUSTOMER_ACCOUNTS": "1,157",
+            "PCG_WINDOWS_CS2_ACCOUNTS": "1,157",
             "PCG_WINDOWS_CUSTOMER_RIG": rig,
             "PCG_WINDOWS_CUSTOMER_GPUS": f"{gta},{c1},{cs2}",
         }, clear=True):
-            self.assertEqual(private_slots("allowed", 730), ())
-            self.assertEqual(private_slots("allowed", 3240220),
+            self.assertEqual(private_slots(200, 730), ())
+            self.assertEqual(private_slots(200, 3240220),
                              ((rig, gta), (rig, c1), (rig, cs2)))
             with patch.dict(os.environ, PCG_WINDOWS_CS2_BUILD="27045800"):
                 self.assertEqual(cs2_build(), "27045800")
-                self.assertEqual(private_slots("allowed", 730),
+                self.assertEqual(private_slots(200, 730),
                                  ((rig, gta), (rig, c1), (rig, cs2)))
-                self.assertEqual(private_slots("other", 730), ())
+                self.assertEqual(private_slots(201, 730),
+                                 ((rig, gta), (rig, c1), (rig, cs2)))
                 with patch.dict(os.environ, PCG_WINDOWS_CUSTOMER_GPUS=gta):
-                    self.assertEqual(private_slots("allowed", 730), ((rig, gta),))
+                    self.assertEqual(private_slots(200, 730), ((rig, gta),))
             with patch.dict(os.environ, PCG_WINDOWS_CS2_BUILD="27045800?"):
-                self.assertEqual(private_slots("allowed", 730), ())
+                self.assertEqual(private_slots(200, 730), ())
 
     def test_all_19_gpus_are_available_across_the_four_rigs(self):
         configured = {
@@ -279,8 +281,8 @@ class WindowsCS2PilotTests(TestCase):
         }
         environment = {
             "PCG_WINDOWS_CUSTOMER_STREAM": "1",
-            "PCG_WINDOWS_CUSTOMER_ACCOUNTS": "allowed,other",
-            "PCG_WINDOWS_CS2_ACCOUNTS": "allowed",
+            "PCG_WINDOWS_CUSTOMER_ACCOUNTS": "1,157",
+            "PCG_WINDOWS_CS2_ACCOUNTS": "1,157",
             "PCG_WINDOWS_CUSTOMER_RIGS": "rig1,rig2,rig3,rig4",
             "PCG_WINDOWS_CS2_BUILD": "27045800",
             **{f"PCG_WINDOWS_CUSTOMER_GPUS_{rig.upper()}": gpus
@@ -289,13 +291,13 @@ class WindowsCS2PilotTests(TestCase):
         expected = tuple((rig, slot.uuid) for rig in ("rig1", "rig2", "rig3", "rig4")
                          for slot in RIG_SLOTS[rig].values())
         with patch.dict(os.environ, environment, clear=True):
-            self.assertEqual(len(private_slots("allowed", 3240220)), 19)
-            self.assertEqual(private_slots("allowed", 3240220), expected)
-            self.assertEqual(private_slots("allowed", 730), expected)
-            self.assertEqual(private_slots("other", 730), ())
-            with patch.dict(os.environ, PCG_WINDOWS_PERSISTENT_ACCOUNTS="other"):
-                self.assertFalse(persistent_account("allowed"))
-                self.assertTrue(persistent_account("other"))
+            self.assertEqual(len(private_slots(200, 3240220)), 19)
+            self.assertEqual(private_slots(200, 3240220), expected)
+            self.assertEqual(private_slots(200, 730), expected)
+            self.assertEqual(private_slots(201, 730), expected)
+            with patch.dict(os.environ, PCG_WINDOWS_PERSISTENT_ACCOUNTS="201"):
+                self.assertFalse(persistent_account(200))
+                self.assertTrue(persistent_account(201))
 
     def test_windows_leases_on_all_rig2_catalog_slots_are_maintenance_exempt(self):
         from pathlib import Path

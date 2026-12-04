@@ -188,6 +188,10 @@ class WindowsCatalogWorker:
             # Checkout can fail while a profile is attached or a miner is
             # quiesced. Leave the slot fenced until its durable state is reconciled.
             control("stop")
+            try:
+                control("finalize", "FAILED")
+            except Exception:
+                LOG.exception("Could not report failed cleanup for %s", session)
             raise
         control("finalize", "COMPLETED" if ready else "FAILED")
         return True

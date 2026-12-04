@@ -20,7 +20,10 @@ def customer_media_endpoint(answer, peer, *, lan):
 def private_slots(account, app_id=3240220):
     if os.environ.get("PCG_WINDOWS_CUSTOMER_STREAM") != "1":
         return ()
-    if str(account) not in os.environ.get("PCG_WINDOWS_CUSTOMER_ACCOUNTS", "").split(","):
+    # Account approval is enforced once, fail-closed, by the authenticated
+    # application gate. Commercial catalog access must not depend on a second
+    # account allowlist kept in deployment configuration.
+    if type(account) is not int or account < 1:
         return ()
     rigs = tuple(filter(None, os.environ.get(
         "PCG_WINDOWS_CUSTOMER_RIGS",
@@ -28,13 +31,9 @@ def private_slots(account, app_id=3240220):
     ).split(",")))
     if not rigs or any(rig not in RIG_SLOTS for rig in rigs):
         return ()
-    cs2_accounts = os.environ.get(
-        "PCG_WINDOWS_CS2_ACCOUNTS",
-        os.environ.get("PCG_WINDOWS_CS2_ACCOUNT", ""),
-    ).split(",")
     if app_id not in (3240220, 730):
         return ()
-    if app_id == 730 and (not cs2_build() or str(account) not in cs2_accounts):
+    if app_id == 730 and not cs2_build():
         return ()
     result = []
     for rig in dict.fromkeys(rigs):

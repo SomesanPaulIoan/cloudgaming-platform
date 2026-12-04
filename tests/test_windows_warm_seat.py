@@ -54,6 +54,7 @@ class WarmSeatTests(TestCase):
             return_value={"outcome": "MINER_SHARE_ACCEPTED", "revision": 3})
         self.assertFalse(self.seat.reconcile())
         self.assertEqual(self.state()["phase"], "mining")
+        self.assertTrue(self.seat.idle())
         self.assertTrue(self.seat.reconcile())
         self.assertEqual(self.state(), {"revision": 3, "phase": "idle"})
         self.assertTrue(self.seat.idle())
@@ -79,7 +80,7 @@ class WarmSeatTests(TestCase):
             with self.seat.checkout(uuid4(), self.trace.volume, "pcg-client", self.trace.cleanup):
                 self.fail("An incomplete handoff accepted a new lease")
 
-    def test_missing_pool_acknowledgement_keeps_seat_out_of_admission(self):
+    def test_pending_pool_share_does_not_remove_game_capacity(self):
         self.trace.share.return_value = False
         with self.seat.checkout(self.lease, self.trace.volume, "pcg-client", self.trace.cleanup):
             pass
@@ -88,7 +89,7 @@ class WarmSeatTests(TestCase):
         self.assertFalse(self.seat.reconcile())
         self.assertFalse(self.seat.reconcile())
         self.assertEqual(self.state()["phase"], "mining")
-        self.assertFalse(self.seat.idle())
+        self.assertTrue(self.seat.idle())
 
     @patch("windows_warm_seat.sleep")
     def test_quiesce_retries_same_fence_once_before_attaching_profile(self, _sleep):

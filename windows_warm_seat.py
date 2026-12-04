@@ -110,7 +110,12 @@ $ErrorActionPreference='Stop'
         if not self.state_path.is_file():
             return False
         state = json.loads(self.state_path.read_text())
-        return state.get("phase") == "idle" and type(state.get("revision")) is int
+        # A running, fenced miner does not reduce commercial game capacity.
+        # The next checkout safely quiesces it before attaching a customer
+        # profile. Treating "mining" as busy caused healthy gaming slots to
+        # disappear from the catalog while they waited for a pool share.
+        return (state.get("phase") in ("idle", "mining")
+                and type(state.get("revision")) is int)
 
     def reconcile(self):
         """Advance post-lease mining without blocking session finalization."""
@@ -163,12 +168,12 @@ $ErrorActionPreference='Stop'
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             if self.state_path.exists():
                 raise RuntimeError("The warm seat already has a handoff record")
-            self._resume(operation, revision)
+            self._resume(operation, revision, require_share=False)
 
-    def _resume(self, operation, revision):
+    def _resume(self, operation, revision, *, require_share=True):
         self._record({"revision": revision, "session": str(operation), "phase": "resuming"})
         self._miner("Resume", operation, revision)
-        if self.wait_for_share(operation, revision) is not True:
+        if require_share and self.wait_for_share(operation, revision) is not True:
             raise RuntimeError("The miner has not confirmed a new pool share")
         self._record({"revision": revision, "phase": "idle"})
 
@@ -181,7 +186,8 @@ $ErrorActionPreference='Stop'
         with lock.open("a") as handle:
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             state = json.loads(self.state_path.read_text()) if self.state_path.exists() else {}
-            if state.get("phase") != "idle" or type(state.get("revision")) is not int:
+            if (state.get("phase") not in ("idle", "mining")
+                    or type(state.get("revision")) is not int):
                 raise RuntimeError("The warm seat is not certified idle")
             revision = state["revision"] + 1
             owned = {"revision": revision, "session": str(session), "phase": "preparing"}
@@ -189,7 +195,7 @@ $ErrorActionPreference='Stop'
             try:
                 self._miner("Quiesce", session, revision)
             except TimeoutError:
-                self._resume(session, revision + 1)
+                self._resume(session, revision + 1, require_share=False)
                 raise WindowsHandoffCancelled("Pearl did not confirm GPU release") from None
             if enroll is not None:
                 enroll()

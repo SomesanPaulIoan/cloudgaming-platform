@@ -105,6 +105,14 @@ class ReplicatedPortableProfiles(WindowsPortableProfiles):
             return True
         temporary = self.root / f".incoming-{account}-{uuid4().hex}"
         previous = self.root / f".previous-{account}-{uuid4().hex}"
+        # Seed the temporary tree from the current profile so rsync transfers
+        # only changed qcow2 blocks instead of copying multi-gigabyte data.
+        if target.is_dir():
+            temporary.mkdir(mode=0o700)
+            subprocess.run(
+                ["cp", "-a", "--reflink=auto", f"{target}/.", f"{temporary}/"],
+                check=True, timeout=120,
+            )
         self._rsync(
             f"{self.authority_user}@{self.authority_host}:{directory}/",
             f"{temporary}/", pull=True, rsync_path="sudo -n rsync",
@@ -138,8 +146,17 @@ class ReplicatedPortableProfiles(WindowsPortableProfiles):
         self._revision_path(account).chmod(0o600)
         incoming = self.authority / f".incoming-{self.rig}-{account}-{uuid4().hex}"
         destination = f"{self.authority_user}@{self.authority_host}:{incoming}/"
-        self._rsync(f"{source}/", destination, pull=False, rsync_path="sudo -n rsync")
         existing = self.authority / str(account)
+        seed = (
+            "set -e; "
+            f"if test -d {existing}; then cp -a --reflink=auto {existing} {incoming}; "
+            f"else mkdir -m 700 {incoming}; fi"
+        )
+        subprocess.run(
+            self._ssh("sudo", "-n", "bash", "-c", shlex.quote(seed)),
+            check=True, timeout=180,
+        )
+        self._rsync(f"{source}/", destination, pull=False, rsync_path="sudo -n rsync")
         previous = f"{incoming}.old"
         script = (
             "set -e; "
