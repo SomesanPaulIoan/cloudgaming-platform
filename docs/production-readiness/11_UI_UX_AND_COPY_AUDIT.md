@@ -1,10 +1,24 @@
 # 11 · UI/UX, loading screens și texte
 
+## Verificare după deployment — 2026-12-04
+
+- Copy public fără „pilot”, „beta”, „early access” sau „experimental”.
+- Dashboard desktop și mobil fără overflow orizontal la 390 px.
+- Cardurile GTA și CS2 încarcă artwork-ul real; un defect de stacking care
+  ascundea imaginile a fost corectat.
+- Mesajul de compensare distinge consumul zero de refund și afișează explicit
+  bonusul de o oră.
+- Capturi actuale:
+  `runtime/production-hardening-test/screenshots/dashboard-games.png`,
+  `dashboard-mobile.png`, `admin-dashboard.png` și
+  `compensation-message.png`.
+- Drepturile comerciale asupra artwork-ului rămân launch gate.
+
 ## Verdict
 
 Designul public are o identitate premium credibilă și este responsive. Problema principală nu este aspectul general, ci contradicția dintre „produs lansat” și textele/elementele de pilot, plus lipsa stărilor reale de loading, coadă și eroare.
 
-Scor UI/UX: **68/100**. Scor texte: **48/100**.
+Scor UI/UX: **78/100**. Scor texte: **90/100**.
 
 ## Testare vizuală
 

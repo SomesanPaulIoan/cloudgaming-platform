@@ -1,5 +1,23 @@
 # 05 · Timpi de pornire VM și joc
 
+## Actualizare production — 2026-12-04
+
+Release-ul Windows curent are 19/19 sloturi `idle`, cu heartbeat proaspăt, după
+al cincilea ciclu complet de oprire/pornire. Toate VM-urile au rămas pornite.
+
+O probă GTA reală a oferit următoarea defalcare parțială:
+
+| Etapă | Durată |
+|---|---:|
+| Request → `PREPARING_STREAM` | 126,27 s |
+| Warm preparation total | 75,85 s |
+| Până la fereastra joc aprobată | 77,7 s după warm preparation |
+| Cleanup până la `FAILED` terminal | 178,0 s |
+
+`PREPARING_STREAM` nu înseamnă gameplay. În această probă, browserul nu a primit
+primul cadru din cauza topologiei ICE locale. Obiectivele P50/P95 pentru
+time-to-play rămân neîndeplinite până la o probă WAN validă.
+
 ## Rezultat agregat din producție
 
 Ultimele 7 zile:

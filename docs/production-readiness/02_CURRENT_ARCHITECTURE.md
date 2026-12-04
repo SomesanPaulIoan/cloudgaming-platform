@@ -28,9 +28,9 @@ Există trei surse care trebuie reconciliate înainte de orice implementare:
 
 | Sursă | Rol | Problemă |
 |---|---|---|
-| `cloudgaming-v2` | dezvoltare, teste, player, worker Windows, release-uri | worktree foarte murdar; multe fișiere critique nu sunt versionate |
-| `private-cloud-gaming` | control plane public/privat, bază de date, plăți, ingress | niciun commit Git; fișiere staged și untracked |
-| `/opt/cloudgaming-windows-all-20261204T1443Z` | runtime Windows live pe 4 hosturi | pachet imuabil și verificat, dar trasabilitatea către un commit nu este completă |
+| `cloudgaming-v2` | dezvoltare, teste, player, worker Windows, release-uri | commit `b0383e0`; worktree curat |
+| `private-cloud-gaming` | control plane public/privat, bază de date, plăți, ingress | commit `69533fc`; worktree curat |
+| `/opt/cloudgaming-windows-all-20261204T2036Z` | runtime Windows live pe 4 hosturi | construit din `b0383e0`, 601 fișiere, SHA-256 verificat pe 4 hosturi |
 
 Nu se poate afirma că producția rulează exact codul testat din `cloudgaming-v2`. `app.py`, `browser_sessions.py`, `scheduling.py` și `schema.sql` diferă între worktree și checkout-ul live.
 
@@ -59,11 +59,14 @@ Nu se poate afirma că producția rulează exact codul testat din `cloudgaming-v
 ## Starea live observată
 
 - Rig 2 rulează 5 VM-uri Windows warm, câte 8 vCPU și 16 GiB.
-- Toate 19 plăci din fleet sunt legate la VM-uri warm și văd GPU-ul corect în guest.
+- Toate 19 plăci sunt legate la VM-uri warm pe pachetul Windows
+  `20261204T2036Z` și au heartbeat proaspăt după al cincilea ciclu.
 - Catalogul intern are 19 sloturi Windows `idle`, cu heartbeat proaspăt și ambele AppID-uri.
 - Nu există sesiune activă sau rezervare la momentul auditului.
-- Control plane-ul public are 153 conturi, 4 aprobări explicite, o aprobare neconfirmată și 148 conturi fără cerere de acces.
-- Baza conține 379 sesiuni istorice: 211 `COMPLETED` și 168 `FAILED`.
+- Baza are 160 conturi: 153 istorice plus 7 sintetice; 11 sunt `APPROVED` și
+  149 `PENDING`.
+- Baza conține 391 sesiuni, inclusiv testele sintetice; toate VM-urile erau
+  `idle` și nu exista sesiune activă la finalul auditului.
 - Serviciul legacy `pcg-rig-worker` primește HTTP 403 la advertisement.
 - `/health` răspunde 200; endpoint-urile anonime sensibile răspund 401/404.
 

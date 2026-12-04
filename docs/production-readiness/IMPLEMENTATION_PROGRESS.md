@@ -1,114 +1,193 @@
 # CloudGaming.ro — Implementation Progress
 
-Ultima actualizare: **2026-12-04**
+Ultima actualizare: **2026-12-04 21:00 UTC**
 
 ## Etapa curentă
 
-**Phase 1 — hardening software implementat în sursă; urmează staging și
-validarea live.**
+**Phase 7 — production qualification.** Codul de hardening este activ în
+producție, cele 19 VM-uri sunt pe release-ul Windows curent și catalogul este
+disponibil. Verdictul rămâne **NO-GO** până la dovada unui prim cadru video
+end-to-end printr-o rețea externă, testarea A→B→A, backup off-host și
+validarea juridică/licențele.
 
-## Taskuri finalizate
+## Release activ
 
-- Auditul inițial a fost aprobat pentru implementare.
-- Structura de raportare `docs/production-readiness/` există.
-- Backup local securizat și verificat prin `SHA256SUMS`.
-- Restaurare PostgreSQL în mediu izolat: `PASS`.
-- Comparație row counts backup/restore: `PASS`.
-- Extragere Save Vault: `PASS`.
-- Release Windows live identificat și legat de manifest SHA-256.
-- Scanare inițială de secrete: fără chei private sau tokenuri reale în
-  fișierele candidate la versionare; potrivirile rămase sunt variabile,
-  credențiale de test sau referințe la fișiere protejate.
-- Politica 19 GPU dinamice și bonusul de 60 minute a fost propagată în
-  documentele de capacitate, scoring, juridic și compensare.
-- Stare de acces fail-closed și aprobare individuală/bulk implementate.
-- Allowlist-urile comerciale de cont au fost eliminate din admission.
-- Capacitatea comercială nu mai are plafon artificial de 14 GPU-uri.
-- Waitlist, oferte de 10 minute, poziție și estimare implementate.
-- Rezervările pot fi pregătite înainte de start și retry pe hardware echivalent.
-- Ledgerul de compensare separă refundul, bonusul și plata.
-- Compensarea este tranzacțională, idempotentă și persistentă.
-- Incidente, dashboard de capacitate și stări GPU/VM implementate.
-- Alertare rig offline și rezolvare automată implementate.
-- Monitor extern independent implementat ca artefact deployment.
-- Migrații repetate pe clona dump-ului real: 5 conturi `APPROVED`, 148
-  `PENDING`.
+| Componentă | Versiune / dovadă |
+|---|---|
+| Control plane | commit `69533fc`, tag `production-hardening-20261204-r4-control-plane` |
+| Windows worker source | commit `b0383e0`, pe `cloudgaming-v2` |
+| UI compensation/artwork | commit `69533fc`, pe `master` |
+| Audit / release tag v2 | `production-hardening-20261204-r4` |
+| Pachet Windows | `/opt/cloudgaming-windows-all-20261204T2036Z` |
+| Symlink live | `/opt/cloudgaming-windows-all-current` → pachetul de mai sus |
+| Manifest pachet | `f02bc1c93ad73b6410efc713af72181807f6feff63c2f50442dfd34b6600b296` |
+| Fișiere manifest | 601, verificate SHA-256 pe toate cele 4 hosturi |
 
-## Taskuri în lucru
+Pachetul include explicit `windows-redist/VC_redist.x86.exe`,
+`VC_redist.x64.exe` și `directx_Jun2010_redist.exe`. Fișierele și directoarele
+sunt deținute de `root`, iar fișierele sunt read-only.
 
-- Staging și validarea hardware a commit-ului de hardening.
+## Migrații aplicate în producție
 
-## Taskuri rămase
+```text
+migrations/account-access-status.sql
+migrations/incidents-and-compensation.sql
+migrations/session-not-started-compensation.sql
+migrations/waitlist.sql
+migrations/asset-health.sql
+migrations/session-startup-metrics.sql
+```
 
-- Deployment în staging și validarea pe release-ul curent.
-- Copie off-host criptată a backup-ului și test de restaurare din aceasta.
-- Benchmark WAN, startup, cleanup și 19 sesiuni simultane.
-- Test A→B→A pe hardware real.
-- Chaos tests aprobate și test de restaurare completă.
+Migrațiile sunt additive și au fost reaplicate idempotent. Regula
+`SESSION_NOT_STARTED` este acum **3600 secunde**, nu zero.
 
-## Probleme descoperite
+## Reconcilierea datelor live
 
-- Producția control plane rulează din `../private-cloud-gaming`, checkout fără commit Git.
-- Eșantionul de 177 sesiuni include QA/operator: 42 au atins `ready_at`, 36 `COMPLETED`, 141 `FAILED`; 6 au ajuns `READY` și au eșuat ulterior.
-- Benchmark-ul WAN de 144,4 ms este istoric și nu poate fi atribuit release-ului Windows curent.
-- Mining-ul și slotul `idle` coexistă: GPU-ul rulează Pearl în guest până la lease.
-- Politica aprobată nu rezervă hardware N+1; toate GPU-urile sănătoase sunt comercializabile, iar bonusul pentru terminare prematură este 60 min.
-- Backup-ul este protejat local, dar nu este încă suficient pentru disaster
-  recovery: lipsește copia off-host criptată.
-- Implementarea nu este încă activă în producție; serviciile nu au fost
-  repornite și migrațiile nu au fost aplicate bazei live.
+| Indicator | Valoare |
+|---|---:|
+| Conturi totale | 160 |
+| Conturi istorice păstrate | 153 |
+| Conturi `APPROVED` | 11 (5 istorice + 6 sintetice) |
+| Conturi `PENDING` | 149 |
+| Ledger total | 234.109 secunde |
+| Sesiuni | 391 |
+| Versiuni de salvări | 62 |
+| Incidente | 32, din care 7 deschise |
+| Sesiuni active la finalul ciclurilor | 0 |
 
-## Commit-uri
+Cele 148 de conturi istorice în așteptare au rămas `PENDING`. Nu s-a aprobat
+automat niciun cont necunoscut. Cele 5 aprobări istorice au fost păstrate.
 
-- `e395e0b40bf16339bff79cfde827f31441095fea` — baseline live control plane.
-- `4965ea6df6167394d19a0b00841f45dcbaf2806f` — baseline v2 și rapoarte audit.
-- `74945ac52825ed617ab5d19c59ee4b23023d1e32` — hardening acces, capacitate,
-  incidente, waitlist și compensare.
-- `5048aa460de414b5b9079c71bb5af32929341337` — certificate alerts, loading
-  states și copy tehnic generic; tag `production-hardening-20261204`.
-- `84f877a484b8c58253458a919d769c9d5189554c` — startup/cleanup metrics; tag
-  `production-hardening-20261204-r2`.
-- `8f27529b56f4f44b6938686ab9e79ce12e78b5d6` — incident resolution, admin
-  pagination, termeni comerciali; tag `production-hardening-20261204-r3`.
+## Acces comercial
 
-## Teste și rezultate
+- Gate-ul central este fail-closed: un token este valabil numai pentru un cont
+  cu `access_status='APPROVED'`.
+- `PCG_WINDOWS_CUSTOMER_ACCOUNTS` și `PCG_WINDOWS_CS2_ACCOUNTS` au fost
+  eliminate din cod și din configurația serviciului.
+- Toate cele 19 poziții sănătoase sunt returnate pentru orice cont aprobat.
+- Aprobarea individuală și bulk este auditată.
+- Emailul de aprobare este livrat prin coada durabilă.
+- Contul sintetic `PENDING` primește 403 la login.
 
-- Audit: 197 teste Python, 148 trecute, 25 eșuate, 18 erori, 6 omise.
-- Node player: 17/17 trecute.
-- UI public: fără overflow la 390, 768, 1440 și 1920 px.
-- Restore PostgreSQL izolat: `PASS`.
-- Row-count reconciliation: `PASS`.
-- Save Vault extraction: `PASS`.
-- Suita completă pe baza izolată `gaming_tests_hardening8`: **123 teste,
-  rezultat `OK`, 10 omise**. Testele omise nu sunt considerate reușite.
-- Migrații aplicate pe clona dump-ului de producție: `PASS`.
-- Verificare sintaxă Python și JavaScript: `PASS`.
-- Smoke test Gunicorn pe clona DB restaurată: `/health` 200, landing 200, fără
-  text `pilot/beta/early access/experimental`.
-- Email real marcat `TEST`: livrat către adresa administrativă.
-- Suita branch-ului v2 rămâne neverde: 197 teste, 22 eșuate, 15 erori,
-  26 omise. Aceste teste păstrează contracte pilot vechi și necesită fie
-  sincronizare cu control plane-ul, fie retragerea branch-ului QA ca sursă
-  independentă.
+## Infrastructură și cicluri VM
 
-## Benchmark-uri
+- Ciclurile 1 și 2 fuseseră finalizate înainte de această sesiune.
+- Ciclul 3 a validat release-ul de tranziție.
+- Ciclul 4 a oprit și pornit simultan toate cele 19 VM-uri; toate au publicat
+  din nou heartbeat.
+- Ciclul 5 a repetat oprirea/pornirea simultană; rezultat final:
+  **19/19 sloturi `idle`, heartbeat proaspăt, 0 sesiuni active**.
+- Toate VM-urile au rămas pornite.
+- Toate cele 4 hosturi au serviciile worker active.
+- GPU-ul de boot Rig 1 `0000:65:00.0` a fost recuperat corect după ce excepția
+  aprobată `allow_boot_gpu` a fost păstrată și în recovery.
 
-- Valorile inițiale sunt în `04_PERFORMANCE_BENCHMARKS.md` și `05_VM_STARTUP_BENCHMARKS.md`.
-- Valorile „before/after” se completează numai după teste comparabile.
+## Teste executate
 
-## Blocaje externe
+| Suită / verificare | Rezultat |
+|---|---|
+| Control plane, bază PostgreSQL nouă | **125 teste OK, 15 omise** |
+| Windows catalog/player targeted suite | **29 teste OK, 1 omis** |
+| Profile replication | **1 test OK** |
+| VFIORecoveryTests pe worktree-ul de producție | **3 teste OK** |
+| Compensare pentru 5 utilizatori | **PASS**, 5 claim-uri × 3600 secunde |
+| Compensare înainte de primul cadru | **PASS**, 0 refund, 3600 bonus, idempotent |
+| API catalog public | `/api/catalog-availability` → `available=true` |
+| Health public | `200 {"ok":true}` |
+| UI responsive | fără overflow orizontal la 390 px |
+| Scanare copy public | fără `pilot`, `beta`, `early access`, `experimental` |
 
-- Licențele Microsoft, NVIDIA, Steam, Rockstar și publisher.
-- Validarea juridică finală.
-- Aprobarea pentru teste hardware disruptive sau chaos.
-- Intervenții fizice pentru PCIe, AER și răcire.
+Testele omise necesită hardware sau contracte care nu sunt disponibile în
+același mediu; nu sunt considerate reușite.
+
+## Compensare live pe conturi sintetice
+
+Un incident sintetic a afectat cinci sesiuni și cinci conturi aprobate.
+Rezultat verificat în PostgreSQL:
+
+- un singur incident grupat;
+- câte un claim pentru fiecare dintre conturile `159–163`;
+- `refund_seconds=0`;
+- `bonus_seconds=3600`;
+- status `NOTIFIED`;
+- fără dublare la procesare repetată;
+- cinci emailuri de compensare trimise către aliasurile sintetice ale
+  proprietarului.
+
+Captura finală:
+`runtime/production-hardening-test/screenshots/compensation-message.png`.
+
+Textul afișat, verificat în browser:
+
+> Ne pare rău pentru întreruperea sesiunii tale. Sesiunea nu a consumat timp.
+> În plus, pentru inconvenientul creat, ți-am oferit o oră suplimentară de
+> gaming, din partea noastră. Soldul actualizat este 1 h. Poți relua jocul dacă
+> există capacitate disponibilă sau poți face o nouă rezervare.
+
+## Streaming și startup — măsurători curente
+
+Sesiune GTA reală pe Rig 1, GPU
+`GPU-c4883078-f9cb-def5-46a3-559bfc229111`:
+
+| Etapă / metrică | Rezultat |
+|---|---:|
+| Request → `PREPARING_STREAM` | 126,27 s |
+| Warm preparation total | 75,85 s |
+| Fereastra joc selectată | 77,7 s după warm preparation |
+| Captură WGC | 57,1 FPS mediu |
+| Cadre capturate în proba finală | 2.998 |
+| Cadre abandonate de captură | 0 |
+| Primul cadru în browser | **nu s-a produs** |
+| Cleanup până la starea terminală | 178,0 s |
+
+Senderul a produs captură reală și a acceptat SDP. Browserul local și rigul
+erau în aceeași rețea NAT/public IPv4, iar cele trei încercări ICE au eșuat
+înainte de transport. Din acest motiv, rezultatul nu este considerat eșec al
+encoderului și nici dovadă WAN reușită. Este necesar un browser pe o rețea
+publică independentă.
+
+## Artwork și UI
+
+- Imaginile GTA și CS2 se încarcă cu HTTP 200.
+- Cardurile aveau un defect de stacking care ascundea arta; a fost corectat.
+- Hero-ul bibliotecii și cardurile specifice jocurilor sunt vizibile.
+- Termenii de artwork rămân supuși validării drepturilor comerciale.
+
+## Probleme rămase
+
+### P0
+
+1. Primul cadru video end-to-end nu a fost dovedit pe release-ul curent
+   printr-o rețea externă.
+2. A→B→A cu Steam, profil, salvare, clipboard și token nu este dovedit pe
+   hardware real.
+3. Nu există copie criptată off-host și restore complet din aceasta.
+4. Drepturile comerciale pentru Windows, NVIDIA, Steam, Rockstar, GTA și CS2
+   nu au validare finală.
+
+### P1
+
+1. Monitorul extern independent nu este instalat pe un host autorizat.
+2. Latența input-to-display WAN curentă nu este măsurată.
+3. Nu s-a executat fereastra de 19 sesiuni comerciale simultane.
+4. Steam Guard, update-ul de joc și launcher-ele suplimentare nu sunt testate.
+5. Profilul persistent pentru un cont aprobat nou trebuie validat separat de
+   accesul la catalog.
+6. Incidentele sintetice vechi trebuie curățate sau rezolvate operațional.
+
+## Politica de testare actualizată
+
+Soak testing de 72 ore și sute de cicluri repetitive **nu sunt gate-uri de
+lansare**. S-au executat 5 cicluri de pornire/oprire pentru cele 19 VM-uri.
+Monitorizarea permanentă va furniza istoricul de uptime, rebooturi și
+incidente după lansare.
 
 ## Următoarele acțiuni
 
-1. Crea un mediu staging pornit din commit-ul `74945ac`.
-2. Aplica migrațiile în ordinea documentată și rula smoke tests.
-3. Validarea aprobării unui cont sintetic până la sesiune completă.
-4. Rerula benchmark-urile pe release-ul curent.
-5. Testa alertarea reală cu mesaj marcat `TEST`.
-6. Instala monitorul extern pe un host independent.
-7. Continua cu A→B→A, 19 sesiuni și chaos testing aprobat.
+1. Execută testul WAN dintr-o rețea publică independentă.
+2. Rulează A→B→A pe același rig și pe alt rig.
+3. Configurează storage off-host criptat și testează restore.
+4. Instalează monitorul extern pe hostul independent autorizat.
+5. Rezolvă incidentele sintetice și păstrează dashboard-ul operațional curat.
+6. Finalizează validarea juridică și licențele.
+7. Repetă scorecard-ul numai pe dovezi noi.

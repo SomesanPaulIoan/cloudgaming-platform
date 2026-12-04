@@ -1,5 +1,14 @@
 # 07 · Audit de securitate
 
+## Actualizare 2026-12-04
+
+- Gate-ul de autentificare este fail-closed pe `access_status='APPROVED'`.
+- Allowlist-urile Windows pentru cont și CS2 au fost eliminate.
+- Aprobarea bulk este limitată la administrator, auditată și idempotentă.
+- Fișierele runtime Windows sunt `root`, read-only, iar manifestul este verificat.
+- Scanarea CVE, AppLocker efectiv și A→B→A rămân deschise și blochează
+  lansarea.
+
 ## Verdict
 
 **Nu este sigur pentru lansarea comercială.** Există multe controale corecte, dar accesul post-aprobare nu este legat de o singură sursă de adevăr, AppLocker nu este activ, iar două dintre cele mai sensibile zone — izolarea între clienți și operarea infrastructurii — nu au dovada end-to-end cerută.

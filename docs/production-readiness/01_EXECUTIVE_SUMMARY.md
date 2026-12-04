@@ -1,8 +1,34 @@
 # 01 · Rezumat executiv
 
+## Stare curentă — 2026-12-04 21:00 UTC
+
+**NO-GO.** Scorul expert actualizat este **57/100**. Deployment-ul controlat
+este activ, toate cele 19 VM-uri sunt pe release-ul Windows curent și catalogul
+public este disponibil. Accesul post-aprobare, compensarea de 60 de minute,
+waitlist-ul, alertarea de bază și ciclurile reale de pornire/oprire au fost
+verificate.
+
+Blocajele rămase sunt:
+
+1. primul cadru video end-to-end pe release-ul curent nu a fost dovedit printr-o
+   rețea publică independentă;
+2. A→B→A cu Steam, profil, salvări, clipboard și token nu a fost dovedit;
+3. nu există backup criptat off-host cu restore complet;
+4. drepturile comerciale Windows/NVIDIA/Steam/Rockstar/GTA/CS2 nu sunt validate;
+5. monitorul extern independent nu este instalat pe un host autorizat;
+6. nu s-a executat fereastra de 19 sesiuni comerciale simultane.
+
+Rezultatele curente și comenzile sunt în
+[IMPLEMENTATION_PROGRESS.md](IMPLEMENTATION_PROGRESS.md).
+
+## Baseline istoric — audit inițial
+
 ## Verdict
 
-**NO-GO pentru lansare publică imediată.** Scorul general este **38/100**. Platforma este mai aproape de un serviciu comercial decât documentele vechi sugerează, însă încă funcționează ca o infrastructură tehnică bine instrumentată și nu ca un produs comercial stabil.
+**NO-GO pentru lansare publică imediată.** Scorul inițial a fost **38/100**.
+Platforma era mai aproape de un serviciu comercial decât documentele vechi
+sugerau, însă funcționa ca o infrastructură tehnică bine instrumentată, nu ca un
+produs comercial stabil.
 
 > **Actualizare 2026-12-04:** scorul de 38/100 și indicatorii de mai jos
 > descriu auditul inițial, înainte de remedieri. În sursă au fost implementate

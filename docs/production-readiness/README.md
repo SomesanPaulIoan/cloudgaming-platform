@@ -2,16 +2,25 @@
 
 Audit efectuat la **2026-12-04**, între aproximativ 16:30 și 17:00 UTC, pe Rig 2, prin acces read-only la hosturile Rig 1–4, la PostgreSQL-ul de producție și QA, la serviciile systemd, la release-urile Windows instalate și la endpoint-urile publice.
 
+## Stare curentă — deployment executat
+
+La **2026-12-04 21:00 UTC**, producția rulează codul versionat, cele 19 VM-uri
+sunt active pe release-ul Windows curent și catalogul public este disponibil.
+Au fost executate 5 cicluri de pornire/oprire. Verdictul rămâne **NO-GO**
+pentru motivele de streaming WAN, A→B→A, backup off-host, monitor extern și
+licențiere. Dovada curentă este în
+[IMPLEMENTATION_PROGRESS.md](IMPLEMENTATION_PROGRESS.md).
+
 ## Identități auditate
 
 | Element | Valoare |
 |---|---|
 | Worktree auditat | `cloudgaming-v2` |
-| Commit Git worktree | `23ec78a84819cc3c5ae045061df1d6e04b506d0a` |
-| Worktree murdar | 59 fișiere modificate, peste 40 artefacte neurmărite la începutul auditului |
+| Commit Git worktree | `b0383e0569ff966975f48b612d34af5ac8d92bb2` |
+| Worktree `cloudgaming-v2` | curat la ultima verificare |
 | Sursa control plane live | `/home/paul-ioan-somesan-rig-ai-2/private-cloud-gaming` |
-| Istoric Git control plane live | **inexistent**: branch `master`, niciun commit |
-| Release Windows live | `/opt/cloudgaming-windows-all-20261204T1443Z` |
+| Commit control plane live | `69533fc` pe `master` |
+| Release Windows live | `/opt/cloudgaming-windows-all-20261204T2036Z` |
 | Verificare release | `SHA256SUMS` identic și verificat pe toate cele patru hosturi |
 | Domeniu public | `https://cloudgaming.ro` |
 | Mediul de execuție | Rig 2: QEMU/KVM 8.2, Windows 11 Enterprise LTSC Evaluation build 26100 |
@@ -62,10 +71,8 @@ Audit efectuat la **2026-12-04**, între aproximativ 16:30 și 17:00 UTC, pe Rig
 
 ## Verdict
 
-**NO-GO.** Platforma are componente tehnice serioase, iar etapa ulterioară
-auditului a implementat în sursă accesul fail-closed, aprobarea bulk, waitlist-ul,
-capacitatea dinamică, incidentele, alertarea și compensarea de 60 minute. Aceste
-schimbări nu sunt încă active în producție. Decizia rămâne NO-GO până la staging,
-deployment controlat, testarea pe release-ul curent, backup off-host, A→B→A,
-20 de sesiuni simultane, soak, chaos testing aprobat și validarea
-juridică/licențe.
+**NO-GO.** Accesul fail-closed, aprobarea bulk, waitlist-ul, capacitatea
+dinamică, incidentele, alertarea și compensarea de 60 minute sunt active în
+producție. Decizia rămâne NO-GO până la primul cadru WAN dovedit pe release-ul
+curent, A→B→A, backup off-host cu restore, monitor extern independent și
+validarea juridică/licențe. Testul artificial de 72 ore nu mai este launch gate.

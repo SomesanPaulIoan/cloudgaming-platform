@@ -1,5 +1,19 @@
 # 17 · Implementare production hardening
 
+## Verificare production — 2026-12-04 21:00 UTC
+
+Pe lângă hardening-ul inițial:
+
+- accesul Windows nu mai depinde de allowlist de cont;
+- scheduler-ul folosește toate cele 19 poziții sănătoase;
+- `mining` nu mai elimină un slot sănătos din capacitatea comercială;
+- recovery-ul păstrează excepția aprobată pentru GPU-ul de boot Rig 1;
+- sesiunea care nu devine utilizabilă primește 60 minute, fără consum;
+- cazul cu cinci utilizatori a produs cinci bonusuri independente și cinci
+  notificări;
+- UI-ul de compensare și artwork-ul jocurilor au fost corectate;
+- 19/19 VM-uri au supraviețuit a cinci cicluri simultane de pornire/oprire.
+
 ## Stare
 
 Această etapă implementează în control plane-ul live, fără repornirea serviciilor

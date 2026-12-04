@@ -1,5 +1,27 @@
 # 06 · Matrice QA funcțională
 
+## Actualizare după deployment — 2026-12-04
+
+| Verificare | Rezultat curent |
+|---|---|
+| Control plane suite pe DB nouă | **125 OK, 15 skipped** |
+| Windows catalog/player targeted | **29 OK, 1 skipped** |
+| Profile replication | **PASS** |
+| Aprobare individuală + bulk + email | **PASS** |
+| Toate cele 19 poziții pentru cont aprobat | **PASS** |
+| Cont `PENDING` blocat la login | **PASS — 403** |
+| 5 utilizatori afectați de un incident | **PASS — cinci bonusuri × 60 min** |
+| Compensare înainte de primul cadru | **PASS — 0 refund, 60 min bonus** |
+| Email compensare, cinci conturi sintetice | **PASS — NOTIFIED** |
+| Catalog public disponibil | **PASS** |
+| UI fără overflow la 390 px | **PASS** |
+| Copy public fără termeni pilot/beta | **PASS** |
+| Sesiune GTA reală: captură | **PASS — 57,1 FPS, 0 drop** |
+| Sesiune GTA reală: primul cadru browser | **FAIL în topologia locală NAT** |
+| A→B→A pe hardware | **NOT TESTED** |
+
+Testele omise sunt în continuare omise; nu se numără ca reușite.
+
 ## Legendă
 
 - `PASS`: fluxul relevant a fost verificat end-to-end.

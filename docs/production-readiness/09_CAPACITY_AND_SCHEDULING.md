@@ -1,5 +1,17 @@
 # 09 · Capacitate, rezervări și scheduling
 
+## Verificare live 2026-12-04
+
+- Scheduler-ul a publicat 19/19 sloturi `idle` cu heartbeat proaspăt după al
+  cincilea ciclu.
+- Nu s-a păstrat o rezervă hardware artificială; capacitatea este derivată din
+  sănătatea reală.
+- Minerul în stare `mining` nu mai elimină slotul din catalog; checkout-ul îl
+  oprește înainte de attach.
+- Testele de overlap, buffer, waitlist și admission au trecut în suita
+  control plane.
+- Fereastra de 19 sesiuni simultane rămâne `NOT TESTED`.
+
 ## Capacitatea reală
 
 | Rig | GPU fizice | GPU sănătoase dovedite | VM warm | RAM VM | vCPU VM |

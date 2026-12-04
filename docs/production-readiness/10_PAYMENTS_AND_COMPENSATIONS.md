@@ -1,10 +1,24 @@
 # 10 · Plăți, facturare și compensații
 
+## Verificare live 2026-12-04
+
+- `SESSION_NOT_STARTED` și celelalte reguli tehnice au bonus implicit
+  **3600 secunde**.
+- Un incident sintetic cu cinci sesiuni a produs cinci claim-uri individuale,
+  fiecare cu 0 refund și 3600 bonus.
+- Toate cele cinci notificări au ajuns în status `NOTIFIED`.
+- Retestarea aceleiași procesări nu a dublat claim-ul pentru aceeași sesiune.
+- UI afișează separat „Sesiunea nu a consumat timp” și bonusul de o oră.
+- Captura: `runtime/production-hardening-test/screenshots/compensation-message.png`.
+- Ledgerul live are 234.109 secunde după testele sintetice; soldurile istorice
+  nu au fost rescrise.
+
 ## Verdict
 
 Pipeline-ul de plăți este bine construit: providerul nu modifică soldul direct, workerul reconciliază, iar ledgerul are idempotency. Nu este însă complet operațional: nu există refund automat, compensare automată, dashboard de obligații față de clienți sau reconciliere completă a providerilor din audit.
 
-Scor plăți/facturare: **68/100**. Scor compensare: **10/100**.
+Scor plăți/facturare: **68/100**. Scor compensare: **82/100** după verificarea
+live a cazului cu cinci utilizatori.
 
 ## Configurație comercială observată
 

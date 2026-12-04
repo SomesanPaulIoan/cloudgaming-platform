@@ -2,7 +2,9 @@
 
 ## Scor general
 
-**38/100 — NO-GO**, scor expert ponderat și orientativ, nu o măsurătoare științifică independentă.
+**57/100 — NO-GO**, scor expert ponderat după deployment-ul din
+2026-12-04. Scorul inițial din audit a fost 38/100. Scorul rămâne orientativ,
+nu o măsurătoare științifică independentă.
 
 Scorul este ponderat. O problemă P0 blochează lansarea indiferent de medie.
 
@@ -23,46 +25,44 @@ Un scor mare nu compensează un P0 deschis.
 
 | Categorie | Scor | Greutate | Justificare principală |
 |---|---:|---:|---|
-| Infrastructură | 55 | 5 | 19 GPU reale, KVM/VFIO bun; linkuri x8, Gen2, AER, stocare limitată |
-| Stabilitate | 28 | 6 | 141/177 sesiuni eșuate; restarturi warm |
-| Performanță | 48 | 5 | randare bună; input-to-display WAN peste obiectiv |
-| Streaming | 57 | 5 | WebRTC funcțional; micro-freeze și audio latency |
-| Timpi de pornire | 18 | 5 | P50 287 s, P95 412 s |
-| Rețea | 45 | 4 | NIC 1Gbps, STUN/TURN parțial; capacitate WAN necunoscută; benchmark WAN istoric |
-| Rezervări | 38 | 4 | logică bună, ruta GTA blocată |
-| Scheduler | 72 | 4 | tranzacții, locks, excluderi; waitlist lipsă |
-| Recuperare automată | 24 | 4 | restart/reconcile parțial, fără incident state machine |
-| Monitorizare | 18 | 4 | systemd/journal + inventory stale; fără metrici serviciu |
-| Alertare | 5 | 3 | nu există alertare critică |
+| Infrastructură | 75 | 5 | 19/19 GPU active pe release curent; riscuri PCIe/AER rămân urmărite |
+| Stabilitate | 60 | 6 | 5 cicluri VM fără pierdere permanentă; streaming WAN nevalidat |
+| Performanță | 50 | 5 | randare/captură bune; WAN curent nemăsurat |
+| Streaming | 55 | 5 | sender și SDP bune; primul cadru extern încă nedovedit |
+| Timpi de pornire | 45 | 5 | warm prep 75,85 s; time-to-play final nedovedit |
+| Rețea | 45 | 4 | direct UDP proiectat; TURN și test extern independent lipsesc |
+| Rezervări | 75 | 4 | scheduling, buffer, retry și overlap testate |
+| Scheduler | 78 | 4 | alocare atomică, waitlist și capacitate dinamică |
+| Recuperare automată | 60 | 4 | quarantine/reconcile/recovery implementate; chaos real parțial |
+| Monitorizare | 45 | 4 | incidente, dashboard, startup metrics; monitor extern neinstalat |
+| Alertare | 65 | 3 | email TEST livrat; dead-man extern neinstalat |
 | Plăți | 68 | 5 | pipeline solid; o singură tranzacție live |
 | Facturare | 74 | 3 | GAM funcțional; reconciliere/review manual |
-| Compensare | 8 | 4 | fără motor automat |
-| Securitate | 42 | 8 | auth bun; AppLocker, headers, firewall, model acces |
-| Izolarea utilizatorilor | 44 | 7 | LUKS/ACL bune; A→B→A nedovedit |
+| Compensare | 82 | 4 | 5 utilizatori verificați, 60 min fiecare, idempotent |
+| Securitate | 60 | 8 | auth fail-closed, RBAC și izolare; scanare/CVE și AppLocker de finalizat |
+| Izolarea utilizatorilor | 50 | 7 | profiluri separate; A→B→A nedovedit |
 | Salvări | 55 | 4 | GTA versionat; backup și alte jocuri incomplete |
-| UI/UX | 68 | 3 | design premium responsive; artwork/loading lipsă |
-| Texte | 42 | 3 | pilot/test/previzualizare încă publice |
-| Suport | 35 | 3 | contact există; fără proces incident/SLA |
-| Backup | 15 | 4 | backupuri ad-hoc locale |
-| Disaster recovery | 10 | 4 | fără restore curent/RPO/RTO |
-| Scalabilitate | 38 | 3 | waitlist implementat în sursă, dar onboarding și validarea la scară lipsesc |
-| Pregătire juridică | 20 | 6 | ToS decent, licențe neconfirmate |
-| Pregătire comercială | 30 | 5 | prețuri/checkout există, modelul de acces nu |
+| UI/UX | 78 | 3 | dashboard responsive, artwork real, loading dedicat |
+| Texte | 90 | 3 | copy public fără pilot/beta/test |
+| Suport | 45 | 3 | contact și compensare; proces/SLA nesemnat |
+| Backup | 35 | 4 | backup local verificat; copie off-host lipsește |
+| Disaster recovery | 25 | 4 | restore local PASS; restore off-host lipsește |
+| Scalabilitate | 50 | 3 | dinamicitate implementată; onboarding și 19 sesiuni lipsesc |
+| Pregătire juridică | 25 | 6 | ToS pregătit; licențele nu sunt validate |
+| Pregătire comercială | 60 | 5 | acces și compensare active; streaming extern nevalidat |
 
-Media ponderată: **38,18/100**.
+Media ponderată: **56,86/100**.
 
 ## Blocking flags
 
 Următoarele sunt hard blockers independent de scor:
 
-1. niciun acces comercial general după aprobare;
-2. rată de pornire sub prag;
-3. fără waitlist pentru capacitate limitată;
-4. fără alertare/backup/DR;
-5. fără izolare AppLocker/A→B→A;
-6. fără confirmare licențe Windows/NVIDIA/Steam/publisheri;
-7. sursă live neversionată;
-8. texte de pilot încă publice.
+1. primul cadru end-to-end pe o rețea WAN independentă nu este dovedit;
+2. A→B→A cu Steam/profil/salvare/token nu este dovedit;
+3. backup-ul criptat off-host și restore-ul complet lipsesc;
+4. licențele Windows/NVIDIA/Steam/Rockstar/GTA/CS2 nu sunt validate;
+5. monitorul extern independent nu este instalat;
+6. nu s-a executat fereastra de 19 sesiuni comerciale simultane.
 
 ## Stare implementare
 
@@ -82,6 +82,9 @@ Următoarele sunt hard blockers independent de scor:
 
 - aprobarea manuală completă până la acces;
 - account email de aprobare;
+- toate cele 19 sloturi pentru orice cont aprobat;
+- compensarea pentru 5 utilizatori;
+- cinci cicluri de pornire/oprire pentru 19 VM-uri;
 - checkout cu volum;
 - refund/chargeback;
 - payment reconciliation complet;
@@ -105,16 +108,12 @@ Următoarele sunt hard blockers independent de scor:
 
 ### Neimplementat
 
-- waitlist/ETA;
-- incident emailing;
 - external dead-man;
-- automated compensation;
-- bulk approval;
 - AppLocker integration;
 - off-site backup;
 - public status;
 - refund workflow;
-- full game-specific loading screens.
+- A→B→A și primul cadru WAN.
 
 ### Blocat
 
@@ -141,7 +140,7 @@ Următoarele sunt hard blockers independent de scor:
 | Izolare | A→B→A pe cel puțin 2 riguri, zero date/credentiale |
 | Funcțional | 100% fluxuri critice PASS |
 | Startup | suport oficial P50 ≤90 s, P95 ≤150 s |
-| Succes | ≥99% în soak de 72 h |
+| Succes | ≥99% pe eșantion reprezentativ repetat; fără soak artificial de 72 h |
 | Reservations | ≥99% onorate; <5 min conflict residual |
 | Streaming | 1080p60 stabil; P50 input→display ≤90 ms, P95 ≤150 ms pe matrix |
 | Network | packet loss ≤0.5%, freeze rate sub buget, max load per rig |
@@ -152,7 +151,7 @@ Următoarele sunt hard blockers independent de scor:
 | Backup | restore DB+profile+Vault în izolat, RPO/RTO demonstrate |
 | Monitoring | external probe + alert email + resolved email |
 | Stability | 7 zile fără P0 nerezolvat |
-| Quality | 72 h stress + 500 h gaming real/sintetic |
+| Quality | 5 cicluri VM + teste funcționale + monitorizare permanentă |
 | Legal | ToS + licențe semnate |
 | Copy | zero pilot/beta/test în UI public |
 

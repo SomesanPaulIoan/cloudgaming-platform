@@ -1,5 +1,17 @@
 # 16 · Baseline de producție și rollback
 
+## Baseline curent — 2026-12-04
+
+- Control plane: `69533fc` pe `master`.
+- Windows worker: `b0383e0` pe `cloudgaming-v2`.
+- Pachet Windows: `/opt/cloudgaming-windows-all-20261204T2036Z`.
+- Manifest: 601 fișiere, SHA-256
+  `f02bc1c93ad73b6410efc713af72181807f6feff63c2f50442dfd34b6600b296`.
+- Release-urile anterioare rămân instalate și permit rollback prin schimbarea
+  symlink-ului.
+- Backupul local pre-deployment și restaurarea izolată au trecut.
+- Backupul criptat off-host rămâne `NOT IMPLEMENTED`.
+
 ## Scop
 
 Acest document fixează versiunea sursă și artefactele necesare pentru a putea

@@ -1,5 +1,23 @@
 # 18 · Hardening staging și activare controlată
 
+## Stare execuție — 2026-12-04
+
+Activarea controlată a fost executată în producție.
+
+- Migrațiile additive au fost aplicate.
+- Backup-ul pre-deployment și restaurarea izolată au trecut.
+- Control plane-ul, mailerul și workerii au fost reporniți.
+- Pachetul Windows imuabil curent este
+  `20261204T2036Z`; manifestul are 601 fișiere și SHA-256 identic pe cele patru
+  hosturi.
+- Toate cele 19 VM-uri au fost oprite și pornite de cinci ori.
+- Ultimul ciclu a readus 19/19 sloturi `idle`, cu heartbeat proaspăt.
+- Nu existau sesiuni active înainte de operațiunile disruptive.
+- VM-urile au rămas pornite la final.
+
+Deployment-ul nu echivalează cu aprobarea lansării. Blocajele de streaming WAN,
+A→B→A, backup off-host și licențiere rămân deschise.
+
 ## Scop
 
 Procedura activează release-ul `production-hardening-20261204-r2` în staging și

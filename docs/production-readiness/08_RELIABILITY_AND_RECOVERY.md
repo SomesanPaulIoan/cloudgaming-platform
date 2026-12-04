@@ -1,5 +1,18 @@
 # 08 · Fiabilitate, self-healing și recuperare
 
+## Verificare după deployment — 2026-12-04
+
+- Workerii au fost opriți și porniți simultan pentru toate cele 19 VM-uri de
+  cinci ori.
+- Ciclurile 4 și 5 au readus fiecare 19/19 heartbeat-uri proaspete.
+- GPU-ul de boot Rig 1 a fost recuperat fără reboot de rig, după păstrarea
+  excepției `allow_boot_gpu` în jurnalul VFIO.
+- Minerul nu mai scoate slotul din capacitate cât timp așteaptă un share;
+  următorul lease îl quiescează înainte de atașarea profilului.
+- Emailul de alertă `TEST` a fost livrat; deduplicarea și recovery notification
+  au teste automate.
+- Monitorul extern independent și backup-ul off-host rămân neoperaționale.
+
 ## Verdict
 
 Platforma are primitive bune de recuperare locală, însă nu are un sistem de fiabilitate la nivel de serviciu. Nu există incident manager, alerting independent sau backup programat. Rezerva N+1 nu este obligatorie; riscul este asumat explicit.

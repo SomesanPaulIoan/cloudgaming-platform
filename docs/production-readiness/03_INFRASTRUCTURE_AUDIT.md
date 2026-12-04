@@ -1,5 +1,17 @@
 # 03 · Audit infrastructură
 
+## Verificare finală 2026-12-04
+
+- 19/19 sloturi au publicat heartbeat proaspăt pe release-ul
+  `20261204T2036Z`.
+- Al cincilea ciclu simultan de oprire/pornire s-a încheiat cu 19 sloturi
+  `idle`, fără sesiuni active.
+- GPU-ul de boot Rig 1 `0000:65:00.0` funcționează în VM după corectarea
+  recovery-ului `allow_boot_gpu`.
+- Legăturile PCIe x8 și generația Gen2 rămân observații de performanță, nu
+  motive automate de scoatere din pool fără impact măsurat.
+- Toate VM-urile au rămas pornite la final.
+
 ## Metodă și limite
 
 Auditul combină:

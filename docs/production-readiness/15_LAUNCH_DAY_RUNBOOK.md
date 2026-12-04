@@ -279,6 +279,8 @@ Nu se promite un ETA nerealist. Mesajele sunt actualizate la fiecare 30–60 min
 
 ### T+72h
 
+- verifică istoricul de uptime și incidente acumulat prin monitorizarea
+  permanentă; acest interval nu blochează continuarea implementării;
 - report success rate, P50/P95 startup;
 - frame/latency/jitter/loss;
 - capacity utilization;

@@ -1,5 +1,23 @@
 # 04 · Performance și latență
 
+## Actualizare live 2026-12-04
+
+Pe release-ul curent, o sesiune GTA pe Rig 1 a produs captură WGC reală:
+
+- 57,1 FPS mediu;
+- 2.998 cadre capturate în proba finală;
+- 0 cadre abandonate de sursa de captură;
+- SDP acceptat de sender;
+- request → `PREPARING_STREAM` în 126,27 s;
+- warm preparation în 75,85 s;
+- fereastra joc selectată 77,7 s după warm preparation.
+
+Browserul de test și rigul au ieșit prin aceeași rețea NAT/aceeași adresă IPv4
+publică. Toate cele trei încercări ICE s-au oprit înainte de transport și nu
+au produs primul cadru. Aceasta este o limitare a topologiei de test, nu o
+dovadă că encoderul a eșuat. Nu există încă o măsurătoare WAN nouă pe acest
+release și nu se reutilizează valorile istorice ca rezultat curent.
+
 ## Reguli de interpretare
 
 - RTT ICE nu este latență input-to-display.

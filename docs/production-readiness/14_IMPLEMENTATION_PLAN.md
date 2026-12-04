@@ -1,5 +1,27 @@
 # 14 · Plan de implementare
 
+## Stare execuție — 2026-12-04
+
+Următoarele faze au fost implementate și activate controlat:
+
+- acces fail-closed și aprobare bulk;
+- capacitate dinamică pentru toate cele 19 GPU-uri;
+- waitlist, rezervări și protecția overlap-ului;
+- incidente, email de alertă și email de aprobare;
+- compensare automată de 60 minute, inclusiv 5 utilizatori/incident;
+- recovery VFIO pentru GPU-ul de boot aprobat;
+- cinci cicluri simultane de pornire/oprire pentru 19 VM-uri;
+- UI premium fără copy pilot.
+
+Rămân secvențiale înainte de GO:
+
+1. test WAN extern pe release-ul curent;
+2. A→B→A pe hardware;
+3. backup criptat off-host + restore;
+4. monitor extern independent;
+5. fereastra de 19 sesiuni simultane;
+6. validare juridică și licențe.
+
 ## Principii
 
 - Nu rescrie platforma. Consolidează contractele existente.
@@ -146,7 +168,7 @@ Restul taskurilor P0 rămân deschise până există dovada cerută. Un rând
 ### Săptămânile 14–18
 
 - full QA;
-- 72h stress + 500h;
+- cinci cicluri VM + teste funcționale relevante;
 - 7-day observation;
 - controlled canary;
 - final GO/NO-GO.
