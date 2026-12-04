@@ -1,0 +1,9 @@
+/etc/systemd/system/vastai.service
+/etc/systemd/system/vastai.service.d
+/etc/systemd/system/vast_metrics.service
+/etc/systemd/system/vastai_bouncer.service
+/etc/systemd/system/docker.service.d/vast-imds-filter.conf
+/etc/cron.d/vastai_kaalia_update
+/etc/cron.d/vastai_restart_everything
+/usr/local/bin/vastai-run-update
+/var/lib/vastai_kaalia

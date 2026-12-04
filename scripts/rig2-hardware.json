@@ -1,0 +1,7 @@
+{
+  "01": {"uuid": "GPU-1ec8e934-9f53-ad06-d20c-20b151963b46", "bridge": "00:01"},
+  "81": {"uuid": "GPU-4d894d9b-859c-f833-0513-6f42e8c491be", "bridge": "80:01"},
+  "82": {"uuid": "GPU-26bda789-6e57-3c63-21b5-e09b564a35ca", "bridge": "80:03"},
+  "c1": {"uuid": "GPU-06177836-e3bb-94f3-4a27-93c4de292fe6", "bridge": "c0:01"},
+  "c2": {"uuid": "GPU-95d7455c-26bc-cbc8-90e6-0c6f79355311", "bridge": "c0:03"}
+}

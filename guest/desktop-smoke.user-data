@@ -1,0 +1,33 @@
+#cloud-config
+users: []
+ssh_pwauth: false
+disable_root: true
+runcmd:
+  - |
+    set -eu
+    trap 'printf "GAMING_DESKTOP_FAILED\n"; systemctl poweroff' 0
+    mkdir -p /run/desktop-seed
+    mount -o ro LABEL=CIDATA /run/desktop-seed
+    bash /run/desktop-seed/configure-session.sh --inside-disposable-guest DP-0
+    session_user=gaming
+    user_id=$(id -u "$session_user")
+    runtime="/run/user/$user_id"
+    for i in $(seq 1 30); do
+      envfile=$(runuser -u "$session_user" -- env XDG_RUNTIME_DIR="$runtime"         DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" systemctl --user show-environment 2>/dev/null || true)
+      display=$(printf '%s\n' "$envfile" | sed -n 's/^DISPLAY=//p')
+      xauth=$(printf '%s\n' "$envfile" | sed -n 's/^XAUTHORITY=//p')
+      test -n "$display" && test -n "$xauth" && break
+      sleep 3
+    done
+    test -n "$display" && test -n "$xauth"
+    session_cmd() {
+      runuser -u "$session_user" -- env DISPLAY="$display" XAUTHORITY="$xauth"         XDG_RUNTIME_DIR="$runtime" DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" "$@"
+    }
+    session_cmd bash /run/desktop-seed/probe-stream.sh
+    session_cmd wpctl status | grep -E 'PipeWire|Dummy Output'
+    session_cmd test -w /dev/uinput
+    dpkg-query -W steam-installer sunshine
+    echo GAMING_DESKTOP_PROBE_OK >/dev/ttyS0
+    echo GAMING_PCI_PROBE_OK >/dev/ttyS0
+    trap - 0
+    systemctl poweroff

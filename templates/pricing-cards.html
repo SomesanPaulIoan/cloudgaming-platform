@@ -1,0 +1,20 @@
+<div class="pricing-grid">
+      {% for name, hours in [('Starter', 2), ('Gamer', 10), ('Pro Gamer', 50)] %}
+      {% set price = package_prices[hours] // 100 %}
+      {% set hourly = price // hours %}
+      <article class="panel pricing-plan{% if hours == 10 %} pricing-featured{% endif %}">
+        <header>
+          <h3>{{ name }}</h3>
+          {% if hours == 10 %}<span class="pricing-tag">Recomandarea noastră</span>{% endif %}
+          {% if hours == 50 %}<span class="pricing-tag pricing-tag-savings">Economie 40%</span>{% endif %}
+        </header>
+        <p class="pricing-amount">{{ price }} <small>lei</small></p>
+        <p class="pricing-includes">{{ hours }} ore <span aria-hidden="true">·</span> {{ hourly }} lei pe oră</p>
+        {% if wallet_pricing %}
+        <button type="button" class="button {{ 'action-primary' if hours == 10 else 'action-outline' }}" data-buy-package="{{ hours }}" data-package-label="{{ name }} · {{ hours }} ore · {{ price }} lei">Cumpără<span class="sr-only"> {{ name }}</span></button>
+        {% else %}
+        <a class="button {{ 'action-primary' if hours == 10 else 'action-outline' }}" href="/conectare?next=ore" data-pricing-account="/cont#ore" data-pricing-plan="{{ name }}" aria-label="Autentifică-te pentru pachetul {{ name }}">Autentifică-te</a>
+        {% endif %}
+      </article>
+      {% endfor %}
+    </div>

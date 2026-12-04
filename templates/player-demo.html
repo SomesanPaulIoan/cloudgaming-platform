@@ -1,0 +1,23 @@
+{% macro player_demo(video_url=none) %}
+<figure class="platform-preview">
+  <div class="stream-frame">
+    <div class="stream-chrome">
+      <span class="platform-window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+      <span>CloudGaming.ro · Player</span>
+    </div>
+    {% if video_url %}
+    <video class="product-demo" controls preload="none" playsinline aria-label="Demonstrație video a playerului CloudGaming.ro">
+      <source src="{{ video_url }}" type="video/mp4">
+      <a href="{{ video_url }}">Deschide demonstrația video</a>
+    </video>
+    {% else %}
+    <div class="product-demo product-demo-placeholder">
+      <span class="platform-icon platform-icon-window" aria-hidden="true"></span>
+      <strong>Playerul CloudGaming.ro</strong>
+      <span>Demonstrație video indisponibilă</span>
+    </div>
+    {% endif %}
+  </div>
+  {% if not video_url %}<figcaption>Previzualizare ilustrativă a playerului</figcaption>{% endif %}
+</figure>
+{% endmacro %}

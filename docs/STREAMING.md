@@ -1,0 +1,9 @@
+# Streaming și GTA V
+
+guest/provision.sh instalează componentele în Ubuntu Noble virtualizat, utilizând un pachet Sunshine verificat prin SHA-256. Mai sunt necesare construirea și sigilarea imaginii, configurația persistentă de desktop în imagine, configurarea Xorg/NVIDIA headless, autostart, PipeWire, input și probe de readiness. Pentru verificare folosește captura X11 și NVENC real, urmate de o sesiune Moonlight. [Sunshine headless X11/NVIDIA](https://docs.lizardbyte.dev/projects/sunshine/v0.23.0/about/guides/linux/headless_ssh.html)
+
+Pentru fiecare guest folosește o identitate efemeră livrată după clonare. Politica trebuie să limiteze accesul la VM-ul alocat fiecărui client și să blocheze accesul guestului la host și la alte destinații private. Validează izolarea NAT/egress înainte de pornire. La stop, revocă nodul și elimină overlay-ul după oprirea domeniului. [Tailscale ephemeral nodes](https://tailscale.com/docs/features/ephemeral-nodes)
+
+În Moonlight adaugă IP-ul Tailscale al guestului. Introdu PIN-ul din Moonlight în pagina Sunshine TCP 47990 printr-un canal de administrare privat. Folosește 1080p/60 pentru primul test, cu desktop, sunet, tastatură, mouse și controller. [Sunshine pairing](https://docs.lizardbyte.dev/projects/sunshine/v2026.516.143833/md_docs_2getting__started.html)
+
+În Steam, instalează GTA V Legacy (125 GB) ca primă candidată. Enhanced cere 105 GB SSD, iar trackerul Valve include rapoarte privind autentificarea Rockstar cu Proton. Începe cu Proton stabil oferit de Steam și consemnează versiunea exactă. Autentificarea Steam/Rockstar se face manual. Testează Story Mode la 1080p/60, apoi la 1440p/60 dacă baseline-ul e stabil. [Legacy](https://store.steampowered.com/app/271590/Grand_Theft_Auto_V_Legacy/) · [Enhanced](https://store.steampowered.com/app/3240220/Grand_Theft_Auto_V_Enhanced/) · [Valve Proton tracker](https://github.com/ValveSoftware/Proton/issues/8495)

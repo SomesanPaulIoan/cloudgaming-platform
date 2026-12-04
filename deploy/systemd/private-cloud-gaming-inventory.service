@@ -1,0 +1,10 @@
+[Unit]
+Description=Refresh CloudGaming GPU inventory over private SSH
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/private-cloud-gaming
+Environment="DATABASE_URL=dbname=postgres host=%h/private-cloud-gaming/runtime/socket port=55432"
+ExecStart=%h/private-cloud-gaming/.venv/bin/python -m scripts.refresh-rig-inventory
+TimeoutStartSec=45
+NoNewPrivileges=yes

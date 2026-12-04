@@ -1,0 +1,21 @@
+[Unit]
+Description=CloudGaming order reconciliation and invoicing
+After=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/srv/private-cloud-gaming
+EnvironmentFile=/etc/cloudgaming/commerce.env
+ExecStart=/srv/private-cloud-gaming/.venv/bin/python /srv/private-cloud-gaming/commerce_worker.py
+User=cloudgaming
+Group=cloudgaming
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

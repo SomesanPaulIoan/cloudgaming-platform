@@ -1,0 +1,20 @@
+[Unit]
+Description=CloudGaming access request email notifications
+After=cloudgaming-domain-origin.service
+
+[Service]
+Type=simple
+WorkingDirectory=%h/private-cloud-gaming
+ExecStart=%h/private-cloud-gaming/.venv/bin/python -m scripts.access_request_mailer
+Environment="DATABASE_URL=dbname=postgres host=%h/private-cloud-gaming/runtime/socket port=55432"
+Environment=SMTP_HOST=smtp.gmail.com
+Environment=SMTP_PORT=465
+Environment=SMTP_USER=zecelainfo@gmail.com
+Environment="SMTP_FROM=CloudGaming.ro <zecelainfo@gmail.com>"
+LoadCredential=smtp-password:%h/.config/cloudgaming/domain-smtp-password
+Restart=on-failure
+RestartSec=15s
+UMask=0077
+
+[Install]
+WantedBy=default.target

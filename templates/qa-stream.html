@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Test streaming · CloudGaming.ro</title>
+<link rel="stylesheet" href="/static/main.css?v=palette-2027">
+<script defer src="/static/qa-stream.js?v=architecture-1"></script>
+<link rel="stylesheet" href="/static/platform-2027.css?v=1">
+<link rel="icon" href="/static/art/cloudgaming-icon-green.png" type="image/png" sizes="64x64">
+</head>
+<body>
+<main class="shell">
+  <section class="surface legal-card">
+    <h1>Test streaming · {{ choices[rig].label }}</h1>
+    {% if choices|length > 1 %}
+    <nav aria-label="Rig pentru test">
+      {% for name, item in choices.items() %}
+      <a href="{{ url_for('qa_stream_selector', rig=name) }}"{% if name == rig %} aria-current="page"{% endif %}>{{ item.label }} · {{ item.model }}</a>
+      {% endfor %}
+    </nav>
+    {% endif %}
+    <p>VM QA cu {{ choices[rig].model }}, {% if owner_large %}32 vCPU și 64 GiB RAM pentru GTA V Enhanced.{% else %}8 vCPU și 16 GiB RAM.{% endif %} Încheie sesiunea înainte să schimbi rigul.</p>
+    <form id="qa-stream" data-gpu="{{ gpu }}" data-rig="{{ rig }}">
+      <label for="qa-game">Joc</label>
+      <select id="qa-game" name="game">
+        <option value="3240220">GTA V Enhanced</option>
+        <option value="271590">GTA V Legacy</option>
+      </select>
+      <label for="qa-transport">Transport</label>
+      <select id="qa-transport" name="transport">
+        {% if rig == "rig4" %}<option value="websocket">WebSocket prin relay TCP</option>{% endif %}
+        <option value="webrtc">WebRTC direct prin UDP</option>
+      </select>
+      {% if rig == "rig2" %}
+      {% if qa_architecture %}
+      <label for="qa-vm-architecture">Arhitectura VM</label>
+      <select id="qa-vm-architecture" name="qa_architecture">
+        <option value="">A · VM golden</option>
+        <option value="B">B · VM optimizată</option>
+      </select>
+      {% endif %}
+      <label for="qa-media-profile">Comparație WebRTC pe Rig 2</label>
+      <select id="qa-media-profile" name="qa_compare">
+        <option value="A">A · IPv4 direct UDP</option>
+        <option value="B" disabled>B · IPv6 direct UDP — indisponibil</option>
+        <option value="C" disabled>C · Hostinger TURN UDP — indisponibil</option>
+        <option value="D">D · IPv4 direct UDP, buffer adaptiv</option>
+        {% for target in (75, 100, 150) %}
+        <option value="E{{ target }}">E · IPv4 direct UDP, buffer {{ target }} ms</option>
+        {% endfor %}
+      </select>
+      {% else %}
+      <label><input type="checkbox" name="fullscreen_qa" value="1"> Player fullscreen QA</label>
+      {% endif %}
+      <button class="button button-primary" type="submit">Pornește testul</button>
+    </form>
+    <p id="qa-result" role="status"></p>
+  </section>
+</main>
+</body>
+</html>

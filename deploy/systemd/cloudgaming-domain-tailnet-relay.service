@@ -1,0 +1,12 @@
+[Unit]
+Description=CloudGaming Hostinger domain relay over Tailscale
+After=cloudgaming-domain-origin.service
+Wants=cloudgaming-domain-origin.service
+
+[Service]
+ExecStart=/usr/bin/python3 %h/private-cloud-gaming/scripts/hostinger-control-relay.py --bind 100.106.202.56 --peer 100.119.169.43 --port 8882 --target 127.0.0.1 --target-port 8882
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

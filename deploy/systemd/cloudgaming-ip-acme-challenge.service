@@ -1,0 +1,12 @@
+[Unit]
+Description=Serve only CloudGaming ACME HTTP-01 challenge files
+
+[Service]
+Type=exec
+WorkingDirectory=%h/private-cloud-gaming
+Environment=PCG_ACME_WEBROOT=%h/private-cloud-gaming/runtime/public-ip/acme/webroot
+ExecStart=%h/private-cloud-gaming/runtime/caddy-ip/caddy run --config %h/private-cloud-gaming/Caddyfile.ip-acme-challenge --adapter caddyfile
+Restart=on-failure
+
+[Install]
+WantedBy=default.target

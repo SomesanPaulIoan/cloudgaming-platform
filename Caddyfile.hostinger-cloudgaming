@@ -1,0 +1,15 @@
+# Site block to append only after the existing ingress owner authorizes rollout.
+https://31.97.46.227 {
+	tls {
+		issuer acme {
+			dir https://acme-v02.api.letsencrypt.org/directory
+			profile shortlived
+			disable_tlsalpn_challenge
+		}
+	}
+	@websocket_media path /s/*/api/websockets /s/*/api/websockets/*
+	respond @websocket_media "WebSocket media is available at the existing CloudGaming endpoint." 503
+	reverse_proxy 172.18.0.1:8878 {
+		stream_close_delay 24h
+	}
+}

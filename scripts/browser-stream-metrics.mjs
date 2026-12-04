@@ -1,0 +1,1 @@
+../static/browser-stream-metrics.mjs

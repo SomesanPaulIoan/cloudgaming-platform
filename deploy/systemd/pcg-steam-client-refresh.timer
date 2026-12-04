@@ -1,0 +1,10 @@
+[Unit]
+Description=Check Valve for a new Steam stable client build
+
+[Timer]
+OnCalendar=*:0/15
+Persistent=true
+Unit=pcg-steam-client-refresh.service
+
+[Install]
+WantedBy=timers.target

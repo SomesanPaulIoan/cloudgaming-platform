@@ -1,0 +1,17 @@
+#cloud-config
+users: []
+ssh_pwauth: false
+disable_root: true
+runcmd:
+  - |
+    set -eu
+    trap 'printf "GAMING_STREAM_BOOTSTRAP_FAILED\n"; systemctl poweroff' 0
+    mkdir -p /run/stream-seed
+    mount -o ro LABEL=CIDATA /run/stream-seed
+    bash /run/stream-seed/configure-session.sh --inside-disposable-guest DP-0
+    read -r mac_ip < /run/stream-seed/client-ip
+    read -r digest < /run/stream-seed/tailscale.sha256
+    bash /run/stream-seed/prepare-tailnet.sh --inside-disposable-guest /run/stream-seed/tailscale.deb "$digest" "$mac_ip"
+    install -m 0755 /run/stream-seed/publish-sunshine.sh /run/stream-seed/probe-stream.sh /usr/local/bin/
+    echo GAMING_STREAM_BOOTSTRAPPED >/dev/ttyS0
+    trap - 0
