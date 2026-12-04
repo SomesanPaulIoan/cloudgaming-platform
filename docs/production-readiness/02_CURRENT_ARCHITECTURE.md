@@ -28,11 +28,14 @@ Există trei surse care trebuie reconciliate înainte de orice implementare:
 
 | Sursă | Rol | Problemă |
 |---|---|---|
-| `cloudgaming-v2` | dezvoltare, teste, player, worker Windows, release-uri | commit `b0383e0`; worktree curat |
-| `private-cloud-gaming` | control plane public/privat, bază de date, plăți, ingress | commit `69533fc`; worktree curat |
-| `/opt/cloudgaming-windows-all-20261204T2036Z` | runtime Windows live pe 4 hosturi | construit din `b0383e0`, 601 fișiere, SHA-256 verificat pe 4 hosturi |
+| `cloudgaming-v2` | dezvoltare, teste, player, worker Windows, release-uri | commit `74005ea` |
+| `private-cloud-gaming` | control plane public/privat, bază de date, plăți, ingress | commit `e96fd00` |
+| `/opt/cloudgaming-windows-all-20261204T2205Z` | runtime canary pe Rig 2 `warm01` | 601 fișiere, SHA-256 verificat |
 
-Nu se poate afirma că producția rulează exact codul testat din `cloudgaming-v2`. `app.py`, `browser_sessions.py`, `scheduling.py` și `schema.sql` diferă între worktree și checkout-ul live.
+Control plane-ul public şi intern a fost reîncărcat din `e96fd00`. Slotul
+canary Rig 2 `warm01` rulează pachetul construit din `74005ea`. Celelalte 18
+VM-uri rulează în continuare pachetul anterior `20261204T2036Z`; trecerea lor
+este blocată de autentificarea SSH către Rig 1, 3 şi 4.
 
 ## Componente și fluxuri
 
@@ -59,8 +62,8 @@ Nu se poate afirma că producția rulează exact codul testat din `cloudgaming-v
 ## Starea live observată
 
 - Rig 2 rulează 5 VM-uri Windows warm, câte 8 vCPU și 16 GiB.
-- Toate 19 plăci sunt legate la VM-uri warm pe pachetul Windows
-  `20261204T2036Z` și au heartbeat proaspăt după al cincilea ciclu.
+- Toate 19 plăci sunt legate la VM-uri warm. Slotul Rig 2 `warm01` folosește
+  pachetul `20261204T2205Z`; celelalte sloturi folosesc `20261204T2036Z`.
 - Catalogul intern are 19 sloturi Windows `idle`, cu heartbeat proaspăt și ambele AppID-uri.
 - Nu există sesiune activă sau rezervare la momentul auditului.
 - Baza are 160 conturi: 153 istorice plus 7 sintetice; 11 sunt `APPROVED` și

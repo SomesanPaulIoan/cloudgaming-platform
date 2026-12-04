@@ -4,11 +4,12 @@ Audit efectuat la **2026-12-04**, între aproximativ 16:30 și 17:00 UTC, pe Rig
 
 ## Stare curentă — deployment executat
 
-La **2026-12-04 21:00 UTC**, producția rulează codul versionat, cele 19 VM-uri
-sunt active pe release-ul Windows curent și catalogul public este disponibil.
-Au fost executate 5 cicluri de pornire/oprire. Verdictul rămâne **NO-GO**
-pentru motivele de streaming WAN, A→B→A, backup off-host, redundanța
-monitorului în afara rețelei și licențiere. Dovada curentă este în
+La **2026-12-04 22:10 UTC**, canary-ul Rig 2 rulează release-ul cu benzile UDP
+per rig, iar un browser public independent a decodat video 1080p H.264, audio
+Opus şi input channel. Au fost executate 5 cicluri de pornire/oprire. Verdictul
+rămâne **NO-GO** pentru A→B→A, backup off-host, aplicarea release-ului pe toate
+hosturile, redundanţa monitorului în afara reţelei CloudGaming şi licenţiere.
+Dovada curentă este în
 [IMPLEMENTATION_PROGRESS.md](IMPLEMENTATION_PROGRESS.md).
 
 ## Identități auditate
@@ -16,12 +17,12 @@ monitorului în afara rețelei și licențiere. Dovada curentă este în
 | Element | Valoare |
 |---|---|
 | Worktree auditat | `cloudgaming-v2` |
-| Commit Git worktree | `b0383e0569ff966975f48b612d34af5ac8d92bb2` |
+| Commit Git worktree | `74005ea` |
 | Worktree `cloudgaming-v2` | curat la ultima verificare |
 | Sursa control plane live | `/home/paul-ioan-somesan-rig-ai-2/private-cloud-gaming` |
-| Commit control plane live | `69533fc` pe `master` |
-| Release Windows live | `/opt/cloudgaming-windows-all-20261204T2036Z` |
-| Verificare release | `SHA256SUMS` identic și verificat pe toate cele patru hosturi |
+| Commit control plane live | `e96fd00` pe `master` |
+| Release Windows canary | `/opt/cloudgaming-windows-all-20261204T2205Z` |
+| Verificare release | `SHA256SUMS` verificat pe Rig 2; celelalte hosturi aşteaptă acces SSH |
 | Domeniu public | `https://cloudgaming.ro` |
 | Mediul de execuție | Rig 2: QEMU/KVM 8.2, Windows 11 Enterprise LTSC Evaluation build 26100 |
 
@@ -72,8 +73,8 @@ monitorului în afara rețelei și licențiere. Dovada curentă este în
 ## Verdict
 
 **NO-GO.** Accesul fail-closed, aprobarea bulk, waitlist-ul, capacitatea
-dinamică, incidentele, alertarea și compensarea de 60 minute sunt active în
-producție. Decizia rămâne NO-GO până la primul cadru WAN dovedit pe release-ul
-curent, A→B→A, backup off-host cu restore, un al doilea monitor în afara
-rețelei CloudGaming și validarea juridică/licențe. Testul artificial de 72 ore
-nu mai este launch gate.
+dinamică, incidentele, alertarea, compensarea de 60 minute şi primul cadru WAN
+sunt dovedite. Decizia rămâne NO-GO până la A→B→A, backup off-host cu restore,
+deployment-ul verificat pe toate hosturile, monitor independent de locaţia
+CloudGaming şi validarea juridică/licenţe. Testul artificial de 72 ore nu mai
+este launch gate.

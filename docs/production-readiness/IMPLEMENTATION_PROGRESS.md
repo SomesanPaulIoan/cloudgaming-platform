@@ -1,27 +1,26 @@
 # CloudGaming.ro — Implementation Progress
 
-Ultima actualizare: **2026-12-04 21:00 UTC**
+Ultima actualizare: **2026-12-04 22:10 UTC**
 
 ## Etapa curentă
 
-**Phase 7 — production qualification.** Codul de hardening este activ în
-producție, cele 19 VM-uri sunt pe release-ul Windows curent și catalogul este
-disponibil. Verdictul rămâne **NO-GO** până la dovada unui prim cadru video
-end-to-end printr-o rețea externă, testarea A→B→A, backup off-host și
-validarea juridică/licențele.
+**Phase 7 — production qualification.** Primul cadru video extern a fost
+dovedit pe Rig 2 cu browser Chrome verificat pe Hostinger. Verdictul rămâne
+**NO-GO** până la testarea A→B→A, backup off-host, aplicarea release-ului pe
+toate hosturile și validarea juridică/licențele.
 
 ## Release activ
 
 | Componentă | Versiune / dovadă |
 |---|---|
-| Control plane | commit `f6617fd`, tag `production-hardening-20261204-r4-control-plane` |
-| Windows worker source | commit `b0383e0`, pe `cloudgaming-v2` |
+| Control plane | commit `e96fd00` |
+| Windows worker source | commit `74005ea`, pe `cloudgaming-v2` |
 | UI compensation/artwork | commit `69533fc`, inclus în control plane |
 | Audit / release tag v2 | `production-hardening-20261204-r4` |
-| Pachet Windows | `/opt/cloudgaming-windows-all-20261204T2036Z` |
-| Symlink live | `/opt/cloudgaming-windows-all-current` → pachetul de mai sus |
-| Manifest pachet | `f02bc1c93ad73b6410efc713af72181807f6feff63c2f50442dfd34b6600b296` |
-| Fișiere manifest | 601, verificate SHA-256 pe toate cele 4 hosturi |
+| Pachet Windows canary | `/opt/cloudgaming-windows-all-20261204T2205Z` |
+| Symlink live pe Rig 2 | `/opt/cloudgaming-windows-all-current` → pachetul canary |
+| Manifest pachet | `f4309a07252d3db284465a45798eb9f478ca3e81ac7ef7572ea31ecae7faf21c` |
+| Fișiere manifest | 601; noul release este verificat pe Rig 2, iar deployment-ul pe celelalte hosturi este blocat de SSH |
 
 Pachetul include explicit `windows-redist/VC_redist.x86.exe`,
 `VC_redist.x64.exe` și `directx_Jun2010_redist.exe`. Fișierele și directoarele
@@ -36,6 +35,8 @@ migrations/session-not-started-compensation.sql
 migrations/waitlist.sql
 migrations/asset-health.sql
 migrations/session-startup-metrics.sql
+migrations/stream-telemetry.sql
+migrations/windows-catalog-maintenance-lease.sql
 ```
 
 Migrațiile sunt additive și au fost reaplicate idempotent. Regula
@@ -129,6 +130,49 @@ Textul afișat, verificat în browser:
 
 ## Streaming și startup — măsurători curente
 
+### Validare externă WebRTC — 4 decembrie 2026
+
+- Browserul a rulat pe VPS-ul Hostinger `31.97.46.227`, într-o rețea publică
+  independentă de rețeaua rigurilor.
+- Chrome-ul standard din container nu expune H.264; testul a folosit binarul
+  Chrome verificat deja pentru probele CloudGaming, nu un codec de rezervă.
+- Prima sesiune canary pe release-ul `2205Z` a ajuns la `READY` în 196,18 s
+  de la cerere; browserul a decodat primul cadru la 191,79 s după intrarea în
+  pagina sesiunii.
+- Video: 1920×1080, H.264, `readyState=4`.
+- Audio: Opus, pachete recepţionate, fără pierderi în eşantioanele colectate.
+- Ultimele trei eşantioane: 251 → 519 → 790 cadre decodate în 10 s
+  (aproximativ 54 FPS), 0 cadre abandonate, 0 freeze-uri, 0 pachete pierdute.
+- RTT perechii ICE selectate: 32–34 ms. Perechea a fost UDP
+  `srflx → prflx`, conectată, cu DTLS `connected`.
+- Input channel: `inputReady=true`.
+- Porturile ICE se raportează separat, fără adrese. În probele de dinaintea
+  verificării fail-closed, endpoint-urile mediei din guest au fost observate în
+  banda Rig 2. După adăugarea citirii inverse a proprietăţilor GStreamer,
+  sesiunea a refuzat să continue dacă valorile `min-rtp-port` şi
+  `max-rtp-port` nu sunt cele configurate.
+- Cleanup-ul sesiunilor finalizate a fost 108,47 s, 112,29 s şi 149,57 s.
+  Ultima sesiune de validare a consumat 15 secunde din contul owner, pentru
+  fereastra în care jocul a fost efectiv utilizabil; nu a fost o tranzacţie
+  financiară.
+- Dovada vizuală:
+  `runtime/production-hardening-test/screenshots/external-first-frame-port-validation-20261204.png`.
+
+Intervalele configurate în runtime sunt:
+
+| Rig | Interval UDP |
+|---|---|
+| Rig 1 | `50000–50999` |
+| Rig 2 | `51000–51999` |
+| Rig 3 | `52000–52999` |
+| Rig 4 | `50000–50999` în rețeaua publică separată |
+
+Release-ul `2205Z` este activ pe canary-ul Rig 2 `warm01`. Celelalte sloturi
+Rulează în continuare pachetul anterior. Deployment-ul pe Rig 1, 3 și 4 este
+blocat de autentificarea SSH: nici cheia de audit, nici Tailscale SSH nu au
+fost acceptate din acest host. Hostinger rămâne disponibil și a fost folosit
+exclusiv ca browser extern.
+
 Sesiune GTA reală pe Rig 1, GPU
 `GPU-c4883078-f9cb-def5-46a3-559bfc229111`:
 
@@ -160,18 +204,25 @@ publică independentă.
 
 ### P0
 
-1. Primul cadru video end-to-end nu a fost dovedit pe release-ul curent
-   printr-o rețea externă.
+1. Release-ul `2205Z` este activ doar pe canary-ul Rig 2. Rig 1, 3 şi 4 nu au
+   putut fi actualizate din cauza autentificării SSH indisponibile.
 2. A→B→A cu Steam, profil, salvare, clipboard și token nu este dovedit pe
    hardware real.
 3. Nu există copie criptată off-host și restore complet din aceasta.
 4. Drepturile comerciale pentru Windows, NVIDIA, Steam, Rockstar, GTA și CS2
    nu au validare finală.
 
+La **22:09:26 UTC**, control plane-ul a deschis incidentul CRITICAL
+`Rig 04 offline` după expirarea tuturor celor cinci heartbeat-uri. Notificarea
+de deschidere a fost trimisă la `22:09:28 UTC`; capacitatea dinamică a scăzut
+de la 19 la 14 sloturi. Tailscale indică nodul Rig 4 offline. Recuperarea nu
+poate fi executată din acest host fără acces SSH direct la Rig 4.
+
 ### P1
 
-1. Monitorul rulează independent pe Rig 4; un al doilea host în afara rețelei
-   CloudGaming rămâne recomandat pentru dezastre la nivel de ISP.
+1. Monitorul rulează pe Rig 4, dar acelaşi nod este acum offline; un al doilea
+   host în afara rețelei CloudGaming rămâne obligatoriu pentru dezastre la
+   nivel de ISP sau pierdere a locaţiei.
 2. Latența input-to-display WAN curentă nu este măsurată.
 3. Nu s-a executat fereastra de 19 sesiuni comerciale simultane.
 4. Steam Guard, update-ul de joc și launcher-ele suplimentare nu sunt testate.
@@ -188,10 +239,13 @@ incidente după lansare.
 
 ## Următoarele acțiuni
 
-1. Execută testul WAN dintr-o rețea publică independentă.
-2. Rulează A→B→A pe același rig și pe alt rig.
-3. Configurează storage off-host criptat și testează restore.
-4. Instalează monitorul extern pe hostul independent autorizat.
-5. Rezolvă incidentele sintetice și păstrează dashboard-ul operațional curat.
-6. Finalizează validarea juridică și licențele.
-7. Repetă scorecard-ul numai pe dovezi noi.
+1. Restabilește accesul SSH către Rig 1, 3 şi 4 şi aplică pachetul `2205Z`
+   după verificarea SHA-256 pe fiecare host.
+2. Restabilește Rig 4 şi confirmă revenirea automată a celor cinci sloturi şi
+   trimiterea notificării de rezolvare.
+3. Rulează A→B→A pe același rig și pe alt rig.
+4. Configurează storage off-host criptat și testează restore.
+5. Instalează al doilea monitor extern într-o locaţie independentă.
+6. Rezolvă incidentele sintetice şi păstrează dashboard-ul operațional curat.
+7. Finalizează validarea juridică şi licențele.
+8. Repetă scorecard-ul numai pe dovezi noi.

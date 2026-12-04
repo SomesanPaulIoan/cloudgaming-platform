@@ -2,11 +2,13 @@
 
 ## Baseline curent — 2026-12-04
 
-- Control plane: `69533fc` pe `master`.
-- Windows worker: `b0383e0` pe `cloudgaming-v2`.
-- Pachet Windows: `/opt/cloudgaming-windows-all-20261204T2036Z`.
+- Control plane: `e96fd00` pe `master`.
+- Windows worker: `74005ea` pe `cloudgaming-v2`.
+- Pachet Windows canary: `/opt/cloudgaming-windows-all-20261204T2205Z`.
 - Manifest: 601 fișiere, SHA-256
-  `f02bc1c93ad73b6410efc713af72181807f6feff63c2f50442dfd34b6600b296`.
+  `f4309a07252d3db284465a45798eb9f478ca3e81ac7ef7572ea31ecae7faf21c`.
+- Pachet anterior pentru rollback:
+  `/opt/cloudgaming-windows-all-20261204T2130Z`.
 - Release-urile anterioare rămân instalate și permit rollback prin schimbarea
   symlink-ului.
 - Backupul local pre-deployment și restaurarea izolată au trecut.
