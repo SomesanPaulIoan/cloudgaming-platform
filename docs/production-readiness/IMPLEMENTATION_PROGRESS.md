@@ -14,7 +14,7 @@ validarea juridică/licențele.
 
 | Componentă | Versiune / dovadă |
 |---|---|
-| Control plane | commit `024a656`, tag `production-hardening-20261204-r4-control-plane` |
+| Control plane | commit `f6617fd`, tag `production-hardening-20261204-r4-control-plane` |
 | Windows worker source | commit `b0383e0`, pe `cloudgaming-v2` |
 | UI compensation/artwork | commit `69533fc`, inclus în control plane |
 | Audit / release tag v2 | `production-hardening-20261204-r4` |
@@ -98,6 +98,7 @@ automat niciun cont necunoscut. Cele 5 aprobări istorice au fost păstrate.
 | Scanare copy public | fără `pilot`, `beta`, `early access`, `experimental` |
 | Monitor extern pe Rig 4 | **activ**, verificare la 1 minut; certificat 77 zile |
 | Self-test SMTP monitor extern | **PASS**, subiect marcat `TEST` |
+| External monitor failure handling | **5 teste OK** pentru HTTP/TLS outage |
 
 Testele omise necesită hardware sau contracte care nu sunt disponibile în
 același mediu; nu sunt considerate reușite.
