@@ -219,6 +219,10 @@ de deschidere a fost trimisă la `22:09:28 UTC`; capacitatea dinamică a scăzut
 de la 19 la 14 sloturi. Tailscale indică nodul Rig 4 offline. Recuperarea nu
 poate fi executată din acest host fără acces SSH direct la Rig 4.
 
+Zece incidente create de sesiunile diagnostice ale contului owner au fost
+închise cu rezultat auditabil, fără ștergerea sesiunilor sau a ledgerului.
+Singurul incident rămas deschis este `Rig 04 offline`.
+
 ### P1
 
 1. Monitorul Hostinger este independent de Rig 1–4 şi funcţionează; monitorul
@@ -228,7 +232,6 @@ poate fi executată din acest host fără acces SSH direct la Rig 4.
 4. Steam Guard, update-ul de joc și launcher-ele suplimentare nu sunt testate.
 5. Profilul persistent pentru un cont aprobat nou trebuie validat separat de
    accesul la catalog.
-6. Incidentele sintetice vechi trebuie curățate sau rezolvate operațional.
 
 ## Politica de testare actualizată
 
