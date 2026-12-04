@@ -206,8 +206,11 @@
           {% if scheduling_enabled %}</details>{% endif %}
           <button id="start-game" type="button" class="button button-primary" disabled>Joacă <span aria-hidden="true">→</span></button>
           <a href="#ore" id="game-add-time" hidden>Vezi timpul de joc →</a>
+          <button id="waitlist-join" type="button" class="button button-quiet" hidden>Intră în lista de așteptare</button>
+          <button id="waitlist-leave" type="button" class="button button-quiet" hidden>Renunță la listă</button>
           </div>
           <p id="game-availability" class="muted" aria-live="polite"></p>
+          <p id="waitlist-status" class="muted" aria-live="polite"></p>
           <p id="game-start-message" class="form-message" role="status"></p>
         </section>
       </div>
@@ -227,15 +230,28 @@
     </section>
     <section id="administrare" data-panel hidden>
       <div class="section-heading"><div><p class="eyebrow">Controlul platformei</p><h1>Administrare</h1></div></div>
-      <div class="workspace-admin-pilot">
+      <div class="workspace-admin-test">
         <button class="button button-quiet" id="rig3-webrtc-play" type="button" hidden>Testează WebRTC · RTX 5080</button>
         <span class="muted" id="rig3-webrtc-feedback" role="status"></span>
       </div>
       {% if scheduling_enabled %}
       <section class="surface history-card"><h2>Planificarea sesiunilor</h2><ul id="scheduling-metrics" class="data-list"></ul></section>
       {% endif %}
+      <section class="surface history-card"><h2>Capacitate comercială</h2><ul id="capacity-metrics" class="data-list"></ul><ul id="capacity-games" class="data-list"></ul></section>
+      <section class="surface history-card"><h2>Incidente și compensații</h2><ul id="admin-incidents" class="data-list"></ul>
+        <form id="compensation-rule-form" class="admin-grid">
+          <label>Regulă<select id="compensation-rule-code" name="code" required></select></label>
+          <label>Bonus (minute)<input id="compensation-rule-minutes" name="minutes" type="number" min="0" max="240" step="1" required></label>
+          <button class="button button-primary" type="submit">Actualizează politica</button>
+        </form>
+        <p id="compensation-rule-message" class="form-message" role="status"></p>
+      </section>
       <section class="surface history-card"><h2>Cereri de acces</h2>
         <p class="muted">Poți activa un cont după ce solicitantul își confirmă adresa.</p>
+        <div class="admin-grid">
+          <label>Filtrează după email sau mesaj<input id="access-review-search" type="search" maxlength="120" placeholder="Exemplu: nume@exemplu.ro"></label>
+          <button class="button button-primary" id="access-review-bulk" type="button">Activează selecția</button>
+        </div>
         <p id="access-review-count" class="muted" role="status"></p>
         <ul id="access-requests" class="data-list"></ul>
         <p id="access-review-message" role="status"></p>

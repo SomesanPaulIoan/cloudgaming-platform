@@ -2,6 +2,8 @@
 from datetime import timedelta
 import os
 
+from incidents import record_booking_failure, record_session_failure
+
 
 EDGES = {
     "REQUESTED": {"ALLOCATING", "STOPPING"},
@@ -87,6 +89,13 @@ def settle(conn, session_id, terminal, *, cleanup_confirmed):
             (account, -billed, session_id, session_id))
     conn.execute("UPDATE sessions SET ended_at=clock_timestamp(), billed=%s WHERE id=%s",
                  (billed, session_id))
+    if terminal == "FAILED":
+        record_session_failure(conn, row, billed)
+        failed_attempts = conn.execute("""SELECT count(*) AS count FROM sessions
+            WHERE booking_id=%s AND state='FAILED'""", (row["booking_id"],)).fetchone()["count"] \
+            if row["booking_id"] else 0
+        if row["booking_id"] and row["ready_at"] is None and failed_attempts >= 2:
+            record_booking_failure(conn, row["booking_id"])
     if row["booking_id"]:
         released = conn.execute("""UPDATE gpu_bookings SET released_at=clock_timestamp()
             WHERE id=%s AND game_app_id IS NOT NULL AND released_at IS NULL

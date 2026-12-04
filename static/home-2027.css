@@ -74,8 +74,8 @@ button { cursor: pointer; }
 .cg-hero h1 em { font-style: normal; color: var(--accent); }
 .cg-lead { max-width: 38ch; margin-top: 22px; font-size: clamp(1rem, 1.45vw, 1.23rem); }
 .cg-actions { margin-top: 26px; gap: 12px; flex-wrap: wrap; }
-.cg-pilot, .cg-caption { font-size: .875rem; color: var(--muted); }
-.cg-pilot { margin-top: 14px; }
+.cg-access-note, .cg-caption { font-size: .875rem; color: var(--muted); }
+.cg-access-note { margin-top: 14px; }
 .cg-player { overflow: hidden; background: #12171f; border: 1px solid #434c5a; border-radius: var(--radius); box-shadow: 0 24px 85px #0008; }
 .cg-player picture { display: block; }
 .cg-player img { width: 100%; aspect-ratio: 16/9; object-fit: cover; }

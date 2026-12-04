@@ -16,10 +16,11 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from account_services import CATALOG, TERMS_VERSION, enqueue_access_notification, mail_enabled, normalize_email, registration_enabled, send_password_reset, send_verification
+from account_services import CATALOG, TERMS_VERSION, enqueue_access_notification, enqueue_approval_notification, mail_enabled, normalize_email, registration_enabled, send_password_reset, send_verification
 import game_vault
 import google_accounts
 import turnstile
+import waitlist
 import windows_customer_stream
 import windows_ipv4_proof
 from staging_topology import RIG_SLOTS
@@ -94,7 +95,7 @@ def authenticate():
         return
     if request.path == "/internal/game-save" or request.path.startswith("/internal/rig-worker/"):
         return
-    if request.method == "POST" and request.headers.get("Origin") != os.environ["APP_ORIGIN"]:
+    if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.headers.get("Origin") != os.environ["APP_ORIGIN"]:
         abort(403, "Origine invalidă")
     if request.path in {"/", "/cont", "/conectare", "/solicita-acces", "/health", "/api/login", "/api/register", "/api/confirm-email",
                         "/api/resend-email", "/api/password-reset/request", "/api/password-reset/confirm",
@@ -108,8 +109,7 @@ def authenticate():
         g.account = conn.execute("""SELECT a.id, a.username, a.email, a.admin FROM accounts a
             JOIN login_tokens t ON t.account_id=a.id
             WHERE token_hash=%s AND expires_at>now()
-              AND NOT EXISTS (SELECT 1 FROM account_access_requests r
-                WHERE r.account_id=a.id AND r.approved_at IS NULL)""",
+              AND a.access_status='APPROVED'""",
             (digest(request.cookies.get(login_cookie(), "")),)).fetchone()
     if not g.account:
         abort(401, "Autentificare necesară")
@@ -193,7 +193,7 @@ def landing():
 def catalog_availability():
     try:
         with db() as conn:
-            available = catalog_walk_in_available(conn, {})
+            available = catalog_walk_in_available(conn, game_vault.PILOT_BUILDS)
     except psycopg.Error:
         app.logger.warning("Live catalogue capacity is temporarily unavailable")
         return jsonify(available=None), 503, {"Cache-Control": "no-store"}
@@ -270,20 +270,25 @@ def login():
     if os.environ.get("PCG_PUBLIC_GATEWAY") == "1" and not public_login_admitted(email):
         abort(429, "Prea multe încercări. Încearcă din nou în câteva minute.")
     with db() as conn:
-        account = conn.execute("""SELECT id,password,email_verified_at FROM accounts WHERE email=%s FOR SHARE""",
+        account = conn.execute("""SELECT id,password,email_verified_at,access_status FROM accounts WHERE email=%s FOR SHARE""",
                                (email,)).fetchone()
         if not account or not check_password_hash(account["password"], password):
             abort(401, "Date de conectare invalide")
         if not account["email_verified_at"]:
             abort(403, "Confirmă adresa din email înainte de conectare.")
-        require_approval(conn, account["id"])
+        require_approved_access(conn, account)
         return authenticated_response(conn, account["id"], jsonify(ok=True))
 
 
-def require_approval(conn, account):
-    if conn.execute("""SELECT 1 FROM account_access_requests WHERE account_id=%s
-                       AND approved_at IS NULL""", (account,)).fetchone():
-        abort(403, "Adresa ta este confirmată. Un administrator îți va analiza solicitarea înainte de activare.")
+def require_approved_access(conn, account):
+    status = account["access_status"] if isinstance(account, dict) else account
+    if status == "APPROVED":
+        return
+    if status == "SUSPENDED":
+        abort(403, "Contul tău este suspendat. Contactează echipa CloudGaming.ro.")
+    if status == "REJECTED":
+        abort(403, "Cererea de acces nu a fost aprobată. Poți contacta echipa pentru clarificări.")
+    abort(403, "Contul tău a fost creat. Îl verificăm, iar imediat ce este aprobat vei primi un email și vei avea acces complet la CloudGaming.ro.")
 
 
 def authenticated_response(conn, account, response):
@@ -318,8 +323,8 @@ def register():
         abort(429, "Prea multe cereri. Încearcă din nou peste câteva minute.")
     turnstile.require_challenge(data,"register")
     with db() as conn:
-        account = conn.execute("""INSERT INTO accounts(username,password,email,terms_version,terms_accepted_at)
-            VALUES (%s,%s,%s,%s,now()) ON CONFLICT (email) DO NOTHING RETURNING id""",
+        account = conn.execute("""INSERT INTO accounts(username,password,email,terms_version,terms_accepted_at,access_status)
+            VALUES (%s,%s,%s,%s,now(),'PENDING') ON CONFLICT (email) DO NOTHING RETURNING id""",
             ("email-" + uuid4().hex, generate_password_hash(password), email, TERMS_VERSION)).fetchone()
         if account:
             conn.execute("INSERT INTO account_access_requests(account_id,message) VALUES (%s,%s)",
@@ -414,9 +419,10 @@ def google_callback():
                          (identity["account_id"], attempt["message"]))
             enqueue_access_notification(conn, identity["account_id"])
         account = identity["account_id"]
-        if conn.execute("""SELECT 1 FROM account_access_requests WHERE account_id=%s
-                           AND approved_at IS NULL""", (account,)).fetchone():
-            return finish("Adresa ta a fost confirmată prin Google. Un administrator îți va analiza solicitarea înainte de activare.")
+        access_status = conn.execute("SELECT access_status FROM accounts WHERE id=%s",
+                                     (account,)).fetchone()["access_status"]
+        if access_status != "APPROVED":
+            return finish("Adresa ta a fost confirmată prin Google. Contul tău îl așteaptă pe administrator, iar după aprobare vei primi un email și vei avea acces complet.")
         return finish(None, "/cont#jocuri", conn, account)
 
 
@@ -425,10 +431,20 @@ def access_review():
     with db() as conn:
         if not g.account["admin"]:
             abort(403, "Nu ai dreptul să verifici cereri de acces.")
-        return jsonify(conn.execute("""SELECT a.id,a.email,r.message,r.requested_at,
+        query = request.args.get("q", "").strip().lower()
+        limit = min(max(request.args.get("limit", 100, type=int), 1), 200)
+        offset = max(request.args.get("offset", 0, type=int), 0)
+        return jsonify(conn.execute("""SELECT a.id,a.email,a.access_status,
+            coalesce(r.message,'Cont existent fără cerere de acces') AS message,
+            coalesce(r.requested_at,now()) AS requested_at,
             a.email_verified_at IS NOT NULL AS verified
-            FROM account_access_requests r JOIN accounts a ON a.id=r.account_id
-            WHERE r.approved_at IS NULL ORDER BY verified DESC,r.requested_at, r.account_id LIMIT 100""").fetchall())
+            FROM accounts a LEFT JOIN account_access_requests r ON r.account_id=a.id
+            WHERE a.access_status='PENDING'
+              AND (%s='' OR lower(coalesce(a.email,'')) LIKE %s
+                   OR lower(coalesce(r.message,'')) LIKE %s)
+            ORDER BY verified DESC,r.requested_at NULLS LAST,a.id
+            LIMIT %s OFFSET %s""",
+            (query, f"%{query}%", f"%{query}%", limit, offset)).fetchall())
 
 
 @app.post("/api/access-review/<int:account>/approve")
@@ -438,13 +454,46 @@ def approve_access(account):
     with db() as conn:
         if not g.account["admin"]:
             abort(403, "Nu ai dreptul să aprobi cereri de acces.")
-        row = conn.execute("""UPDATE account_access_requests r SET approved_at=coalesce(r.approved_at,now()),
-            approved_by=coalesce(r.approved_by,%s) FROM accounts a
-            WHERE r.account_id=%s AND a.id=r.account_id AND a.email_verified_at IS NOT NULL RETURNING r.account_id""",
-            (g.account["id"], account)).fetchone()
+        approved = approve_accounts(conn, [account], g.account["id"])
+        row = approved[0] if approved else None
         if not row:
             abort(409, "Cererea nu există sau adresa de email nu a fost confirmată.")
     return {"ok": True}
+
+
+@app.post("/api/access-review/approve")
+def approve_access_bulk():
+    if not g.account["admin"]:
+        abort(403, "Nu ai dreptul să aprobi cereri de acces.")
+    accounts = body().get("accounts")
+    if (not isinstance(accounts, list) or not 1 <= len(accounts) <= 100
+            or any(type(item) is not int or not 1 <= item < 2**63 for item in accounts)):
+        abort(400, "Selectează între 1 și 100 de conturi valide.")
+    with db() as conn:
+        approved = approve_accounts(conn, list(dict.fromkeys(accounts)), g.account["id"])
+    return {"ok": True, "approved": approved, "count": len(approved)}
+
+
+def approve_accounts(conn, accounts, administrator):
+    placeholders = ",".join(["%s"] * len(accounts))
+    rows = conn.execute(f"""SELECT a.id,a.access_status FROM accounts a
+        LEFT JOIN account_access_requests r ON r.account_id=a.id
+        WHERE a.id IN ({placeholders}) AND a.access_status='PENDING'
+          AND a.email_verified_at IS NOT NULL FOR UPDATE OF a""", accounts).fetchall()
+    approved = []
+    for row in rows:
+        conn.execute("""UPDATE accounts SET access_status='APPROVED',access_decided_at=clock_timestamp(),
+            access_decided_by=%s,access_reason='Aprobat de administrator' WHERE id=%s""",
+            (administrator, row["id"]))
+        conn.execute("""UPDATE account_access_requests SET approved_at=coalesce(approved_at,clock_timestamp()),
+            approved_by=coalesce(approved_by,%s) WHERE account_id=%s""", (administrator, row["id"]))
+        conn.execute("""INSERT INTO account_access_status_audit
+            (account_id,previous_status,status,reason,decided_by)
+            VALUES (%s,%s,'APPROVED','Aprobat de administrator',%s)""",
+            (row["id"], row["access_status"], administrator))
+        enqueue_approval_notification(conn, row["id"])
+        approved.append(row["id"])
+    return approved
 
 
 def issue_verification(conn, account, email):
@@ -498,10 +547,13 @@ def confirm_email():
             (record["id"], digest(token))).fetchone():
             abort(400, "Link invalid sau expirat.")
         conn.execute("UPDATE accounts SET email_verified_at=now() WHERE id=%s", (record["id"],))
-        pending = conn.execute("""SELECT 1 FROM account_access_requests
-            WHERE account_id=%s AND approved_at IS NULL""", (record["id"],)).fetchone()
+        access_status = conn.execute("SELECT access_status FROM accounts WHERE id=%s",
+                                     (record["id"],)).fetchone()["access_status"]
+        pending = access_status == "PENDING"
         if pending:
             enqueue_access_notification(conn, record["id"])
+        elif access_status == "APPROVED":
+            enqueue_approval_notification(conn, record["id"])
     return {"ok": True, "pending_approval": bool(pending)}
 
 
@@ -637,7 +689,7 @@ def hostinger_pilot():
     return None
 
 
-@app.post("/api/pilot/rig3/play")
+@app.post("/api/webrtc-test/play")
 def start_hostinger_pilot():
     pilot = hostinger_pilot()
     if not pilot:
@@ -667,7 +719,7 @@ def profile():
             ORDER BY b.guest_disk_checked_at DESC LIMIT 1""", (g.account["id"],)).fetchone()
         seconds = balance(conn, g.account["id"])
         bookable = scheduling.booking_balance(conn, g.account["id"], seconds) if scheduling.enabled() else seconds
-        steam_setup = windows_customer_stream.persistent_account(g.account["id"])
+        steam_setup = windows_customer_stream.persistent_account(conn, g.account["id"])
         steam_verified = conn.execute("""SELECT 1 FROM sessions s
             JOIN windows_customer_streams w ON w.session_id=s.id
             WHERE s.account_id=%s AND s.game_app_id=%s AND
@@ -679,9 +731,10 @@ def profile():
                 "free_package_remaining": public_free_remaining(conn, g.account["id"]),
                 "gpu_available": gpu_available(conn), "performance_available": compute_performance_available(conn),
                 "steam_import": False, "machine_disk": disk,
-                "gta_pilot": windows_customer_stream.private_slot(g.account["id"]) is not None,
+                "game_access": any(windows_customer_stream.private_slots(conn, g.account["id"], app)
+                                   for app in (271590, 3240220, 730)),
                 "steam_setup": steam_setup, "steam_verified": steam_verified is not None,
-                "rig3_webrtc_pilot": bool(hostinger_pilot())}
+                "webrtc_test_available": bool(hostinger_pilot())}
 
 
 def gpu_inventory(conn):
@@ -777,20 +830,59 @@ def bookings():
             WHERE b.account_id=%s ORDER BY b.starts_at DESC LIMIT 100""", (g.account["id"],)).fetchall())
 
 
+@app.get("/api/waitlist")
+def waitlist_status():
+    with db() as conn:
+        return jsonify(waitlist.status(conn, g.account["id"]))
+
+
+@app.post("/api/waitlist")
+def waitlist_join():
+    data = body()
+    app_id = data.get("game_app_id")
+    if type(app_id) is not int or app_id not in (271590, 3240220, 730):
+        abort(400, "Alege un joc disponibil.")
+    with db() as conn:
+        if conn.execute("""SELECT 1 FROM sessions WHERE account_id=%s
+            AND state NOT IN ('COMPLETED','FAILED')""", (g.account["id"],)).fetchone():
+            abort(409, "Ai deja o sesiune activă.")
+        entry = waitlist.enqueue(conn, g.account["id"], app_id)
+        waitlist.offer_next(conn)
+        current = waitlist.status(conn, g.account["id"])
+    return {"ok": True, "entry": current or entry}, 202
+
+
+@app.delete("/api/waitlist")
+def waitlist_leave():
+    with db() as conn:
+        removed = waitlist.cancel(conn, g.account["id"])
+    return {"ok": True, "removed": removed}
+
+
 @app.get("/api/scheduling/options")
 def scheduling_options():
     account = g.account["id"]
     game = request.args.get("game")
-    game_id = int(game) if game in (str(game_vault.APP_ID), "730") else None
-    slots = windows_customer_stream.private_slots(account, game_id) if game_id is not None else ()
-    if request.args.get("starts") is not None or not slots:
-        return jsonify([])
+    game_id = int(game) if game in {str(app_id) for app_id in game_vault.PILOT_BUILDS} else None
+    exact = request.args.get("exact") == "1"
+    with db() as conn:
+        slots = windows_customer_stream.private_slots(conn, account, game_id) if game_id is not None else ()
     choices = []
     with db() as conn:
-        current = scheduling.now(conn)
+        starts = request.args.get("starts")
+        current = booking_utc(starts) if starts is not None else scheduling.now(conn)
         available_seconds = min(14400, balance(conn, account))
+        requested_seconds = request.args.get("seconds", type=int)
+        all_time = request.args.get("all_time") == "1"
+        if all_time and requested_seconds is not None and requested_seconds != available_seconds:
+            abort(409, "Pentru durata exactă trebuie selectat întregul sold disponibil.")
+        if requested_seconds is not None and requested_seconds > available_seconds:
+            abort(409, "Soldul disponibil nu acoperă durata solicitată.")
+        if not slots:
+            return jsonify([])
         for rig, gpu in slots:
-            row = conn.execute("SELECT model FROM gpu_inventory WHERE rig=%s AND gpu=%s", (rig, gpu)).fetchone()
+            row = conn.execute("SELECT model,pci_bdf FROM gpu_inventory WHERE rig=%s AND gpu=%s",
+                               (rig, gpu)).fetchone()
             heartbeat = conn.execute("""SELECT 1 FROM windows_catalog_slots
                 WHERE rig=%s AND gpu=%s AND %s = ANY(apps) AND state='idle'
                   AND last_seen>clock_timestamp()-interval '15 seconds'""",
@@ -803,10 +895,12 @@ def scheduling_options():
             while maximum >= 1800 and scheduling.booking_conflicts(
                     conn, account, rig, current, current + scheduling.PREP + timedelta(seconds=maximum), gpu=gpu):
                 maximum -= 1800
-            if maximum >= 1800:
-                bdf = next(bdf for bdf, item in RIG_SLOTS[rig].items() if item.uuid == gpu)
-                choices.append({"rig": rig, "gpu": gpu, "model": row["model"], "pci_bdf": bdf,
-                                "gpu_model": scheduling.gpu_family(row["model"]), "max_seconds": maximum})
+            if maximum >= (1 if exact else 1800):
+                choices.append({"rig": rig, "gpu": gpu, "model": row["model"],
+                                "pci_bdf": row["pci_bdf"],
+                                "gpu_model": scheduling.gpu_family(row["model"]),
+                                "max_seconds": maximum,
+                                "max_minutes": max(0, maximum // 1800 * 30)})
     return jsonify(choices)
 
 
@@ -842,7 +936,6 @@ def book():
             abort(400, "Alege între 30 de minute și 4 ore, în pași de 30 de minute.")
         if type(game_app_id) is not int or game_app_id not in game_vault.PILOT_BUILDS:
             abort(400, "Alege un joc din bibliotecă.")
-        abort(409, "Rezervările GTA vor fi disponibile după calificarea infrastructurii Windows.")
     account = g.account["id"]
     with db() as conn:
         if planned:
@@ -917,10 +1010,13 @@ def book():
 def game_library():
     games = []
     with db() as conn:
-        for app_id, build in ((game_vault.APP_ID, game_vault.PILOT_BUILD),
-                              (730, windows_customer_stream.cs2_build())):
+        catalog_builds = dict(game_vault.PILOT_BUILDS)
+        cs2 = windows_customer_stream.cs2_build()
+        if cs2:
+            catalog_builds[730] = cs2
+        for app_id, build in catalog_builds.items():
             slots = [
-                (rig, gpu) for rig, gpu in windows_customer_stream.private_slots(g.account["id"], app_id)
+                (rig, gpu) for rig, gpu in windows_customer_stream.private_slots(conn, g.account["id"], app_id)
                 if conn.execute("""SELECT 1 FROM windows_catalog_slots
                     WHERE rig=%s AND gpu=%s AND %s = ANY(apps) AND state='idle'
                       AND last_seen>clock_timestamp()-interval '15 seconds'""",
@@ -1255,8 +1351,29 @@ def wallet():
 @app.get("/api/sessions")
 def sessions():
     with db() as conn:
-        return jsonify(conn.execute("""SELECT id,state,game_app_id,requested_at,ready_at,ended_at,billed,disconnect_deadline,compute_profile FROM sessions WHERE account_id=%s
-            ORDER BY requested_at DESC LIMIT 100""", (g.account["id"],)).fetchall())
+        return jsonify(conn.execute("""SELECT s.id,s.state,s.game_app_id,s.requested_at,s.ready_at,
+            s.ended_at,s.billed,s.disconnect_deadline,s.compute_profile,
+            c.id AS compensation_claim_id,c.refund_seconds,c.bonus_seconds,
+            c.status AS compensation_status
+            FROM sessions s
+            LEFT JOIN LATERAL (
+                SELECT id,refund_seconds,bonus_seconds,status
+                FROM compensation_claims WHERE session_id=s.id
+                ORDER BY created_at DESC LIMIT 1
+            ) c ON true
+            WHERE s.account_id=%s ORDER BY s.requested_at DESC LIMIT 100""",
+            (g.account["id"],)).fetchall())
+
+
+@app.get("/api/compensations")
+def compensations():
+    with db() as conn:
+        return jsonify(conn.execute("""SELECT c.id,c.session_id,c.booking_id,c.refund_seconds,
+            c.bonus_seconds,c.status,c.reason,c.created_at,i.id AS incident_id,
+            i.opened_at,i.resolved_at
+            FROM compensation_claims c JOIN incidents i ON i.id=c.incident_id
+            WHERE c.account_id=%s ORDER BY c.created_at DESC LIMIT 100""",
+            (g.account["id"],)).fetchall())
 
 
 @app.post("/api/sessions")
@@ -1267,10 +1384,11 @@ def start():
     rig, gpu = gpu_target(data) if "rig" in data or "gpu" in data else (None, None)
     game_app_id = data.get("game_app_id")
     if game_app_id is not None or data.get("steam_import") is True:
-        slots = windows_customer_stream.private_slots(g.account["id"], game_app_id)
+        with db() as slots_conn:
+            slots = windows_customer_stream.private_slots(slots_conn, g.account["id"], game_app_id)
         if (type(game_app_id) is not int or not slots
                 or data.get("qa") is True or data.get("steam_import") is True):
-            abort(403, "Jocul nu este disponibil pentru contul tău în pilotul privat Windows.")
+            abort(403, "Jocul nu este disponibil momentan pentru configurația selectată.")
         try:
             return start_private_windows(data, slots, rig, gpu, model)
         except (psycopg.errors.ExclusionViolation, psycopg.errors.UniqueViolation):
@@ -1339,14 +1457,19 @@ def start_private_windows(data, slots, requested_rig, requested_gpu, model):
     mode = data.get("windows_mode", "play")
     if mode not in ("play", "setup"):
         abort(400, "Mod Windows necunoscut.")
-    if mode == "setup" and (app_id != game_vault.APP_ID or not windows_customer_stream.persistent_account(g.account["id"])):
-        abort(403, "Configurarea Steam este disponibilă în pilotul cu profil persistent.")
+    if mode == "setup":
+        with db() as setup_conn:
+            if app_id != game_vault.APP_ID or not windows_customer_stream.persistent_account(
+                    setup_conn, g.account["id"]):
+                abort(403, "Configurarea Steam nu este disponibilă pentru această sesiune.")
     if (data.get("compute_profile", "standard") != "standard" or data.get("booking_id") is not None
-            or data.get("qa_transport") is not None or data.get("all_time") is True
-            or requested_rig and (requested_rig, requested_gpu) not in slots):
-        abort(400, "Alege configurația pilotului Windows.")
+            or data.get("qa_transport") is not None):
+        abort(400, "Alege o configurație disponibilă pentru sesiune.")
+    if requested_rig and (requested_rig, requested_gpu) not in slots:
+        abort(409, "Configurația solicitată nu mai este disponibilă.")
     try:
-        seconds = scheduling.duration(data.get("duration_seconds"))
+        all_time = data.get("all_time") is True
+        seconds = scheduling.duration(data.get("duration_seconds"), all_time=all_time)
         start_key = UUID(data.get("request_id", ""))
     except (ValueError, AttributeError, TypeError):
         abort(400, "Alege durata sesiunii și încearcă din nou.")
@@ -1376,18 +1499,32 @@ def start_private_windows(data, slots, requested_rig, requested_gpu, model):
             return {"id": str(prior["id"]), "state": prior["state"]}, 200
         if mode == "play" and balance(conn, account) < seconds:
             abort(409, "Sold insuficient pentru durata aleasă.")
+        if mode == "play" and all_time and seconds != balance(conn, account):
+            abort(409, "Pentru durata exactă trebuie selectat întregul sold disponibil.")
         current = scheduling.now(conn)
         until = current + scheduling.PREP + timedelta(seconds=seconds)
+        offer = waitlist.claimable(conn, account, app_id)
         candidates = [(candidate_rig, gpu) for candidate_rig, gpu in slots
                       if (requested_rig is None or candidate_rig == requested_rig)
                       and (requested_gpu is None or gpu == requested_gpu)]
+        if offer:
+            if requested_rig is not None and (requested_rig, requested_gpu) != (offer["rig"], offer["gpu"]):
+                abort(409, "Folosește sistemul rezervat prin oferta din lista de așteptare.")
+            candidates = [(rig, gpu) for rig, gpu in candidates
+                          if (rig, gpu) == (offer["rig"], offer["gpu"])]
         if mode == "setup":
             candidates = candidates[:1]
         eligible = []
+        blocked_boot_gpu = False
         for candidate_rig, candidate in candidates:
-            inventory = conn.execute("SELECT model FROM gpu_inventory WHERE rig=%s AND gpu=%s",
-                                     (candidate_rig, candidate)).fetchone()
-            if (inventory and (not model or scheduling.gpu_family(inventory["model"]) == model)
+            inventory = conn.execute("""SELECT i.model,i.boot_vga,r.boot_passthrough_validated
+                FROM gpu_inventory i LEFT JOIN browser_rigs r USING (rig,gpu)
+                WHERE i.rig=%s AND i.gpu=%s""", (candidate_rig, candidate)).fetchone()
+            boot_blocked = bool(inventory and inventory["boot_vga"]
+                                and not inventory["boot_passthrough_validated"])
+            blocked_boot_gpu = blocked_boot_gpu or boot_blocked
+            if (inventory and not boot_blocked
+                    and (not model or scheduling.gpu_family(inventory["model"]) == model)
                     and conn.execute("""SELECT 1 FROM windows_catalog_slots
                         WHERE rig=%s AND gpu=%s AND %s = ANY(apps) AND state='idle'
                           AND last_seen>clock_timestamp()-interval '15 seconds'""",
@@ -1398,17 +1535,22 @@ def start_private_windows(data, slots, requested_rig, requested_gpu, model):
                                                         gpu=candidate)):
                 eligible.append((candidate_rig, candidate))
         if not eligible:
+            if blocked_boot_gpu:
+                abort(503, "Placa video necesită validare înainte de a fi disponibilă.")
             abort(409, "Configurația Windows este ocupată sau indisponibilă.")
         rig, gpu = secrets.choice(eligible)
         lock_rig_capacity(conn, rig)
         session = uuid4()
-        conn.execute("INSERT INTO windows_customer_streams(session_id,candidate_ipv4) VALUES (%s,%s)", (session, peer))
         conn.execute("""INSERT INTO sessions(id,account_id,rig,gpu,game_app_id,state,protected_until,
             planned_seconds,start_request_id,start_request_payload)
             VALUES (%s,%s,%s,%s,%s,'REQUESTED',%s,%s,%s,%s)""",
             (session, account, rig, gpu, app_id, until, seconds, start_key, Jsonb(data)))
         conn.execute("INSERT INTO browser_streams(session_id) VALUES (%s)", (session,))
+        conn.execute("INSERT INTO windows_customer_streams(session_id,candidate_ipv4) VALUES (%s,%s)",
+                     (session, peer))
         conn.execute("INSERT INTO events(session_id,state) VALUES (%s,'REQUESTED')", (session,))
+        if offer:
+            waitlist.mark_started(conn, offer["id"])
     return {"id": str(session), "state": "REQUESTED"}, 202
 
 
@@ -1751,6 +1893,76 @@ def overview():
     return {"accounts": accounts, "rig": rig, "devices": devices, "sessions": sessions, "builds": builds}
 
 
+@app.get("/api/admin/incidents")
+def admin_incidents():
+    with db() as conn:
+        incidents = conn.execute("""SELECT id,opened_at,updated_at,resolved_at,severity,status,
+            category,title,summary,rig,gpu,vm,session_id,affected_users,interrupted_sessions,
+            capacity_lost,capacity_remaining,refund_seconds,bonus_seconds,automated_actions,
+            recovery_attempts,recovery_result,recommended_action
+            FROM incidents ORDER BY opened_at DESC LIMIT 200""").fetchall()
+        rules = conn.execute("""SELECT code,cause_class,description,bonus_seconds,enabled,updated_at
+            FROM compensation_rules ORDER BY code""").fetchall()
+    return {"incidents": incidents, "compensation_rules": rules}
+
+
+@app.get("/api/admin/capacity")
+def admin_capacity():
+    with db() as conn:
+        summary = conn.execute(f"""SELECT
+            (SELECT count(*) FROM gpu_inventory) AS physical,
+            (SELECT count(*) FROM browser_rigs
+             WHERE heartbeat>clock_timestamp()-interval '20 seconds'
+               AND {scheduling.commercial_rig_sql("browser_rigs")}) AS healthy,
+            (SELECT count(DISTINCT w.rig||':'||w.gpu) FROM windows_catalog_slots w
+             JOIN browser_rigs r USING (rig,gpu)
+             WHERE r.heartbeat>clock_timestamp()-interval '20 seconds'
+               AND w.last_seen>clock_timestamp()-interval '15 seconds'
+               AND w.state IN ('idle','busy')
+               AND {scheduling.commercial_rig_sql("r")}) AS commercial,
+            (SELECT count(*) FROM windows_catalog_slots
+             WHERE state='idle' AND last_seen>clock_timestamp()-interval '15 seconds') AS idle,
+            (SELECT count(*) FROM sessions
+             WHERE state IN ('READY','DISCONNECTED')) AS in_use,
+            (SELECT count(*) FROM gpu_bookings
+             WHERE released_at IS NULL AND ends_at>clock_timestamp()) AS reserved,
+            (SELECT count(*) FROM gpu_bookings
+             WHERE released_at IS NULL AND ends_at>clock_timestamp()
+               AND starts_at<=clock_timestamp()+interval '40 minutes') AS reserved_soon,
+            (SELECT count(*) FROM waitlist_entries WHERE status='WAITING') AS waiting,
+            (SELECT count(*) FROM waitlist_entries WHERE status='OFFERED') AS offered
+        """).fetchone()
+        by_game = conn.execute("""SELECT app_id,count(*) AS gpus,
+            count(*) FILTER (WHERE state='idle' AND last_seen>clock_timestamp()-interval '15 seconds') AS idle
+            FROM windows_catalog_slots CROSS JOIN LATERAL unnest(apps) AS app_id
+            GROUP BY app_id ORDER BY app_id""").fetchall()
+        asset_states = conn.execute("""SELECT asset_kind,state,count(*) AS count
+            FROM asset_health GROUP BY asset_kind,state ORDER BY asset_kind,state""").fetchall()
+    summary["unavailable"] = max(0, summary["physical"] - summary["healthy"])
+    summary["available"] = max(0, summary["commercial"] - summary["in_use"] - summary["reserved_soon"])
+    return {"summary": summary, "by_game": by_game, "asset_states": asset_states}
+
+
+@app.post("/api/admin/compensation-rules/<code>")
+def update_compensation_rule(code):
+    bonus = body().get("bonus_seconds")
+    if not re.fullmatch(r"[A-Z_]{3,64}", code):
+        abort(400, "Regulă invalidă.")
+    if type(bonus) is not int or not 0 <= bonus <= 14400 or bonus % 60:
+        abort(400, "Bonusul trebuie să fie între 0 și 240 de minute, în pași de un minut.")
+    with db() as conn:
+        previous = conn.execute("""SELECT bonus_seconds FROM compensation_rules
+            WHERE code=%s FOR UPDATE""", (code,)).fetchone()
+        if not previous:
+            abort(404, "Regula nu există.")
+        conn.execute("""UPDATE compensation_rules SET bonus_seconds=%s,updated_at=clock_timestamp()
+            WHERE code=%s""", (bonus, code))
+        conn.execute("""INSERT INTO compensation_rule_audit
+            (code,previous_bonus_seconds,bonus_seconds,changed_by)
+            VALUES (%s,%s,%s,%s)""", (code, previous["bonus_seconds"], bonus, g.account["id"]))
+    return {"ok": True, "code": code, "bonus_seconds": bonus}
+
+
 @app.post("/api/admin/accounts")
 def create_account():
     data = body()
@@ -1763,6 +1975,13 @@ def create_account():
             ("email-" + uuid4().hex, generate_password_hash(password), email)).fetchone()
         if not account:
             abort(409, "Există deja un cont cu această adresă de email.")
+        conn.execute("""UPDATE accounts SET access_status='APPROVED',access_decided_at=clock_timestamp(),
+            access_decided_by=%s,access_reason='Cont creat de administrator' WHERE id=%s""",
+            (g.account["id"], account["id"]))
+        conn.execute("""INSERT INTO account_access_status_audit
+            (account_id,previous_status,status,reason,decided_by)
+            VALUES (%s,'PENDING','APPROVED','Cont creat de administrator',%s)""",
+            (account["id"], g.account["id"]))
     return {**account, "email_status": deliver_verification(account, email)}, 201
 
 

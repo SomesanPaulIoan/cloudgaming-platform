@@ -1,0 +1,11 @@
+[Unit]
+Description=CloudGaming.ro independent external availability monitor
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/cloudgaming-external/private-cloud-gaming
+EnvironmentFile=%h/.config/cloudgaming/external-monitor.env
+ExecStart=%h/cloudgaming-external/private-cloud-gaming/.venv/bin/python scripts/external-health-monitor.py
+UMask=0077

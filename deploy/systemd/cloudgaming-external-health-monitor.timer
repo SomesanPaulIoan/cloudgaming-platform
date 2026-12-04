@@ -1,0 +1,11 @@
+[Unit]
+Description=Run the independent CloudGaming.ro health monitor
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+RandomizedDelaySec=10s
+Persistent=true
+
+[Install]
+WantedBy=timers.target

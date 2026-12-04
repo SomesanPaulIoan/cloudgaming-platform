@@ -65,11 +65,10 @@ def perform_on_device(conn, rig, gpu, action, args, *, snapshot=None):
         raise ValueError("Missing session")
     session = UUID(args[0])
     row = conn.execute("""SELECT s.state,s.account_id,s.compute_profile,s.game_app_id,
-        NOT EXISTS (SELECT 1 FROM account_access_requests r
-                    WHERE r.account_id=s.account_id AND r.approved_at IS NULL) AS authorized_game,
+        a.access_status='APPROVED' AS authorized_game,
         s.qa_entitlement_account,
         (qa.disabled_at IS NULL AND qa.expires_at>clock_timestamp()) AS qa_active
-        FROM sessions s
+        FROM sessions s JOIN accounts a ON a.id=s.account_id
         LEFT JOIN qa_session_entitlements qa ON qa.account_id=s.qa_entitlement_account WHERE s.id=%s AND s.rig=%s AND s.gpu=%s""",
                        (session, rig, gpu)).fetchone()
     if not row:

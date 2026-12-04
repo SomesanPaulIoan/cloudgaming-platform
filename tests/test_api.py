@@ -22,7 +22,7 @@ class ApiTests(unittest.TestCase):
         admin, user = "a-" + uuid4().hex, "u-" + uuid4().hex
         with db() as conn:
             conn.execute(Path("schema.sql").read_text())
-            conn.execute("INSERT INTO accounts(username,password,admin,email,email_verified_at) VALUES (%s,%s,true,%s,now())",
+            conn.execute("INSERT INTO accounts(username,password,admin,email,email_verified_at,access_status) VALUES (%s,%s,true,%s,now(),'APPROVED')",
                          (admin, generate_password_hash(PASSWORD), admin + "@example.test"))
         client = app.test_client()
         self.assertEqual(client.get("/api/profile").status_code, 401)
@@ -67,7 +67,7 @@ class ApiTests(unittest.TestCase):
         user = "u-" + uuid4().hex
         with db() as conn:
             conn.execute(Path("schema.sql").read_text())
-            conn.execute("INSERT INTO accounts(username,password,email,email_verified_at) VALUES (%s,%s,%s,now())",
+            conn.execute("INSERT INTO accounts(username,password,email,email_verified_at,access_status) VALUES (%s,%s,%s,now(),'APPROVED')",
                          (user, generate_password_hash(PASSWORD), user + "@example.test"))
             other = conn.execute("INSERT INTO accounts(username,password) VALUES (%s,'fixture') RETURNING id",
                                  (uuid4().hex,)).fetchone()["id"]
@@ -104,8 +104,8 @@ class ApiTests(unittest.TestCase):
         with db() as conn:
             conn.execute(Path("schema.sql").read_text())
             conn.execute(Path("migrations/password-reset.sql").read_text())
-            conn.execute("""INSERT INTO accounts(username,password,email,email_verified_at)
-                VALUES (%s,%s,%s,now())""", (email, generate_password_hash(PASSWORD), email))
+            conn.execute("""INSERT INTO accounts(username,password,email,email_verified_at,access_status)
+                VALUES (%s,%s,%s,now(),'APPROVED')""", (email, generate_password_hash(PASSWORD), email))
         self.assertEqual(client.get("/reseteaza-parola").headers["Cache-Control"], "no-store")
         self.assertEqual(client.post("/api/login", json={"email": email, "password": PASSWORD},
                                      headers=HEADERS).status_code, 200)
@@ -155,7 +155,7 @@ class ApiTests(unittest.TestCase):
         admin = app.test_client()
         name = "a-" + uuid4().hex
         with db() as conn:
-            conn.execute("INSERT INTO accounts(username,password,admin,email,email_verified_at) VALUES (%s,%s,true,%s,now())",
+            conn.execute("INSERT INTO accounts(username,password,admin,email,email_verified_at,access_status) VALUES (%s,%s,true,%s,now(),'APPROVED')",
                          (name, generate_password_hash(PASSWORD), name + "@example.test"))
         self.assertEqual(admin.post("/api/login", json={"email": name + "@example.test", "password": PASSWORD}, headers=HEADERS).status_code, 200)
         self.assertTrue(admin.get("/api/profile").json["admin"])

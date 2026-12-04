@@ -30,8 +30,8 @@ class QAEntitlementTests(unittest.TestCase):
                 name = uuid4().hex + "@example.test"
                 password = uuid4().hex
                 with db() as conn:
-                    account = conn.execute("""INSERT INTO accounts(username,password,email,email_verified_at)
-                        VALUES (%s,%s,%s,now()) RETURNING id""",
+                    account = conn.execute("""INSERT INTO accounts(username,password,email,email_verified_at,access_status)
+                        VALUES (%s,%s,%s,now(),'APPROVED') RETURNING id""",
                         (name, generate_password_hash(password), name)).fetchone()["id"]
                 client = app.test_client()
                 self.assertEqual(client.post("/api/login", json={"email": name, "password": password},

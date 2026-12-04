@@ -53,8 +53,8 @@ class CommerceTests(unittest.TestCase):
     def create_user(self):
         token = uuid4().hex
         with db() as conn:
-            row = conn.execute("""INSERT INTO accounts(username,password,email,email_verified_at)
-                  VALUES (%s,'!',%s,now()) RETURNING id""",(token,token+"@example.test")).fetchone()
+            row = conn.execute("""INSERT INTO accounts(username,password,email,email_verified_at,access_status)
+                  VALUES (%s,'!',%s,now(),'APPROVED') RETURNING id""",(token,token+"@example.test")).fetchone()
             conn.execute("INSERT INTO login_tokens VALUES (%s,%s,now()+interval '1 day')",
                          (digest(token),row["id"]))
         return row["id"],token

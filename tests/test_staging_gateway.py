@@ -33,8 +33,8 @@ class StagingGatewayTests(unittest.IsolatedAsyncioTestCase):
             with db() as conn:
                 conn.execute(Path("schema.sql").read_text())
                 for email in emails:
-                    conn.execute("""INSERT INTO accounts(username,password,email,email_verified_at)
-                        VALUES (%s,%s,%s,clock_timestamp())""",
+                    conn.execute("""INSERT INTO accounts(username,password,email,email_verified_at,access_status)
+                        VALUES (%s,%s,%s,clock_timestamp(),'APPROVED')""",
                         (email, generate_password_hash("isolated-qa-password"), email))
             await provision(DSN, sessions, emails)
             tickets = []

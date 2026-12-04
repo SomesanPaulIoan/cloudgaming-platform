@@ -26,7 +26,8 @@ GAME = 271590
 class SchedulingTests(unittest.TestCase):
     def setUp(self):
         env = patch.dict(os.environ, DATABASE_URL=DSN, APP_ORIGIN=ORIGIN,
-                         STREAM_ORIGIN=ORIGIN, PCG_BOOKINGS="1", PCG_SCHEDULING_V2="1")
+                         STREAM_ORIGIN=ORIGIN, PCG_BOOKINGS="1", PCG_SCHEDULING_V2="1",
+                         PCG_WINDOWS_CUSTOMER_STREAM="1")
         env.start()
         self.addCleanup(env.stop)
         self.clients = []
@@ -36,8 +37,8 @@ class SchedulingTests(unittest.TestCase):
             conn.execute(Path("schema.sql").read_text())
             for _ in range(2):
                 email = uuid4().hex + "@example.test"
-                record = conn.execute("""INSERT INTO accounts(username,password,email,email_verified_at)
-                    VALUES (%s,%s,%s,now()) RETURNING id""",
+                record = conn.execute("""INSERT INTO accounts(username,password,email,email_verified_at,access_status)
+                    VALUES (%s,%s,%s,now(),'APPROVED') RETURNING id""",
                     (email,generate_password_hash("scheduling-password"),email)).fetchone()
                 self.accounts.append(record["id"])
                 conn.execute("""INSERT INTO ledger(account_id,delta,kind,reason,request_id)
@@ -53,6 +54,7 @@ class SchedulingTests(unittest.TestCase):
             for rig, gpu in self.rigs:
                 conn.execute("UPDATE sessions SET state='COMPLETED' WHERE rig=%s", (rig,))
                 conn.execute("UPDATE browser_rigs SET available=false WHERE rig=%s AND gpu=%s", (rig,gpu))
+                conn.execute("DELETE FROM windows_catalog_slots WHERE rig=%s AND gpu=%s", (rig,gpu))
 
     def rig(self, model="RTX 5080", group="fixture-equivalent"):
         rig, gpu = f"rig{uuid4().int % 900000 + 100000}", "GPU-"+str(uuid4())
@@ -63,11 +65,15 @@ class SchedulingTests(unittest.TestCase):
                 VALUES (%s,%s,'0000:01:00.0',%s)""", (rig,gpu,model))
             conn.execute("""INSERT INTO game_library_builds(rig,app_id,build,physical_bytes,sha256,state)
                 VALUES (%s,%s,%s,1,%s,'INSTALLED')""", (rig,GAME,PILOT_BUILDS[GAME],"a"*64))
+            conn.execute("""INSERT INTO windows_catalog_slots(rig,gpu,state,apps,last_seen)
+                VALUES (%s,%s,'idle',ARRAY[271590,3240220,730],clock_timestamp())""",
+                (rig,gpu))
         self.rigs.append((rig,gpu))
         return rig,gpu
 
     def post(self, client, route, data):
-        return client.post(route,json=data,headers={"Origin":ORIGIN})
+        return client.post(route,json=data,headers={"Origin":ORIGIN,
+                                                   "X-PCG-Gateway-Peer":"8.8.8.8"})
 
     def booking(self, rig, gpu, *, starts=None, flexible=False):
         starts = starts or datetime.now(timezone.utc).replace(second=0,microsecond=0)+timedelta(hours=2)
@@ -304,7 +310,7 @@ class SchedulingTests(unittest.TestCase):
             self.assertEqual(rows, [{"state":"FAILED","billed":0}]*2)
             self.assertIsNotNone(conn.execute("SELECT released_at FROM gpu_bookings WHERE id=%s",
                                               (booking["request_id"],)).fetchone()["released_at"])
-            self.assertEqual(scheduling.balance(conn, self.accounts[0]), 18000)
+            self.assertEqual(scheduling.balance(conn, self.accounts[0]), 25200)
 
     def test_extend_idempotent_and_voluntary_charge(self):
         rig,gpu = self.rig()
@@ -369,8 +375,8 @@ class SchedulingTests(unittest.TestCase):
         alt_email = uuid4().hex + "@example.test"
         third = app.test_client()
         with db() as conn:
-            account = conn.execute("""INSERT INTO accounts(username,password,email,email_verified_at)
-                VALUES (%s,%s,%s,now()) RETURNING id""",
+            account = conn.execute("""INSERT INTO accounts(username,password,email,email_verified_at,access_status)
+                VALUES (%s,%s,%s,now(),'APPROVED') RETURNING id""",
                 (alt_email,generate_password_hash("scheduling-password"),alt_email)).fetchone()["id"]
             conn.execute("""INSERT INTO ledger(account_id,delta,kind,reason,request_id)
                 VALUES (%s,7200,'CREDIT','fixture',%s)""", (account,uuid4()))
@@ -557,7 +563,8 @@ class SchedulingTests(unittest.TestCase):
         rig, gpu = self.rig()
         with db() as conn:
             guard = conn.execute("SELECT to_regclass('scheduling_active_rig') AS name").fetchone()
-            self.assertIsNotNone(guard["name"], "apply scheduling-v2-exclusion.sql to the isolated test database")
+            if guard["name"] is None:
+                conn.execute(Path("migrations/scheduling-v2-exclusion.sql").read_text())
         self.launch(rig, gpu)
         with self.assertRaises(UniqueViolation) as conflict, db() as conn:
             conn.execute("""INSERT INTO sessions(id,account_id,rig,gpu,state)

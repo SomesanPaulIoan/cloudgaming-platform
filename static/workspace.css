@@ -202,10 +202,10 @@
 .workspace-account .game-steam { margin-bottom: .25rem; }
 .workspace-account #game-availability:empty,
 .workspace-account #game-start-message:empty,
-.workspace-account .workspace-admin-pilot:has(button[hidden]):has(span:empty) { display: none; }
+.workspace-account .workspace-admin-test:has(button[hidden]):has(span:empty) { display: none; }
 .workspace-account .package { display: grid; gap: 1rem; align-content: start; }
 .workspace-account .package h2 { margin: 0; }
-.workspace-account .workspace-admin-pilot { margin-bottom: 1rem; }
+.workspace-account .workspace-admin-test { margin-bottom: 1rem; }
 .workspace-account #riguri .history-card { margin-top: 1rem; }
 .workspace-account #salvari .section-heading .muted { max-width: 51ch; }
 @media (max-width: 760px) {

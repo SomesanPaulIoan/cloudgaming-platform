@@ -14,17 +14,13 @@ from staging_topology import RIG_SLOTS, session_subnet
 
 
 class FleetIdentityTests(unittest.TestCase):
-    def test_launch_scope_does_not_claim_quarantined_rig(self):
+    def test_commercial_scope_is_health_driven_not_rig_allowlisted(self):
         from unittest.mock import Mock
         from browser_sessions import candidate_sql
         from scheduling import commercial_rig_allowed
 
-        with patch("scheduling.launch_scope_enabled", return_value=True):
-            conn = Mock()
-            self.assertFalse(commercial_rig_allowed("rig4"))
-            self.assertIn("r.rig IN ('rig1','rig2','rig3')", candidate_sql())
-            self.assertIsNone(perform_on_device(conn, "rig4", "unused", "claim", ["multi-vm"]))
-            conn.execute.assert_not_called()
+        self.assertTrue(commercial_rig_allowed("rig4"))
+        self.assertIn("TRUE", candidate_sql())
 
     def test_all_nineteen_slots_have_unique_per_rig_egress_subnets(self):
         self.assertEqual(sum(map(len, RIG_SLOTS.values())), 19)

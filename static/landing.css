@@ -27,15 +27,15 @@
 .premium .menu-button { border: 1px solid var(--line); min-height: 44px; padding: 0 12px; color: var(--text); background: var(--surface); border-radius: 8px; }
 .premium .hero { display: grid; grid-template-columns: .86fr 1.14fr; align-items: center; gap: clamp(28px, 4vw, 72px); min-height: min(660px, 80vh); padding-block: clamp(46px, 8vw, 112px); }
 .premium .hero-copy { position: relative; z-index: 1; }
-.premium .pilot-label { display: inline-flex; align-items: center; gap: .5rem; padding: .35rem .7rem; border-radius: 20px; background: #222730; color: #ced3de; font-size: .82rem; font-weight: 700; }
-.premium .pilot-label span { width: 7px; height: 7px; background: var(--cyan); border-radius: 50%; }
+.premium .status-label { display: inline-flex; align-items: center; gap: .5rem; padding: .35rem .7rem; border-radius: 20px; background: #222730; color: #ced3de; font-size: .82rem; font-weight: 700; }
+.premium .status-label span { width: 7px; height: 7px; background: var(--cyan); border-radius: 50%; }
 .premium h1,.premium h2,.premium h3 { text-wrap: balance; }
 .premium h1 { margin: 1rem 0; font-size: clamp(2.45rem, 4.9vw, 5.2rem); line-height: 1.02; letter-spacing: -.075em; }
 .premium h1 em { font-style: normal; color: #c4cad8; }
 .premium h2 { font-size: clamp(2rem, 4vw, 3.8rem); line-height: 1.04; letter-spacing: -.06em; }
 .premium h3 { font-size: clamp(1.18rem, 2vw, 1.52rem); }
 .premium p { line-height: 1.65; }
-.premium .hero-copy > p:not(.pilot-label), .premium .section-copy > p:not(.kicker) { color: var(--muted); font-size: 1.06rem; max-width: 62ch; margin-top: 1rem; }
+.premium .hero-copy > p:not(.status-label), .premium .section-copy > p:not(.kicker) { color: var(--muted); font-size: 1.06rem; max-width: 62ch; margin-top: 1rem; }
 .premium .actions { display: flex; flex-wrap: wrap; gap: .7rem; margin-top: 1.7rem; }
 .premium figure { margin: 0; min-width: 0; }
 .premium .hero-visual { position: relative; isolation: isolate; }
@@ -117,7 +117,7 @@
 @media (max-width: 520px) {
   .premium .header-row { min-height: 62px; }
   .premium .hero { gap: 26px; padding-block: 36px; }
-  .premium .hero-copy > p:not(.pilot-label) { font-size: 1rem; }
+  .premium .hero-copy > p:not(.status-label) { font-size: 1rem; }
   .premium .actions { gap: 8px; margin-top: 1.25rem; }
   .premium .actions .button { padding-inline: .75rem; font-size: .88rem; }
   .premium .features,.premium .steps,.premium .hardware,.premium .game-grid { grid-template-columns: 1fr; }

@@ -29,12 +29,12 @@ class Conflict(ValueError):
 
 
 def launch_scope_enabled():
-    return (Path(__file__).resolve().parent / "runtime/production-fleet-v1").is_file()
+    """Deprecated compatibility hook; commercial scope is health-driven."""
+    return False
 
 
 def commercial_rig_allowed(rig):
-    return ((not launch_scope_enabled() or rig in ("rig1", "rig2", "rig3"))
-            and (rig != "rig2" or not rig2_worker_maintenance()))
+    return rig != "rig2" or not rig2_worker_maintenance()
 
 
 def rig2_worker_maintenance():
@@ -42,10 +42,9 @@ def rig2_worker_maintenance():
 
 
 def commercial_rig_sql(alias):
-    scope = f"{alias}.rig IN ('rig1','rig2','rig3')" if launch_scope_enabled() else "TRUE"
     if rig2_worker_maintenance():
-        return f"({scope} AND {alias}.rig <> 'rig2')"
-    return scope
+        return f"{alias}.rig <> 'rig2'"
+    return "TRUE"
 
 
 def enabled():

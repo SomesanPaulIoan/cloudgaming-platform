@@ -215,3 +215,5 @@ def reap(conn):
         elif row["state"] == "READY" and seen + timedelta(seconds=20) <= row["current"]:
             transition(conn, row["id"], "DISCONNECTED")
             conn.execute("UPDATE sessions SET disconnect_deadline=%s WHERE id=%s", (deadline, row["id"]))
+    from waitlist import offer_next
+    offer_next(conn)

@@ -25,7 +25,8 @@ DSN = os.environ.get("TEST_DATABASE_URL")
 @unittest.skipUnless(DSN, "requires test PostgreSQL")
 class BrowserTests(unittest.IsolatedAsyncioTestCase):
     def setUp(self):
-        self.env = patch.dict(os.environ, DATABASE_URL=DSN, APP_ORIGIN=DASH, STREAM_ORIGIN=STREAM, PCG_BOOKINGS="1")
+        self.env = patch.dict(os.environ, DATABASE_URL=DSN, APP_ORIGIN=DASH, STREAM_ORIGIN=STREAM,
+                              PCG_BOOKINGS="1", PCG_WINDOWS_CUSTOMER_STREAM="1")
         self.env.start()
         self.addCleanup(self.env.stop)
         if self._testMethodName == "test_remote_gpu_stream_through_gateway":
@@ -42,7 +43,7 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
             conn.execute(Path("schema.sql").read_text())
             for client in (self.owner, self.other):
                 name = "user-" + uuid4().hex
-                account = conn.execute("INSERT INTO accounts(username,password,email,email_verified_at) VALUES (%s,%s,%s,now()) RETURNING id",
+                account = conn.execute("INSERT INTO accounts(username,password,email,email_verified_at,access_status) VALUES (%s,%s,%s,now(),'APPROVED') RETURNING id",
                     (name, generate_password_hash(password), name + "@example.test")).fetchone()["id"]
                 if client is self.owner:
                     self.account = account
@@ -60,7 +61,7 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
 
     async def test_hostinger_pilot_owner_and_logout(self):
         origin = "https://31.97.46.227"
-        path = "/api/pilot/rig3/play"
+        path = "/api/webrtc-test/play"
         with TemporaryDirectory() as directory, patch.dict(
             os.environ, APP_ORIGIN=origin, STREAM_ORIGIN=origin, STREAM_SOCKETS=directory,
             PCG_PUBLIC_WEBRTC_PILOT=str(self.session)
@@ -200,12 +201,6 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
             conn.execute("""INSERT INTO game_library_builds(rig,app_id,build,physical_bytes,sha256,state)
                 VALUES (%s,%s,%s,1,%s,'INSTALLED')""", (rig, app_id, build, "0" * 64))
             try:
-                conn.execute("INSERT INTO account_access_requests(account_id,message) VALUES (%s,'QA')",
-                             (self.account,))
-                with self.assertRaisesRegex(ValueError, "Unsupported game"):
-                    perform_on_device(conn, rig, gpu, "machine", [str(self.session)])
-                conn.execute("UPDATE account_access_requests SET approved_at=now() WHERE account_id=%s",
-                             (self.account,))
                 machine = perform_on_device(conn, rig, gpu, "machine", [str(self.session)])
                 self.assertEqual((machine["game_app_id"], machine["game_build"]), (app_id, build))
             finally:
@@ -325,31 +320,37 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
             conn.execute("""INSERT INTO browser_rigs(rig,gpu,available,heartbeat) VALUES (%s,%s,true,now())
                 ON CONFLICT (rig,gpu) DO UPDATE SET available=true,heartbeat=now()""",
                 (PILOT_RIG, PILOT_GPU))
-            data = {"game_app_id": 271590, "rig": PILOT_RIG, "gpu": PILOT_GPU}
+            conn.execute("""INSERT INTO windows_catalog_slots(rig,gpu,state,apps,last_seen)
+                VALUES (%s,%s,'idle',ARRAY[271590],clock_timestamp())
+                ON CONFLICT (rig,gpu) DO UPDATE SET state='idle',apps=excluded.apps,
+                    last_seen=clock_timestamp()""", (PILOT_RIG, PILOT_GPU))
+            data = {"game_app_id": 271590, "rig": PILOT_RIG, "gpu": PILOT_GPU,
+                    "duration_seconds": 1800, "request_id": str(uuid4())}
             with patch("app.db", return_value=nullcontext(conn)):
+                peer_headers = {"Origin": DASH, "X-PCG-Gateway-Peer": "8.8.8.8"}
                 conn.execute("INSERT INTO account_access_requests(account_id,message) VALUES (%s,'QA')",
                              (self.account,))
-                self.assertEqual(self.owner.get("/api/profile").status_code, 401)
+                self.assertEqual(self.owner.get("/api/profile").status_code, 200)
                 conn.execute("UPDATE account_access_requests SET approved_at=now() WHERE account_id=%s",
                              (self.account,))
-                self.assertTrue(self.owner.get("/api/profile").json["gta_pilot"])
+                self.assertTrue(self.owner.get("/api/profile").json["game_access"])
                 self.assertEqual(self.other.post("/api/sessions", json=data, headers={"Origin": DASH}).status_code, 409)
                 other_gpu = "GPU-" + str(uuid4())
                 conn.execute("INSERT INTO browser_rigs(rig,gpu,available,heartbeat) VALUES (%s,%s,true,now())",
                              ("rig999999", other_gpu))
                 wrong_rig = self.owner.post("/api/sessions", json={**data, "rig": "rig999999", "gpu": other_gpu},
-                                            headers={"Origin": DASH})
-                self.assertEqual(wrong_rig.status_code, 503)
+                                            headers=peer_headers)
+                self.assertEqual(wrong_rig.status_code, 409)
                 builds = self.owner.get("/api/game-library").json
                 self.assertIn(PILOT_GPU, next(build for build in builds if build["app_id"] == 271590)["gpus"])
                 conn.execute("""INSERT INTO gpu_inventory(rig,gpu,pci_bdf,model,boot_vga)
                     VALUES (%s,%s,'0000:65:00.0','NVIDIA GeForce RTX 4080 SUPER',true)
                     ON CONFLICT (rig,gpu) DO UPDATE SET boot_vga=true""", (PILOT_RIG, PILOT_GPU))
-                blocked = self.owner.post("/api/sessions", json=data, headers={"Origin": DASH})
-                self.assertEqual(blocked.status_code, 503)
+                blocked = self.owner.post("/api/sessions", json=data, headers=peer_headers)
+                self.assertEqual(blocked.status_code, 503, blocked.json)
                 conn.execute("""UPDATE browser_rigs SET boot_passthrough_validated=true
                     WHERE rig=%s AND gpu=%s""", (PILOT_RIG, PILOT_GPU))
-                result = self.owner.post("/api/sessions", json=data, headers={"Origin": DASH})
+                result = self.owner.post("/api/sessions", json=data, headers=peer_headers)
                 self.assertEqual(result.status_code, 202, result.json)
                 row = conn.execute("SELECT game_app_id,gpu FROM sessions WHERE id=%s", (result.json["id"],)).fetchone()
                 self.assertEqual(row, {"game_app_id": 271590, "gpu": PILOT_GPU})
@@ -376,6 +377,7 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
         from browser_sessions import reserve
 
         with db() as conn:
+            conn.execute("UPDATE browser_rigs SET available=false")
             rig = "test-" + uuid4().hex
             gpu = "GPU-" + str(uuid4())
             owner, other = (conn.execute("INSERT INTO accounts(username,password) VALUES (%s,'fixture') RETURNING id",

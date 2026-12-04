@@ -1,4 +1,4 @@
-"""Email and catalog configuration for the private pilot."""
+"""Email and catalog configuration for CloudGaming.ro."""
 from datetime import datetime, timezone
 import os
 import re
@@ -69,6 +69,23 @@ def send_password_reset(address, token):
     send_mail(message)
 
 
+def send_access_approved(address):
+    message = EmailMessage()
+    message["From"] = os.environ["SMTP_FROM"]
+    message["To"] = address
+    message["Subject"] = "Contul tău CloudGaming.ro este activ"
+    message["Message-ID"] = make_msgid(domain="cloudgaming.ro")
+    message.set_content(
+        "Bine ai venit pe CloudGaming.ro!\n\n"
+        "Contul tău a fost activat. Poți alege jocul preferat, poți folosi timpul "
+        "disponibil în cont și poți începe o sesiune direct din browser.\n\n"
+        "Accesul rămâne supus disponibilității normale a infrastructurii, soldului "
+        "și regulilor de securitate.\n\n"
+        f"Intră în cont: {os.environ['APP_ORIGIN']}/conectare\n"
+    )
+    send_mail(message)
+
+
 def send_mail(message):
     host = os.environ["SMTP_HOST"]
     port_file = Path(__file__).resolve().parent / "runtime/smtp-port"
@@ -103,4 +120,11 @@ def enqueue_access_notification(conn, account):
     conn.execute("""INSERT INTO access_request_notifications(account_id)
         SELECT r.account_id FROM account_access_requests r JOIN accounts a ON a.id=r.account_id
         WHERE r.account_id=%s AND r.approved_at IS NULL AND a.email_verified_at IS NOT NULL
+        ON CONFLICT (account_id) DO NOTHING""", (account,))
+
+
+def enqueue_approval_notification(conn, account):
+    conn.execute("""INSERT INTO account_approved_notifications(account_id)
+        SELECT id FROM accounts
+        WHERE id=%s AND access_status='APPROVED' AND email_verified_at IS NOT NULL
         ON CONFLICT (account_id) DO NOTHING""", (account,))

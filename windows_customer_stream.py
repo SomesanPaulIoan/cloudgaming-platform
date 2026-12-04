@@ -4,7 +4,6 @@ import os
 from uuid import UUID
 
 from lifecycle import EDGES, transition
-from staging_topology import RIG_SLOTS
 from windows_pilot_signaling import media_endpoint
 
 ACTIVE = ("PREPARING_STREAM", "READY", "DISCONNECTED")
@@ -17,35 +16,29 @@ def customer_media_endpoint(answer, peer, *, lan):
     return media_endpoint(answer, peer, lan=lan)
 
 
-def private_slots(account, app_id=3240220):
+def private_slots(conn, account, app_id=3240220):
     if os.environ.get("PCG_WINDOWS_CUSTOMER_STREAM") != "1":
         return ()
-    if str(account) not in os.environ.get("PCG_WINDOWS_CUSTOMER_ACCOUNTS", "").split(","):
+    if app_id not in (271590, 3240220, 730):
         return ()
-    rigs = tuple(filter(None, os.environ.get(
-        "PCG_WINDOWS_CUSTOMER_RIGS",
-        os.environ.get("PCG_WINDOWS_CUSTOMER_RIG", ""),
-    ).split(",")))
-    if not rigs or any(rig not in RIG_SLOTS for rig in rigs):
+    if app_id == 730 and not cs2_build():
         return ()
-    cs2_accounts = os.environ.get(
-        "PCG_WINDOWS_CS2_ACCOUNTS",
-        os.environ.get("PCG_WINDOWS_CS2_ACCOUNT", ""),
-    ).split(",")
-    if app_id not in (3240220, 730):
-        return ()
-    if app_id == 730 and (not cs2_build() or str(account) not in cs2_accounts):
-        return ()
-    result = []
-    for rig in dict.fromkeys(rigs):
-        configured = os.environ.get(
-            f"PCG_WINDOWS_CUSTOMER_GPUS_{rig.upper()}",
-            os.environ.get("PCG_WINDOWS_CUSTOMER_GPUS",
-                           os.environ.get("PCG_WINDOWS_CUSTOMER_GPU", "")),
-        )
-        healthy = {slot.uuid for slot in RIG_SLOTS[rig].values() if not slot.quarantine_reason}
-        result.extend((rig, gpu) for gpu in dict.fromkeys(configured.split(",")) if gpu in healthy)
-    return tuple(result)
+    return tuple((row["rig"], row["gpu"]) for row in conn.execute("""
+        SELECT w.rig,w.gpu
+        FROM windows_catalog_slots w
+        JOIN browser_rigs r USING (rig,gpu)
+        WHERE %s=ANY(w.apps) AND w.state='idle'
+          AND w.last_seen>clock_timestamp()-interval '15 seconds'
+          AND r.available AND r.heartbeat>clock_timestamp()-interval '20 seconds'
+          AND (NOT EXISTS (
+                SELECT 1 FROM waitlist_entries held
+                WHERE held.rig=w.rig AND held.gpu=w.gpu AND held.status='OFFERED'
+                  AND held.offer_expires_at>clock_timestamp())
+               OR EXISTS (
+                SELECT 1 FROM waitlist_entries mine
+                WHERE mine.account_id=%s AND mine.rig=w.rig AND mine.gpu=w.gpu
+                  AND mine.status='OFFERED' AND mine.offer_expires_at>clock_timestamp()))
+        ORDER BY w.rig,w.gpu""", (app_id, account)).fetchall())
 
 
 def cs2_build():
@@ -53,15 +46,11 @@ def cs2_build():
     return value if value and len(value) <= 15 and value.isascii() and value.isdecimal() else None
 
 
-def private_slot(account):
-    return next(iter(private_slots(account)), None)
+def private_slot(conn, account):
+    return next(iter(private_slots(conn, account)), None)
 
-def persistent_account(account):
-    configured = os.environ.get(
-        "PCG_WINDOWS_PERSISTENT_ACCOUNTS",
-        os.environ.get("PCG_WINDOWS_PERSISTENT_ACCOUNT", ""),
-    ).split(",")
-    return str(account) in configured and private_slot(account) is not None
+def persistent_account(conn, account):
+    return private_slot(conn, account) is not None
 
 def public_peer(value):
     try:

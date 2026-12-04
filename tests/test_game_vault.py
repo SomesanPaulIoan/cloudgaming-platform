@@ -24,7 +24,7 @@ class VaultTests(unittest.TestCase):
             password = "test-only-password"
             with db() as conn:
                 conn.execute(Path("schema.sql").read_text())
-                owners = [conn.execute("INSERT INTO accounts(username,password,email,email_verified_at) VALUES (%s,%s,%s,now()) RETURNING id",
+                owners = [conn.execute("INSERT INTO accounts(username,password,email,email_verified_at,access_status) VALUES (%s,%s,%s,now(),'APPROVED') RETURNING id",
                                        (user, generate_password_hash(password), user + "@example.test")).fetchone()["id"] for user in users]
                 first = commit(conn, owners[0], {"ABCDE123/SGTA50015": "YQ=="},
                                build="25971420", rig="rig2")
