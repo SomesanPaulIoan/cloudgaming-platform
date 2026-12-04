@@ -151,6 +151,11 @@ Textul afișat, verificat în browser:
   `51837`, toate în banda Rig 2 `51000–51999`. Telemetria păstrează porturile,
   dar elimină adresele. Sesiunea refuză să continue dacă valorile
   `min-rtp-port` şi `max-rtp-port` nu pot fi citite înapoi exact.
+- NAT-ul de ieşire a rescris portul public observat de client (`prflx`) în
+  afara benzii, deşi fluxul a funcţionat prin hole punching. Dacă politica de
+  firewall cere ca portul public observat să rămână în bandă, este necesară o
+  mapare NAT 1:1 cu păstrarea portului sau DNAT static; această verificare
+  rămâne P1.
 - Cleanup-ul sesiunilor finalizate a fost 108,47 s, 112,29 s, 114,68 s şi
   149,57 s. Sesiunea finală de validare a consumat 10 secunde din contul owner, pentru
   fereastra în care jocul a fost efectiv utilizabil; nu a fost o tranzacţie
@@ -226,10 +231,12 @@ Singurul incident rămas deschis este `Rig 04 offline`.
 
 1. Monitorul Hostinger este independent de Rig 1–4 şi funcţionează; monitorul
    de pe Rig 4 va reveni în circuit odată cu nodul.
-2. Latența input-to-display WAN curentă nu este măsurată.
-3. Nu s-a executat fereastra de 19 sesiuni comerciale simultane.
-4. Steam Guard, update-ul de joc și launcher-ele suplimentare nu sunt testate.
-5. Profilul persistent pentru un cont aprobat nou trebuie validat separat de
+2. NAT-ul public rescrie portul sursă în afara benzii per rig; fluxul ICE
+   funcţionează, dar maparea fixă rămâne de implementat şi verificat.
+3. Latența input-to-display WAN curentă nu este măsurată.
+4. Nu s-a executat fereastra de 19 sesiuni comerciale simultane.
+5. Steam Guard, update-ul de joc și launcher-ele suplimentare nu sunt testate.
+6. Profilul persistent pentru un cont aprobat nou trebuie validat separat de
    accesul la catalog.
 
 ## Politica de testare actualizată
