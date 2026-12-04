@@ -2,8 +2,8 @@
 
 ## Baseline curent — 2026-12-04
 
-- Control plane: `e96fd00` pe `master`.
-- Windows worker: `74005ea` pe `cloudgaming-v2`.
+- Control plane: `1540d9e` pe `master`, tag r5.
+- Windows worker: pachet construit din `74005ea`; repo/tag `da7173f` r5.
 - Pachet Windows canary: `/opt/cloudgaming-windows-all-20261204T2205Z`.
 - Manifest: 601 fișiere, SHA-256
   `f4309a07252d3db284465a45798eb9f478ca3e81ac7ef7572ea31ecae7faf21c`.
