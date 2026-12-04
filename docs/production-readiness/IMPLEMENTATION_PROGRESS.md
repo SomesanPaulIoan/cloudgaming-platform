@@ -14,9 +14,9 @@ validarea juridică/licențele.
 
 | Componentă | Versiune / dovadă |
 |---|---|
-| Control plane | commit `69533fc`, tag `production-hardening-20261204-r4-control-plane` |
+| Control plane | commit `024a656`, tag `production-hardening-20261204-r4-control-plane` |
 | Windows worker source | commit `b0383e0`, pe `cloudgaming-v2` |
-| UI compensation/artwork | commit `69533fc`, pe `master` |
+| UI compensation/artwork | commit `69533fc`, inclus în control plane |
 | Audit / release tag v2 | `production-hardening-20261204-r4` |
 | Pachet Windows | `/opt/cloudgaming-windows-all-20261204T2036Z` |
 | Symlink live | `/opt/cloudgaming-windows-all-current` → pachetul de mai sus |
