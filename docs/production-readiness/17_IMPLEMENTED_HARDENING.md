@@ -99,14 +99,15 @@ Valoarea implicită este configurabilă din dashboard între 0 și 240 minute.
 - dashboard-ul afișează capacitatea fizică, sănătoasă, comercială, rezervată,
   ocupată, disponibilă și starea fiecărui asset;
 - monitorul extern rulează separat, necesită trei eșecuri consecutive,
-  deduplică alerta și trimite mesaj de revenire.
+  deduplică alerta, verifică expirarea certificatului HTTPS și trimite mesaj
+  de revenire.
 
 ## Teste
 
 Rezultat pe o bază PostgreSQL goală și izolată, release curent:
 
 ```text
-Ran 120 tests
+Ran 121 tests
 OK
 skipped 10
 ```
@@ -125,12 +126,31 @@ Testele noi acoperă:
 - incident rig offline și rezolvare;
 - subiectul și conținutul emailului critic;
 - monitor extern, deduplicare și recovery.
+- alertă de certificat HTTPS aproape de expirare și recovery.
+
+Smoke test WSGI într-un proces izolat, conectat la clona DB restaurată:
+
+```text
+GET /health                   200 {"ok":true}
+GET /api/catalog-availability 200 {"available":false}
+GET /                          200 HTML
+```
+
+`available=false` este rezultatul corect al clonei statice, fără heartbeat-uri
+live; nu a fost interpretat ca disponibilitate comercială.
+
+Un email real marcat `TEST` a fost trimis la adresa administrativă:
+
+```text
+Subiect: Eroare critica la cloudgaming.ro TEST sistem de alertare
+Mesaj: TEST-20261204-01
+Rezultat SMTP: sent
+```
 
 ## Ce nu este încă validat
 
 - migrațiile nu au fost aplicate bazei de producție;
 - serviciile nu au fost repornite pe codul nou;
-- nu s-a trimis încă emailul real marcat `TEST`;
 - monitorul extern nu este încă instalat pe un host independent;
 - nu există backup off-host criptat;
 - nu s-au executat cele 19 sesiuni simultane pe release-ul curent;

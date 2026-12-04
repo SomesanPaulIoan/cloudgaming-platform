@@ -36,10 +36,7 @@ validarea live.**
 
 ## Taskuri în lucru
 
-- Commit-ul baseline și tag-ul Git în ambele checkout-uri:
-  `e395e0b40bf16339bff79cfde827f31441095fea` (live) și
-  `4965ea6df6167394d19a0b00841f45dcbaf2806f` (v2).
-- Înregistrarea SHA-urilor finale și a diferențelor production↔repository.
+- Staging și validarea hardware a commit-ului de hardening.
 
 ## Taskuri rămase
 
@@ -52,7 +49,6 @@ validarea live.**
 ## Probleme descoperite
 
 - Producția control plane rulează din `../private-cloud-gaming`, checkout fără commit Git.
-- Worktree-ul `cloudgaming-v2` are modificări locale necomise.
 - Eșantionul de 177 sesiuni include QA/operator: 42 au atins `ready_at`, 36 `COMPLETED`, 141 `FAILED`; 6 au ajuns `READY` și au eșuat ulterior.
 - Benchmark-ul WAN de 144,4 ms este istoric și nu poate fi atribuit release-ului Windows curent.
 - Mining-ul și slotul `idle` coexistă: GPU-ul rulează Pearl în guest până la lease.
@@ -77,10 +73,17 @@ validarea live.**
 - Restore PostgreSQL izolat: `PASS`.
 - Row-count reconciliation: `PASS`.
 - Save Vault extraction: `PASS`.
-- Suita completă pe baza izolată `gaming_tests_hardening5`: **120 teste,
+- Suita completă pe baza izolată `gaming_tests_hardening6`: **121 teste,
   rezultat `OK`, 10 omise**. Testele omise nu sunt considerate reușite.
 - Migrații aplicate pe clona dump-ului de producție: `PASS`.
 - Verificare sintaxă Python și JavaScript: `PASS`.
+- Smoke test Gunicorn pe clona DB restaurată: `/health` 200, landing 200, fără
+  text `pilot/beta/early access/experimental`.
+- Email real marcat `TEST`: livrat către adresa administrativă.
+- Suita branch-ului v2 rămâne neverde: 197 teste, 22 eșuate, 15 erori,
+  26 omise. Aceste teste păstrează contracte pilot vechi și necesită fie
+  sincronizare cu control plane-ul, fie retragerea branch-ului QA ca sursă
+  independentă.
 
 ## Benchmark-uri
 
