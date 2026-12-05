@@ -9,7 +9,7 @@ Adresele IPv4 de mai jos sunt observate la ieșirea HTTPS. Adresa WAN din router
 | 1 | 4, RTX 4080 / 4080 SUPER | 192.168.1.140 | 86.125.131.3 | Disponibile | 50000–50999 |
 | 2 | 5, RTX 4090 | 192.168.1.136 | 86.125.131.3 | Disponibile | 51000–51999 |
 | 3 | 5, RTX 5080 | 192.168.1.115 | 86.125.131.3 | Disponibile | 52000–52999 |
-| 4 | 5, RTX 5080 | 192.168.1.137 | 86.124.100.90 | Fără adresă globală sau rută implicită IPv6 observată pe uplink | 50000–50999 |
+| 4 | 5, RTX 5080 | 192.168.1.137 | 86.124.100.90 | Rețea publică separată; interval comercial curent | 53000–53999 |
 
 Rig 1 și Rig 4 pot folosi același număr de port de pe IPv4 diferite. Investighează porturile alocate în router înainte de a crea regula. Un interval declarat nu confirmă protocolul, redirecționarea UDP sau eventualele filtre ale ISP-ului. Compară WAN din router cu IPv4 de ieșire înainte de a concluziona prezența sau absența CGNAT ori dublu NAT. Nu publica AAAA înainte să validezi ingress IPv6 și firewall-ul IPv6. Stabilitatea adreselor și capacitatea de upload nu au fost măsurate.
 

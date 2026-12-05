@@ -324,7 +324,7 @@ Intervalele configurate în runtime sunt:
 | Rig 1 | `50000–50999` |
 | Rig 2 | `51000–51999` |
 | Rig 3 | `52000–52999` |
-| Rig 4 | `50000–50999` în rețeaua publică separată |
+| Rig 4 | `53000–53999` în rețeaua publică separată |
 
 Release-ul `2205Z` este activ pe canary-ul Rig 2 `warm01`. Celelalte sloturi
 Rulează în continuare pachetul anterior. Deployment-ul pe Rig 1, 3 și 4 este
