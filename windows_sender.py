@@ -99,6 +99,7 @@ if ($missing.Count -eq 0 -and (Test-Path -LiteralPath $marker -PathType Leaf)) {
                 for name, content in contents.items():
                     WindowsSaveQga._write(send, SCRIPTS / name, content)
                 WindowsSaveQga._write(send, marker, identity.encode("ascii"))
+        return identity
 
     def _ensure_redistributables(self):
         """Stage signed Microsoft runtimes in the guest once per system image."""
@@ -219,6 +220,14 @@ Set-SeatNic '{egress_mac.replace(':', '-')}' '{self.egress.network_address + 2}'
         if self.app_id == 730:
             # The on-demand golden predates these process and console owner checks.
             names += ("Get-QAGameImage.ps1", "CustomerConsole.cs")
+        scripts = Path(__file__).with_name("guest") / "windows"
+        identity = sha256(b"".join(
+            name.encode() + b"\0" + (scripts / name).read_bytes()
+            for name in sorted(names)
+        )).hexdigest()
+        state = (identity, story_mode, self.app_id)
+        if getattr(self.runtime, "capture_scripts_state", None) == state:
+            return
         self._ensure_script_bundle(names)
         with ready_agent(self.runtime.sockets / "agent.sock") as send:
             mode = SCRIPTS / "story-mode"
@@ -227,6 +236,7 @@ Set-SeatNic '{egress_mac.replace(':', '-')}' '{self.egress.network_address + 2}'
             else:
                 powershell(send, ["-NoProfile", "-NonInteractive", "-Command",
                                   f"[IO.File]::Delete('{mode}')"])
+        self.runtime.capture_scripts_state = state
 
     def prepare_gta_prerequisites(self):
         name = "Prepare-GtaPrerequisites.ps1"
@@ -630,7 +640,7 @@ $folders = @"
             raise RuntimeError(result)
         return result == "WINDOWS_LIBRARY_READY"
 
-    def start(self, phase, endpoint, audio=False):
+    def start(self, phase, endpoint, audio=False, sender_turn=None):
         if phase not in ("game", "auth") or not re.fullmatch(
                 r"http://10\.0\.2\.2:18751/[A-Za-z0-9_-]{32}/whip", endpoint):
             raise ValueError("Unexpected customer media generation")
@@ -659,6 +669,11 @@ $folders = @"
                 f'-PilotHeight {media["PCG_CS2_HEIGHT"]} -DurationSeconds {duration}')
         if self.ice_port_range:
             args += f' -IceMinPort {self.ice_port_range[0]} -IceMaxPort {self.ice_port_range[1]}'
+        if sender_turn is not None:
+            if (not isinstance(sender_turn, str)
+                    or not re.fullmatch(r"turn://[^'\"\s]+@[0-9a-fA-F.:\[\]]+:[0-9]{1,5}", sender_turn)):
+                raise ValueError("Invalid sender TURN route")
+            args += f" -PilotTurnUrl '{sender_turn}'"
         command = f"""
 $principal = Get-LocalUser -Name '{self.username}'
 if (!$principal.Enabled -or $principal.SID -in @((Get-LocalGroupMember -SID 'S-1-5-32-544').SID)) {{
@@ -723,9 +738,11 @@ if (!$media.WaitForExit(2500)) {
 
 
 def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping, *, audio=False, setup=False,
-               launch_game=None):
+               launch_game=None, sender_turn=None):
     """Run the sender for an already restored/booting catalog lease."""
-    exchange = WindowsMediaExchange(call, generation, network.permit_media)
+    LOG.info("%s: sender TURN route %s", network.session,
+             "configured" if sender_turn else "not configured")
+    exchange = WindowsMediaExchange(call, generation, network.permit_media_endpoints)
     phase = None
     verified_game = False
     started = monotonic()
@@ -745,7 +762,7 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                     sleep(1)
                     continue
                 waiting = exchange.request("select-phase", phase="game")
-                exchange = WindowsMediaExchange(call, waiting["generation"], network.permit_media)
+                exchange = WindowsMediaExchange(call, waiting["generation"], network.permit_media_endpoints)
                 launch_game()
                 phase = None
                 deadline = monotonic() + 240
@@ -805,17 +822,22 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                 sleep(0.5)
                 continue
             next_exchange = exchange.request("select-phase", phase=target)
-            exchange = WindowsMediaExchange(call, next_exchange["generation"], network.permit_media)
+            exchange = WindowsMediaExchange(call, next_exchange["generation"], network.permit_media_endpoints)
             phase = target
             capture_started = monotonic()
             LOG.info("%s: selected %s window after %.1fs, media generation %s",
                      network.session, phase, capture_started - started, exchange.generation)
             retry_requested = False
             with network.signal(exchange) as broker:
-                if not sender.start(phase, broker.endpoint, audio=audio):
+                sender_started = monotonic()
+                if not sender.start(phase, broker.endpoint, audio=audio, sender_turn=sender_turn):
                     raise RuntimeError("Could not dispatch GOLDEN from the interactive seat")
+                sender_ready = monotonic()
+                LOG.info("%s: sender dispatched in %.1fs for generation %s",
+                         network.session, sender_ready - sender_started, exchange.generation)
                 cs2_game = sender.app_id == 730 and phase == "game"
                 media_started = last_media = monotonic()
+                media_permitted_at = None
                 generation_ready = False
                 sleep(1)
                 while not stopping():
@@ -832,6 +854,11 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                         next_steam_check = monotonic() + 2
                     row = exchange.request("poll")
                     connected = broker.media_connected()
+                    if exchange.media_permitted.is_set() and media_permitted_at is None:
+                        media_permitted_at = monotonic()
+                        LOG.info("%s: browser answer accepted after %.1fs in generation %s",
+                                 network.session, media_permitted_at - capture_started,
+                                 exchange.generation)
                     if connected:
                         last_media = monotonic()
                     if row.get("retry_requested"):
@@ -844,9 +871,14 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                             and connected):
                         exchange.request("ready")
                         if not verified_game:
-                            LOG.info("%s: first browser game frame after %.1fs in generation %s",
-                                     network.session, monotonic() - capture_started,
-                                     exchange.generation)
+                            first_frame_at = monotonic()
+                            LOG.info(
+                                "%s: first browser game frame after %.1fs in generation %s "
+                                "(sender=%.1fs, answer-to-frame=%s)",
+                                network.session, first_frame_at - capture_started,
+                                exchange.generation, sender_ready - sender_started,
+                                "n/a" if media_permitted_at is None
+                                else f"{first_frame_at - media_permitted_at:.1f}s")
                         verified_game = True
                         generation_ready = True
                     if cs2_game and (monotonic() - last_media >= 15 if generation_ready
@@ -865,13 +897,13 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                 # Steam can hand off to another official dialog. Only the
                 # window observer may promote the session to game capture.
                 waiting = exchange.request("select-phase", phase="auth")
-                exchange = WindowsMediaExchange(call, waiting["generation"], network.permit_media)
+                exchange = WindowsMediaExchange(call, waiting["generation"], network.permit_media_endpoints)
                 if not initial_launch_pending:
                     next_launch_check = monotonic() + 8
             if phase == "game" and not retry_requested and not stopping():
                 if verified_game and not sender.game_running() and launch_game is not None:
                     lobby = exchange.request("select-phase", phase="lobby")
-                    exchange = WindowsMediaExchange(call, lobby["generation"], network.permit_media)
+                    exchange = WindowsMediaExchange(call, lobby["generation"], network.permit_media_endpoints)
                     phase = "lobby"
                 elif not verified_game:
                     row = exchange.request("poll")

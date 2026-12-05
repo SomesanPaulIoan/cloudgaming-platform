@@ -39,6 +39,8 @@ class CustomerStreamTests(TestCase):
                          (owner, uuid4()))
             conn.execute("INSERT INTO gpu_inventory(rig,gpu,pci_bdf,model) VALUES (%s,%s,'0000:01:00.0','RTX 4090')",
                          (rig, gpu))
+            conn.execute("""INSERT INTO windows_catalog_slots(rig,gpu,state,apps,last_seen)
+                VALUES (%s,%s,'idle',ARRAY[3240220,730],clock_timestamp())""", (rig, gpu))
             secret = uuid4().hex
             conn.execute("INSERT INTO login_tokens VALUES (%s,%s,now()+interval '5 minutes')", (digest(secret), owner))
             client = app.test_client()
@@ -61,6 +63,8 @@ class CustomerStreamTests(TestCase):
                         PCG_WINDOWS_CS2_ACCOUNT=str(owner)):
                     conn.execute("INSERT INTO gpu_inventory(rig,gpu,pci_bdf,model) VALUES (%s,%s,'0000:c2:00.0','RTX 4090')",
                                  (rig, c2))
+                    conn.execute("""INSERT INTO windows_catalog_slots(rig,gpu,state,apps,last_seen)
+                        VALUES (%s,%s,'idle',ARRAY[3240220,730],clock_timestamp())""", (rig, c2))
                     library = client.get("/api/game-library", base_url=origin)
                     cs2 = next(game for game in library.json if game["app_id"] == 730)
                     self.assertEqual(cs2["gpus"], [gpu, c2])
@@ -78,6 +82,9 @@ class CustomerStreamTests(TestCase):
                     with conn.transaction(force_rollback=True):
                         conn.execute("INSERT INTO gpu_inventory(rig,gpu,pci_bdf,model) VALUES (%s,%s,'0000:81:00.0','RTX 4090')",
                                      (rig, other_gpu))
+                        conn.execute("""INSERT INTO windows_catalog_slots(rig,gpu,state,apps,last_seen)
+                            VALUES (%s,%s,'idle',ARRAY[3240220,730],clock_timestamp())""",
+                            (rig, other_gpu))
                         options = client.get("/api/scheduling/options?game=3240220", base_url=origin)
                         self.assertEqual({row["gpu"] for row in options.get_json()}, {gpu, other_gpu})
                         self.assertEqual(start(dict(data, rig=rig, gpu=held_gpu)).status_code, 400)
@@ -171,7 +178,7 @@ class CustomerStreamTests(TestCase):
             self.assertIsNone(conn.execute("SELECT ready_at FROM sessions WHERE id=%s", (session,)).fetchone()["ready_at"])
             auth = WindowsMediaExchange(
                 lambda **payload: stream.worker(conn, "rig2", GPU, str(session), payload), 2,
-                lambda ip, port: nullcontext())
+                lambda endpoints: nullcontext())
             self.assertEqual(auth.exchange(OFFER), ANSWER)
             game = auth.handoff("game", stop_sender=lambda: not auth.media_permitted.is_set())
             self.assertEqual(game.generation, 3)
@@ -212,8 +219,8 @@ class CustomerStreamTests(TestCase):
             authorized = []
 
             @contextmanager
-            def permit(ip, port):
-                authorized.append((ip, port))
+            def permit(endpoints):
+                authorized.append(set(endpoints))
                 try:
                     yield
                 finally:
@@ -223,7 +230,7 @@ class CustomerStreamTests(TestCase):
                 lambda **payload: stream.worker(conn, "rig2", GPU, str(session), payload), 3, permit
             )
             self.assertEqual(exchange.exchange(OFFER), ANSWER)
-            self.assertEqual(authorized, [("192.168.1.140", 50000)])
+            self.assertEqual(authorized, [{("192.168.1.140", 50000)}])
             self.assertIsNone(worker("ready"))
             self.assertEqual(stream.browser(conn, session, owner, {"generation": 3, "operation": "frame"},
                                             login_hash=login_hash), {})

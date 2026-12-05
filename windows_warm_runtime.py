@@ -287,21 +287,33 @@ class WindowsWarmLease:
         host.verify_owner()
         if host.active_session not in (None, self.session):
             raise RuntimeError("The warm Windows network has another owner")
+        started = monotonic()
         if self.guest_started and host.guest.cleanup(
                 self.session, self.account, self.username, self.setup, self.app_id) is not True:
             return False
+        guest_closed = monotonic()
         if self.library_attached:
             self.library.detach()
             self.library_attached = False
+        library_detached = monotonic()
         if self.console_switch_started:
             self.volume.switch_console(self.username, host.idle_username, portable_target=False)
             if self.steam_selected:
                 self.volume.set_portable_steam(enabled=False, username=self.username)
                 self.steam_selected = False
             self.console_switch_started = False
+        console_switched = monotonic()
         if self.profile_bound:
             self.volume.bind_user_profile(self.username, bind=False)
             self.profile_bound = False
+        profile_detached = monotonic()
         self.scope.close()
         host.active_session = None
+        LOG.info(
+            "Warm cleanup %s timings: guest=%.2fs library=%.2fs console=%.2fs "
+            "profile=%.2fs network=%.2fs total=%.2fs",
+            self.session, guest_closed - started, library_detached - guest_closed,
+            console_switched - library_detached, profile_detached - console_switched,
+            monotonic() - profile_detached, monotonic() - started,
+        )
         return True

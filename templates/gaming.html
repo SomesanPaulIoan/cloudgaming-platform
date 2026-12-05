@@ -9,8 +9,8 @@
 <link rel="stylesheet" href="/static/main.css?v=performance-1">
 <link rel="stylesheet" href="/static/workspace.css?v=cs2-controls-1">
 <script defer src="/static/session-state.js"></script>
-{% if windows_stream %}<script defer src="/static/windows-player.js?v=cs2-pointer-3"></script>{% endif %}
-<script defer src="/static/gaming.js?v=cs2-pointer-3"></script>
+{% if windows_stream %}<script defer src="/static/windows-player.js?v={{ windows_player_js_version }}"></script>{% endif %}
+<script defer src="/static/gaming.js?v={{ gaming_js_version }}"></script>
 </head>
 <body class="workspace session-page">
 <main class="gaming{% if qa_fullscreen %} gaming-fullscreen-qa{% endif %}{% if qa_fullscreen or customer_player %} gaming-fullscreen-controls{% endif %}" data-session="{{ session_id }}" data-enhanced="{{ '1' if enhanced else '0' }}" data-customer-player="{{ '1' if customer_player else '0' }}" data-windows-setup="{{ '1' if windows_setup else '0' }}" data-qa-compare="{{ qa_compare }}" data-gpu-model="{{ model }}">

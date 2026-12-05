@@ -6,15 +6,15 @@ from uuid import UUID
 from lifecycle import EDGES, transition
 from staging_topology import RIG_SLOTS
 from windows_pilot_signaling import media_endpoint
+import windows_turn
 
 ACTIVE = ("PREPARING_STREAM", "READY", "DISCONNECTED")
 
 
 def customer_media_endpoint(answer, peer, *, lan):
-    for line in answer.splitlines():
-        if line.startswith("a=candidate:") and line.split()[7:8] not in (["host"], ["srflx"]):
-            raise ValueError("Windows sessions require direct UDP ICE candidates")
-    return media_endpoint(answer, peer, lan=lan)
+    if windows_turn.configured() is None:
+        return (media_endpoint(answer, peer, lan=lan),)
+    return windows_turn.media_endpoints(answer, peer, lan=lan)
 
 
 def private_slots(account, app_id=3240220):
@@ -201,9 +201,11 @@ def worker(conn, rig, gpu, session, payload):
         return updated
     if operation == "poll":
         answer = row["answer"]
+        endpoints = []
         if answer:
-            customer_media_endpoint(answer, row["candidate_ipv4"], lan=row["lan"])
+            endpoints = customer_media_endpoint(answer, row["candidate_ipv4"], lan=row["lan"])
         return {"answer": answer, "candidate_ipv4": row["candidate_ipv4"], "lan": row["lan"],
+                "media_endpoints": [{"ip": ip, "port": port} for ip, port in endpoints],
                 "observed_frame": row["observed_frame"], "retry_requested": row["retry_requested"],
                 "launch_requested": row["launch_requested"]}
     if operation == "publish":

@@ -1,6 +1,6 @@
 # CloudGaming.ro — Implementation Progress
 
-Ultima actualizare: **2026-12-04 22:10 UTC**
+Ultima actualizare: **2026-12-05 00:12 UTC**
 
 ## Etapa curentă
 
@@ -8,6 +8,90 @@ Ultima actualizare: **2026-12-04 22:10 UTC**
 dovedit pe Rig 2 cu browser Chrome verificat pe Hostinger. Verdictul rămâne
 **NO-GO** până la testarea A→B→A, backup off-host, aplicarea release-ului pe
 toate hosturile și validarea juridică/licențele.
+
+## Recuperarea reală a Rig 4 după oprirea alimentării
+
+Întreruperea de energie a produs un test real, nu un fault injectat:
+
+- incidentul `RIG_OFFLINE` s-a deschis la `22:09:26 UTC`;
+- hostul a repornit fără intervenție software;
+- toate cele cinci heartbeats GPU/VM au revenit;
+- incidentul s-a închis automat la `22:31:47 UTC`, numai după ce toate cele
+  cinci sloturi au fost proaspete;
+- `capacity_remaining` a revenit la `19`;
+- notificarea de recuperare a fost acceptată de SMTP la `22:31:48 UTC`;
+- verificarea ulterioară a arătat 19/19 sloturi `idle` și heartbeat proaspăt.
+
+Setarea exactă din BIOS rămâne de fotografiat/documented la următoarea
+intervenție locală, însă comportamentul „Restore on AC Power Loss = Power On”
+a fost dovedit practic.
+
+## Pachet canary curent
+
+Pachetul `20261205T001245Z` are 605 fișiere și manifestul SHA-256
+`6936898f4472c76a48d28ab2049f010595ac19472fa653fac4faccaa6d628903`.
+Este activat atomic pe canary-ul `warm01` din Rig 2. Rollback-ul anterior este
+`20261205T000527Z`.
+
+Modificările canary includ:
+
+- actualizare atomică și verificată a scripturilor Windows, astfel încât un
+  release nou să nu mai fie refuzat de instalarea precedentă;
+- compilarea `PilotGst-<sha256>.dll` o singură dată și refolosirea ei;
+- cache pentru bundle-ul de captură și task-urile programate;
+- măsurare separată pentru închiderea senderului, jocului, checkpointului,
+  Steam-ului, bibliotecii, consolei, profilului și rețelei;
+- candidat TURN pe partea senderului GStreamer, necesar pentru fallback-ul
+  bidirecțional atunci când browserul este forțat pe relay;
+- fallback automat al browserului la `?transport=relay` numai după eșecul
+  explicit al transportului direct UDP, păstrând pornirea directă fără
+  întârzierea de gathering TURN;
+- eliminarea unei încercări de paralelizare cleanup care putea lăsa un thread
+  non-daemon blocat după eșecul checkpointului; operațiile au revenit la ordinea
+  sigură, iar workerul a fost repornit după izolarea incidentului.
+
+Primele probe TURN forțat pe pachetele anterioare au expus corect o limitare:
+browserul s-a legat la alocarea TURN, dar senderul nu avea candidat TURN și
+serverul a respins candidații privați `172.31.241.2` și `10.0.2.15`. Proba nu
+a fost declarată reușită. Ulterior s-a descoperit că workerii primeau
+`sender_turn` de la control plane-ul privat rămas pe versiunea veche. Acesta a
+fost repornit; proba finală rămâne obligatorie înainte de închiderea
+fallback-ului.
+
+## Startup și cleanup măsurate pe canary
+
+GTA, `warm01`, Steam autentificat:
+
+| Etapă | Rezultat |
+|---|---:|
+| Warm preparation total | 50,85 s |
+| Guest preparation | 29,87 s |
+| Fereastra Steam/auth | 48,5 s |
+| Fereastra joc | 74,8 s de la începutul pipeline-ului |
+| Sender dispatch pentru joc | 9,4 s |
+| Primul cadru browser | 177,2 s de la navigarea sesiunii |
+| Video | H.264 1080p, 1.203 cadre decodate |
+| RTT ICE | 32 ms |
+| Packet loss | 0 |
+
+Prima probă pe un worker nou a compilat încă DLL-ul și a înregistrat task-urile.
+Următoarea sesiune trebuie să elimine integral costul acelor operații prin
+cache-ul per runtime.
+
+Cleanup-ul instrumentat a scăzut de la 100,59 s la 89,04 s pe un scenariu de
+eșec, dar rămâne peste obiectivul de 60 s. Defalcarea ultimei probe:
+
+| Etapă cleanup | Durată |
+|---|---:|
+| Guest, inclusiv joc/checkpoint/Steam | 63,19 s |
+| Bibliotecă | 0,00 s în proba cu detach deja efectuat |
+| Consolă | 21,95 s |
+| Profil | 3,73 s |
+| Rețea | 0,18 s |
+| Total | 89,04 s |
+
+Testele de stabilitate nu se repetă artificial. VM-urile rămân pornite și
+monitorizarea continuă.
 
 ## Release activ
 

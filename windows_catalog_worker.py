@@ -107,7 +107,7 @@ class WindowsCatalogWorker:
                 ready = run_golden(sender, network, media, generation,
                     lambda: self.stopping() or control("state") in ("STOPPING", "CLEANING"),
                     audio=self.audio, setup=pending["setup"],
-                    launch_game=launch_game)
+                    launch_game=launch_game, sender_turn=pending.get("sender_turn"))
         except SignalingConflict:
             LOG.info("Windows signaling ended for %s", session)
         except Exception:
@@ -139,11 +139,15 @@ class WindowsCatalogWorker:
         def stopping():
             return self.stopping() or control("state") in ("STOPPING", "CLEANING")
 
+        pipeline_started = monotonic()
+        timing = {}
         # Resolve the encrypted volume and seat identity first. A provisioning
         # error must not consume a reservation or disturb the idle miner.
         lease = warm.lease(session, pending["account_id"], pending["setup"], app_id)
+        timing["lease"] = monotonic() - pipeline_started
         media(operation="claim", generation=generation)
         control("advance", "PREPARING_GPU")
+        timing["allocated"] = monotonic() - pipeline_started
         ready = False
 
         def cleanup():
@@ -166,17 +170,23 @@ class WindowsCatalogWorker:
             with warm.seat.checkout(session, lease.volume, lease.username, cleanup,
                                     enroll=lease.enroll,
                                     after_detach=sync_profile):
+                timing["seat_ready"] = monotonic() - pipeline_started
                 try:
                     if not stopping():
                         # Keep the existing backend transition contract. The
                         # seat is already running during both preparation stages.
                         control("advance", "CREATING_VM")
                         control("advance", "BOOTING_VM")
+                        timing["vm_state"] = monotonic() - pipeline_started
                         sender, network = lease.prepare()
+                        timing["guest_ready"] = monotonic() - pipeline_started
                         if not stopping():
                             control("advance", "PREPARING_STREAM")
+                            timing["stream_state"] = monotonic() - pipeline_started
                             ready = run_golden(sender, network, media, generation, stopping,
-                                audio=self.audio, setup=pending["setup"], launch_game=lease.launch_game)
+                                audio=self.audio, setup=pending["setup"], launch_game=lease.launch_game,
+                                sender_turn=pending.get("sender_turn"))
+                            timing["ready"] = monotonic() - pipeline_started
                 except SignalingConflict:
                     LOG.info("Windows warm signaling ended for %s", session)
                 except Exception:
@@ -192,7 +202,9 @@ class WindowsCatalogWorker:
                 control("finalize", "FAILED")
             except Exception:
                 LOG.exception("Could not report failed cleanup for %s", session)
+            LOG.info("Warm pipeline failure %s timings: %s", session, timing)
             raise
+        LOG.info("Warm pipeline %s timings: %s", session, timing)
         control("finalize", "COMPLETED" if ready else "FAILED")
         return True
 

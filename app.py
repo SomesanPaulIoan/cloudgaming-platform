@@ -33,6 +33,20 @@ PACKAGES = (2, 10, 50, 100)
 PUBLIC_FREE_HOURS = 10
 COMPUTE_PROFILES = {"standard": "4 vCPU · 16 GiB", "performance": "8 vCPU · 24 GiB"}
 
+
+@app.context_processor
+def static_asset_versions():
+    versions = {}
+    for name in ("gaming.js", "windows-player.js"):
+        path = Path(app.static_folder) / name
+        key = name.replace(".", "_").replace("-", "_") + "_version"
+        try:
+            versions[key] = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+        except OSError:
+            versions[key] = "missing"
+    return versions
+
+
 def available_packages():
     if os.environ.get("PCG_PUBLIC_GATEWAY") == "1":
         return tuple(hours for hours in PACKAGES if hours <= PUBLIC_FREE_HOURS)

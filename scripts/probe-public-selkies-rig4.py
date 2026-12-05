@@ -20,7 +20,7 @@ async def main(directory, session, source_rig="rig3"):
         "rig1": ("192.168.1.137", ("86.125.131.3", 50000)),
         "rig2": ("192.168.1.137", ("86.125.131.3", 51000)),
         "rig3": ("192.168.1.137", ("86.125.131.3", 52000)),
-        "rig4": ("192.168.1.115", ("86.124.100.90", 50000)),
+        "rig4": ("192.168.1.115", ("86.124.100.90", 53000)),
     }
     receiver_ip, expected_remote = routes[source_rig]
     directory = Path(directory)

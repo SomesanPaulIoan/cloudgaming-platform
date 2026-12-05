@@ -49,7 +49,7 @@ if [[ -n ${PCG_STAGING_RIG4_EGRESS_SLOT:-} ]]; then
     fi
     if [[ -n ${PCG_QA_DIRECT_PORT:-} ]]; then
         case "${PCG_MULTI_VM_SEED_RIG:-}:$PCG_QA_DIRECT_PORT" in
-            rig4:5000[0-4]) ;;
+            rig4:5300[0-4]) ;;
             rig1:5000[0-3]|rig2:5100[0-4]|rig3:5200[0-4])
                 [[ -f runtime/qa-$PCG_MULTI_VM_SEED_RIG-rust-selkies ]]
                 cp runtime/selkies-package/selkies-rust-1af613f-amd64.deb "$work/seed/qa-selkies-rust.deb" ;;
@@ -61,7 +61,7 @@ if [[ -n ${PCG_STAGING_RIG4_EGRESS_SLOT:-} ]]; then
         printf '%s\n' "$PCG_QA_DIRECT_PORT" >"$work/seed/qa-direct-port"
         cp guest/webrtc-local-probe.py "$work/seed/"
         if [[ ${PCG_QA_FRAME_TRACE:-0} == 1 ]]; then
-            if [[ ${PCG_MULTI_VM_SEED_RIG:-} == rig4 && $PCG_QA_DIRECT_PORT == 50000 && -f runtime/qa-rig4-rust-selkies ]]; then
+            if [[ ${PCG_MULTI_VM_SEED_RIG:-} == rig4 && $PCG_QA_DIRECT_PORT == 53000 && -f runtime/qa-rig4-rust-selkies ]]; then
                 [[ ! -f runtime/qa-rig4-bridge-preserve && ! -f runtime/qa-rig4-pacer-accrue ]]
                 cp runtime/selkies-package/selkies-rust-1af613f-amd64.deb "$work/seed/qa-selkies-rust.deb"
                 if [[ -f runtime/qa-rig4-nvenc-variant ]]; then
@@ -80,13 +80,13 @@ if [[ -n ${PCG_STAGING_RIG4_EGRESS_SLOT:-} ]]; then
             else
                 cp guest/qa-frame-trace.py "$work/seed/"
             fi
-            if [[ ${PCG_MULTI_VM_SEED_RIG:-} == rig4 && $PCG_QA_DIRECT_PORT == 50000 && -f runtime/qa-rig4-pacer-accrue ]]; then
+            if [[ ${PCG_MULTI_VM_SEED_RIG:-} == rig4 && $PCG_QA_DIRECT_PORT == 53000 && -f runtime/qa-rig4-pacer-accrue ]]; then
                 touch "$work/seed/qa-pacer-accrue"
             fi
-            if [[ ${PCG_MULTI_VM_SEED_RIG:-} == rig4 && $PCG_QA_DIRECT_PORT == 50000 && -f runtime/qa-rig4-loop-profile ]]; then
+            if [[ ${PCG_MULTI_VM_SEED_RIG:-} == rig4 && $PCG_QA_DIRECT_PORT == 53000 && -f runtime/qa-rig4-loop-profile ]]; then
                 touch "$work/seed/qa-loop-profile"
             fi
-            if [[ ${PCG_MULTI_VM_SEED_RIG:-} == rig4 && $PCG_QA_DIRECT_PORT == 50000 && -f runtime/qa-rig4-bridge-preserve ]]; then
+            if [[ ${PCG_MULTI_VM_SEED_RIG:-} == rig4 && $PCG_QA_DIRECT_PORT == 53000 && -f runtime/qa-rig4-bridge-preserve ]]; then
                 touch "$work/seed/qa-bridge-preserve"
             fi
         fi

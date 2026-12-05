@@ -14,7 +14,7 @@ class WindowsCS2PilotTests(TestCase):
             "rig1": (50000, 50999),
             "rig2": (51000, 51999),
             "rig3": (52000, 52999),
-            "rig4": (50000, 50999),
+            "rig4": (53000, 53999),
         })
         with self.assertRaisesRegex(ValueError, "port range"):
             WindowsSender(None, "pcg-client", IPv4Network("172.31.22.0/30"),
@@ -116,7 +116,7 @@ class WindowsCS2PilotTests(TestCase):
         sender.cs2_launch_diagnostics.return_value = (
             "registered=True steam_state=4 cs2_processes=0 steam_events=0 flags= steam_connection=unknown"
         )
-        network = SimpleNamespace(permit_media=Mock(), session=uuid4())
+        network = SimpleNamespace(permit_media_endpoints=Mock(), session=uuid4())
         with patch("windows_sender.sleep"), patch("windows_sender.monotonic", side_effect=count(0, 9)):
             self.assertFalse(run_golden(sender, network, Mock(), 1,
                                        lambda: sender.launch_authenticated_game.call_count == 2,
@@ -151,7 +151,7 @@ class WindowsCS2PilotTests(TestCase):
         sender = Mock(app_id=730)
         sender.observe.return_value = "game"
         sender.alive.side_effect = TimeoutError("busy guest agent")
-        network = SimpleNamespace(permit_media=Mock(), signal=signal, session=uuid4())
+        network = SimpleNamespace(permit_media_endpoints=Mock(), signal=signal, session=uuid4())
         with patch("windows_sender.sleep"):
             self.assertTrue(run_golden(sender, network, control, 1, lambda: ended))
         sender.alive.assert_not_called()

@@ -1,5 +1,6 @@
 """Run the isolated Steam, GTA and Vault lifecycle on a persistent guest."""
 import json
+from hashlib import sha256
 import logging
 from pathlib import Path
 from time import monotonic
@@ -160,19 +161,61 @@ class _CustomerLease:
         self.launch_attempted = False
 
     def prepare(self):
+        started = monotonic()
         self.sender.install_capture_scripts(story_mode=True)
+        capture_scripts_ready = monotonic()
         register = "Register-CustomerGtaTasks.ps1"
         source = Path(__file__).with_name("guest") / "windows" / register
+        task_sources = (
+            "Control-CustomerGta.ps1", "Start-QAGame.ps1", "Get-QAGameImage.ps1",
+            "Get-CustomerStreamWindow.ps1", "Observe-CustomerWindow.ps1",
+            "QAPilotSendInput.cs", "PilotGst.cs", "CustomerConsole.cs",
+            "Test-QAWebRtc.ps1", "Run-QAPilotInput.ps1", "Test-QAGraphics.ps1",
+            register,
+        )
+        contents = {
+            name: (source.parent / name).read_bytes() for name in task_sources
+        }
+        task_identity = sha256(b"".join(
+            name.encode() + b"\0" + content
+            for name, content in sorted(contents.items())
+        )).hexdigest()
         with ready_agent(self.host.runtime.sockets / "agent.sock") as send:
             WindowsSaveQga._write(send, SCRIPTS / register, source.read_bytes())
-        self.sender.invoke(f"$ErrorActionPreference = 'Stop'; & '{SCRIPTS / register}' -SeatUser '{self.username}'")
+        task_state = (task_identity, self.username)
+        if getattr(self.host.runtime, "customer_tasks_state", None) != task_state:
+            marker = SCRIPTS / f"tasks-{task_identity}.sha256"
+            receipt = self.sender.invoke(rf"""
+$ErrorActionPreference = 'Stop'
+$taskPath = '\CloudGaming\Customer\'
+$expected = @('StartGta', 'StopGta', 'ObserveWindow')
+$present = @($expected | Where-Object {{
+    try {{ Get-ScheduledTask -TaskPath $taskPath -TaskName $_ -ErrorAction Stop | Out-Null; $true }}
+    catch {{ $false }}
+}})
+if ((Test-Path -LiteralPath '{marker}' -PathType Leaf) -and
+    $present.Count -eq $expected.Count) {{
+    'CUSTOMER_TASKS_READY'
+}} else {{
+    & '{SCRIPTS / register}' -SeatUser '{self.username}' -BundleIdentity '{task_identity}'
+}}
+""", command_timeout=75)
+            if receipt != "CUSTOMER_TASKS_READY":
+                raise RuntimeError("Windows did not register the customer task bundle")
+            self.host.runtime.customer_tasks_state = task_state
+        tasks_ready = monotonic()
+        library_ready = tasks_ready
+        prerequisites_ready = tasks_ready
+        restore_ready = tasks_ready
         if not self.setup:
             spec = self.host.games[self.app_id]
             if not self.sender.mount_library(spec["build"]):
                 raise RuntimeError("The Enhanced library did not mount")
+            library_ready = monotonic()
             if not getattr(self.host.runtime, "gta_prerequisites_ready", False):
                 self.sender.prepare_gta_prerequisites()
                 self.host.runtime.gta_prerequisites_ready = True
+            prerequisites_ready = monotonic()
             self.save_seat = self.host.vault.prepare(self.session, self.token,
                 self.interactive.profiles(self.session, self.token), GUEST_SAVE_ENDPOINT,
                 spec["build"])
@@ -181,7 +224,15 @@ class _CustomerLease:
                     or not 0 <= receipt["count"] <= 96):
                 raise RuntimeError("Windows did not verify the Vault restore")
             self.restore_verified = True
-        return self.interactive.start_steam(self.host.runtime)
+            restore_ready = monotonic()
+        steam_started = self.interactive.start_steam(self.host.runtime)
+        LOG.info(
+            "GTA lease %s timings: capture-scripts=%.2fs tasks=%.2fs "
+            "library=%.2fs prerequisites=%.2fs vault-restore=%.2fs steam=%.2fs",
+            self.session, capture_scripts_ready - started, tasks_ready - capture_scripts_ready,
+            library_ready - tasks_ready, prerequisites_ready - library_ready,
+            restore_ready - prerequisites_ready, monotonic() - restore_ready)
+        return steam_started
 
     def save(self, action, *, active=False):
         args = self.save_seat.args(action)
@@ -205,8 +256,10 @@ class _CustomerLease:
         return True
 
     def cleanup(self):
+        started = monotonic()
         if not self.sender.stop():
             raise RuntimeError("The previous Windows sender is still active")
+        sender_stopped = monotonic()
         if self.launch_attempted:
             runtime = self.host.runtime
             try:
@@ -218,9 +271,11 @@ class _CustomerLease:
                 closed = self.interactive.stop(self.session, self.token, runtime, force_close=True)
             if not closed:
                 raise RuntimeError("Windows did not confirm GTA closure")
+        game_closed = monotonic()
         if self.restore_verified and not self.checkpoint_verified:
             self.checkpoint()
             self.checkpoint_verified = True
+        checkpointed = monotonic()
         result = self.sender.invoke(rf"""
 $ErrorActionPreference = 'Stop'
 try {{
@@ -278,6 +333,12 @@ if ([IO.Directory]::Exists($grant)) {{
 """, command_timeout=50)
         if result != "CUSTOMER_GUEST_CLOSED":
             raise RuntimeError(f"Windows did not finish customer cleanup ({result})")
+        LOG.info(
+            "GTA cleanup %s timings: sender=%.2fs game=%.2fs checkpoint=%.2fs steam-and-network=%.2fs",
+            self.session, sender_stopped - started,
+            game_closed - sender_stopped, checkpointed - game_closed,
+            monotonic() - checkpointed,
+        )
 
 
 class _CS2CustomerLease:

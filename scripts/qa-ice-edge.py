@@ -19,7 +19,7 @@ packet_headers = sys.argv[8:9] == ["packet-headers"]
 target_ip, source_ip, uplink, port = {
     "rig2": ("86.125.131.3", "86.124.100.90", "eno1", 51000),
     "rig3": ("86.125.131.3", "86.124.100.90", "eno2", 52000),
-    "rig4": ("86.124.100.90", "86.125.131.3", "eno2", 50000),
+    "rig4": ("86.124.100.90", "86.125.131.3", "eno2", 53000),
 }[rig]
 if packet_headers and len(sys.argv) == 10:
     scoped_ip = IPv4Address(sys.argv[9])

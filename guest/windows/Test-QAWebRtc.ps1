@@ -34,6 +34,7 @@ param(
     [switch]$PilotDataChannel,
     [ValidateRange(0,65535)][int]$IceMinPort = 0,
     [ValidateRange(0,65535)][int]$IceMaxPort = 0,
+    [ValidatePattern('^turn://[^''"\s]+@[0-9a-fA-F.:\[\]]+:[0-9]{1,5}$')][string]$PilotTurnUrl,
     [ValidateRange(-1,15)][int]$AdapterIndex = -1,
     [ValidateRange(90,14700)][int]$DurationSeconds = 90
 )
@@ -316,6 +317,7 @@ if ($PilotDirectSender) {
     }
     $pipeline = @('-v','webrtcbin','name=direct_sender','bundle-policy=max-bundle')
     if ($PilotStun) { $pipeline += 'stun-server=stun://31.97.46.227:27049' }
+    if ($PilotTurnUrl) { $pipeline += "turn-server=$PilotTurnUrl" }
     $directMtu = if ($PilotPlayoutMaxMs -gt 0) { 1192 } else { 1200 }
     $directCaps = 'application/x-rtp,media=video,encoding-name=H264,clock-rate=90000,payload=96,rtcp-fb-transport-cc=(boolean)true'
     if ($PilotPlayoutMaxMs -gt 0) {

@@ -223,16 +223,31 @@ class WindowsLeaseNetwork:
 
     @contextmanager
     def permit_media(self, peer, port):
+        with self.permit_media_endpoints(((peer, port),)):
+            yield
+
+    @contextmanager
+    def permit_media_endpoints(self, endpoints):
         self.assert_lease()
-        address = IPv4Address(peer)
-        if not address.is_global or address.is_multicast or type(port) is not int or not 32768 <= port <= 65535:
-            raise ValueError("Expected one approved public browser UDP endpoint")
-        element = ("inet", self.table, "browser_udp", "{", str(address), ".", str(port), "}")
-        self.execute("nft", "add", "element", *element)
+        approved = set()
+        for peer, port in endpoints:
+            address = IPv4Address(peer)
+            if (not address.is_global or address.is_multicast
+                    or type(port) is not int or not 1024 <= port <= 65535):
+                raise ValueError("Expected approved public UDP media endpoints")
+            approved.add((str(address), port))
+        if not 1 <= len(approved) <= 4:
+            raise ValueError("Expected one to four approved UDP media endpoints")
+        added = []
         try:
+            for address, port in sorted(approved):
+                element = ("inet", self.table, "browser_udp", "{", address, ".", str(port), "}")
+                self.execute("nft", "add", "element", *element)
+                added.append(element)
             yield
         finally:
-            self.execute("nft", "delete", "element", *element)
+            for element in reversed(added):
+                self.execute("nft", "delete", "element", *element)
 
     @contextmanager
     def signal(self, exchange):

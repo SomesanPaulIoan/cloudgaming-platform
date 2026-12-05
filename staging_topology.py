@@ -50,7 +50,7 @@ WEBRTC_UDP_PORT_RANGES = {
     "rig1": (50000, 50999),
     "rig2": (51000, 51999),
     "rig3": (52000, 52999),
-    "rig4": (50000, 50999),
+    "rig4": (53000, 53999),
 }
 
 
@@ -87,7 +87,7 @@ MULTI_VM_UPLINKS = {"rig1": "enp5s0", "rig2": "eno1", "rig3": "eno2", "rig4": "e
 
 
 def session_media_port(rig, slot):
-    return {"rig1": 50000, "rig2": 51000, "rig3": 52000, "rig4": 50000}[rig] + session_subnet(rig, slot) - 241
+    return {"rig1": 50000, "rig2": 51000, "rig3": 52000, "rig4": 53000}[rig] + session_subnet(rig, slot) - 241
 
 
 def session_subnet(rig, slot):

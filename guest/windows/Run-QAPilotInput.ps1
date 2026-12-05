@@ -126,7 +126,13 @@ $client = $null
 $gst = $null
 if ($Pipeline) {
     $env:PATH = (Join-Path $env:GSTREAMER_1_0_ROOT_MSVC_X86_64 'bin') + ';' + $env:PATH
-    Add-Type -Path (Join-Path $PSScriptRoot 'PilotGst.cs')
+    $captureSource = Join-Path $PSScriptRoot 'PilotGst.cs'
+    $captureHash = (Get-FileHash -LiteralPath $captureSource -Algorithm SHA256).Hash.ToLowerInvariant()
+    $captureAssembly = Join-Path $PSScriptRoot ('PilotGst-' + $captureHash + '.dll')
+    if (!(Test-Path -LiteralPath $captureAssembly -PathType Leaf)) {
+        throw 'Precompiled Game-Only capture assembly is missing.'
+    }
+    Add-Type -Path $captureAssembly
     $gst = [PilotGst]::new()
     Trace-InputStartup 'input-compiled'
 } else {
