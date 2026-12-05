@@ -48,6 +48,23 @@ Starea live după rollout este 14 GPU-uri comerciale și 5 sloturi Rig 2
 carantinate pentru licență. Aceasta este o reducere reală a capacității, nu un
 plafon artificial.
 
+## Backup off-host și scanare CVE
+
+Backup-ul PostgreSQL și configurațiile sensibile sunt criptate GPG și trimise
+pe Hostinger prin `cloudgaming-offhost-backup.timer`, cu rulare orară,
+`Persistent=true`, verificare SHA-256 și retenție de 30 zile. Cheia privată
+rămâne numai pe Hostinger; Rig 2 are numai cheia publică.
+
+Prima restaurare din copia off-host într-o bază izolată a reușit cu valorile
+din acea copie: 160 conturi, 412 sesiuni, 108 intrări ledger, 66 incidente și
+118 notificări. Backup-ul următor, declanșat de timer la `08:01:07 UTC`, a
+fost de asemenea verificat.
+
+`pip-audit` a raportat „No known vulnerabilities found” pentru
+`requirements.txt` din control plane și runtime la data auditului. Scanarea
+CVE a imaginii Windows și a pachetelor de sistem rămâne de executat pe
+fiecare host după obținerea SSH.
+
 ## Recuperarea reală a Rig 4 după oprirea alimentării
 
 Întreruperea de energie a produs un test real, nu un fault injectat:
