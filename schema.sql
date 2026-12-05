@@ -541,6 +541,12 @@ CREATE TABLE IF NOT EXISTS windows_catalog_slots (
     state text NOT NULL CHECK (state IN ('idle','busy','fault')),
     apps integer[] NOT NULL DEFAULT ARRAY[3240220,730],
     detail text,
+    windows_licensed boolean,
+    license_code text,
+    license_edition text,
+    license_status integer,
+    license_grace_minutes integer,
+    license_checked_at timestamptz,
     last_seen timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (rig,gpu)
 );

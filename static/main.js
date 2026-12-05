@@ -586,12 +586,13 @@ async function refreshAdmin() {
   }
   const capacityList = byId('capacity-metrics');
   if (capacityList) {
-    const {summary, by_game, asset_states} = await api('admin/capacity');
+    const {summary, by_game, asset_states, licensing} = await api('admin/capacity');
     capacityList.replaceChildren(...Object.entries({
       physical: 'GPU-uri fizice', healthy: 'GPU-uri sănătoase',
       commercial: 'Capacitate comercială', available: 'Disponibile acum',
       reserved: 'Rezervări viitoare', reserved_soon: 'Rezervate în următoarele 40 min',
       in_use: 'În utilizare', idle: 'Sloturi libere',
+      licensed: 'Windows activate', activation_required: 'Windows fără activare',
       waiting: 'Utilizatori în așteptare', offered: 'Oferte active',
       unavailable: 'Indisponibile',
     }).map(([key, label]) => row(label, '', summary[key])));
@@ -599,6 +600,10 @@ async function refreshAdmin() {
       row('Joc ' + game.app_id, game.idle + ' libere', game.gpus + ' GPU pregătite')));
     byId('capacity-games').append(...asset_states.map(item =>
       row(item.asset_kind + ' · ' + item.state, '', item.count)));
+    byId('capacity-games').append(...(licensing || []).map(item =>
+      row((item.license_edition || 'Windows indisponibil') + ' · '
+        + (item.windows_licensed ? 'activat' : item.license_code || 'necunoscut'),
+        '', item.slots)));
   }
   const incidentList = byId('admin-incidents');
   if (incidentList) {

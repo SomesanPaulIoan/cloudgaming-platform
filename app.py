@@ -927,7 +927,7 @@ def scheduling_options():
                                (rig, gpu)).fetchone()
             heartbeat = conn.execute("""SELECT 1 FROM windows_catalog_slots
                 WHERE rig=%s AND gpu=%s AND %s = ANY(apps) AND state='idle'
-                  AND last_seen>clock_timestamp()-interval '15 seconds'""",
+                  AND last_seen>clock_timestamp()-interval '30 seconds'""",
                 (rig, gpu, game_id)).fetchone()
             if (not row or not heartbeat
                     or not scheduling.session_slot_free(conn, account, rig,
@@ -1061,7 +1061,7 @@ def game_library():
                 (rig, gpu) for rig, gpu in windows_customer_stream.private_slots(conn, g.account["id"], app_id)
                 if conn.execute("""SELECT 1 FROM windows_catalog_slots
                     WHERE rig=%s AND gpu=%s AND %s = ANY(apps) AND state='idle'
-                      AND last_seen>clock_timestamp()-interval '15 seconds'""",
+                      AND last_seen>clock_timestamp()-interval '30 seconds'""",
                     (rig, gpu, app_id)).fetchone()
             ]
             for rig in dict.fromkeys(rig for rig, _ in slots):
@@ -1237,16 +1237,38 @@ def rig_worker(rig):
                             r"WINDOWS_LICENSE_(?:READY|EVALUATION|INACTIVE|AMBIGUOUS|PROBE_UNAVAILABLE)",
                             health["code"])):
                     abort(400, "Invalid Windows health report")
+                if health is not None:
+                    health.setdefault("licensed", health["code"] == "WINDOWS_LICENSE_READY")
+                    health.setdefault("activation_required",
+                                      health["code"] == "WINDOWS_LICENSE_INACTIVE")
+                    if (type(health["licensed"]) is not bool
+                            or type(health["activation_required"]) is not bool):
+                        abort(400, "Invalid Windows license report")
                 catalog_fault = health is not None and not health["ok"]
                 result = windows_customer_stream.pending(conn, rig, gpu)
                 if result and not catalog_fault:
                     result["sender_turn"] = windows_turn.sender_url(result["id"])
-                conn.execute("""INSERT INTO windows_catalog_slots(rig,gpu,state,apps,detail,last_seen)
-                    VALUES (%s,%s,%s,%s,%s,clock_timestamp())
+                conn.execute("""INSERT INTO windows_catalog_slots(
+                      rig,gpu,state,apps,detail,windows_licensed,license_code,
+                      license_edition,license_status,license_grace_minutes,
+                      license_checked_at,last_seen)
+                    VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,clock_timestamp(),clock_timestamp())
                     ON CONFLICT (rig,gpu) DO UPDATE SET state=excluded.state,
-                      apps=excluded.apps,detail=excluded.detail,last_seen=excluded.last_seen""",
+                      apps=excluded.apps,detail=excluded.detail,
+                      windows_licensed=excluded.windows_licensed,
+                      license_code=excluded.license_code,
+                      license_edition=excluded.license_edition,
+                      license_status=excluded.license_status,
+                      license_grace_minutes=excluded.license_grace_minutes,
+                      license_checked_at=excluded.license_checked_at,
+                      last_seen=excluded.last_seen""",
                     (rig, gpu, "fault" if catalog_fault else "busy" if result else "idle",
-                     applications, health["code"] if catalog_fault else None))
+                     applications, health["code"] if catalog_fault else None,
+                     None if health is None else health["licensed"],
+                     None if health is None else health["code"],
+                     None if health is None else health.get("edition"),
+                     None if health is None else health.get("status"),
+                     None if health is None else health.get("grace_minutes")))
                 conn.execute("""INSERT INTO browser_rigs(rig,gpu,available,heartbeat,windows_catalog)
                     VALUES (%s,%s,%s,clock_timestamp(),true)
                     ON CONFLICT (rig,gpu) DO UPDATE SET
@@ -1589,7 +1611,7 @@ def start_private_windows(data, slots, requested_rig, requested_gpu, model):
                     and (not model or scheduling.gpu_family(inventory["model"]) == model)
                     and conn.execute("""SELECT 1 FROM windows_catalog_slots
                         WHERE rig=%s AND gpu=%s AND %s = ANY(apps) AND state='idle'
-                          AND last_seen>clock_timestamp()-interval '15 seconds'""",
+                          AND last_seen>clock_timestamp()-interval '30 seconds'""",
                         (candidate_rig, candidate, app_id)).fetchone()
                     and not conn.execute("""SELECT 1 FROM alert_maintenance_window m
                         WHERE m.starts_at<=clock_timestamp() AND m.ends_at>clock_timestamp()
@@ -2095,11 +2117,17 @@ def admin_capacity():
             (SELECT count(DISTINCT w.rig||':'||w.gpu) FROM windows_catalog_slots w
              JOIN browser_rigs r USING (rig,gpu)
              WHERE r.heartbeat>clock_timestamp()-interval '20 seconds'
-               AND w.last_seen>clock_timestamp()-interval '15 seconds'
+               AND w.last_seen>clock_timestamp()-interval '30 seconds'
                AND w.state IN ('idle','busy')
                AND {scheduling.commercial_rig_sql("r")}) AS commercial,
             (SELECT count(*) FROM windows_catalog_slots
-             WHERE state='idle' AND last_seen>clock_timestamp()-interval '15 seconds') AS idle,
+             WHERE state='idle' AND last_seen>clock_timestamp()-interval '30 seconds') AS idle,
+            (SELECT count(*) FROM windows_catalog_slots
+             WHERE last_seen>clock_timestamp()-interval '30 seconds'
+               AND windows_licensed IS TRUE) AS licensed,
+            (SELECT count(*) FROM windows_catalog_slots
+             WHERE last_seen>clock_timestamp()-interval '30 seconds'
+               AND windows_licensed IS FALSE) AS activation_required,
             (SELECT count(*) FROM sessions
              WHERE state IN ('READY','DISCONNECTED')) AS in_use,
             (SELECT count(*) FROM gpu_bookings
@@ -2111,14 +2139,21 @@ def admin_capacity():
             (SELECT count(*) FROM waitlist_entries WHERE status='OFFERED') AS offered
         """).fetchone()
         by_game = conn.execute("""SELECT app_id,count(*) AS gpus,
-            count(*) FILTER (WHERE state='idle' AND last_seen>clock_timestamp()-interval '15 seconds') AS idle
+            count(*) FILTER (WHERE state='idle' AND last_seen>clock_timestamp()-interval '30 seconds') AS idle
             FROM windows_catalog_slots CROSS JOIN LATERAL unnest(apps) AS app_id
             GROUP BY app_id ORDER BY app_id""").fetchall()
         asset_states = conn.execute("""SELECT asset_kind,state,count(*) AS count
             FROM asset_health GROUP BY asset_kind,state ORDER BY asset_kind,state""").fetchall()
+        licensing = conn.execute("""SELECT license_edition,license_code,windows_licensed,
+              count(*) AS slots
+            FROM windows_catalog_slots
+            WHERE last_seen>clock_timestamp()-interval '30 seconds'
+            GROUP BY license_edition,license_code,windows_licensed
+            ORDER BY license_edition,license_code""").fetchall()
     summary["unavailable"] = max(0, summary["physical"] - summary["healthy"])
     summary["available"] = max(0, summary["commercial"] - summary["in_use"] - summary["reserved_soon"])
-    return {"summary": summary, "by_game": by_game, "asset_states": asset_states}
+    return {"summary": summary, "by_game": by_game,
+            "asset_states": asset_states, "licensing": licensing}
 
 
 @app.post("/api/admin/compensation-rules/<code>")

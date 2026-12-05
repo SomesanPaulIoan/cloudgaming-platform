@@ -327,6 +327,52 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
                 conn.execute("DELETE FROM browser_rigs WHERE rig='rig3' AND gpu=%s", (gpu,))
                 conn.execute("DELETE FROM gpu_inventory WHERE rig='rig3' AND gpu=%s", (gpu,))
 
+    async def test_unactivated_windows_pro_stays_operational(self):
+        from app import digest
+
+        path = "/internal/rig-worker/rig3"
+        key = "c" * 43
+        gpu = "GPU-" + str(uuid4())
+        with db() as conn:
+            conn.execute("""INSERT INTO gpu_inventory(rig,gpu,pci_bdf,model)
+                VALUES ('rig3',%s,'0000:01:00.0','Test GPU')""", (gpu,))
+        payload = {
+            "gpu": gpu,
+            "action": "windows-pending",
+            "args": [],
+            "apps": [3240220],
+            "health": {
+                "ok": True,
+                "code": "WINDOWS_LICENSE_INACTIVE",
+                "edition": "Windows(R), Professional edition",
+                "status": 5,
+                "grace_minutes": 0,
+                "licensed": False,
+                "activation_required": True,
+            },
+        }
+        try:
+            with patch.dict(os.environ, PCG_RIG3_TOKEN_SHA256=digest(key),
+                            PCG_PUBLIC_GATEWAY="0", PCG_WINDOWS_CUSTOMER_STREAM="1"):
+                response = app.test_client().post(
+                    path, json=payload, headers={"Authorization": f"Bearer {key}"})
+            self.assertEqual(response.status_code, 200)
+            with db() as conn:
+                slot = conn.execute("""SELECT state,detail,windows_licensed,license_code
+                    FROM windows_catalog_slots WHERE rig='rig3' AND gpu=%s""",
+                    (gpu,)).fetchone()
+                worker = conn.execute("""SELECT available FROM browser_rigs
+                    WHERE rig='rig3' AND gpu=%s""", (gpu,)).fetchone()
+            self.assertEqual((slot["state"], slot["detail"]), ("idle", None))
+            self.assertFalse(slot["windows_licensed"])
+            self.assertEqual(slot["license_code"], "WINDOWS_LICENSE_INACTIVE")
+            self.assertTrue(worker["available"])
+        finally:
+            with db() as conn:
+                conn.execute("DELETE FROM windows_catalog_slots WHERE rig='rig3' AND gpu=%s", (gpu,))
+                conn.execute("DELETE FROM browser_rigs WHERE rig='rig3' AND gpu=%s", (gpu,))
+                conn.execute("DELETE FROM gpu_inventory WHERE rig='rig3' AND gpu=%s", (gpu,))
+
     async def test_worker_uses_the_assigned_account_for_personal_disk(self):
         from scripts.browser_worker_db import RIG, perform
 
