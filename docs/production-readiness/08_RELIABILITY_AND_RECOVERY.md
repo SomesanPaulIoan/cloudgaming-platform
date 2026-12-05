@@ -11,15 +11,19 @@
   următorul lease îl quiescează înainte de atașarea profilului.
 - Emailul de alertă `TEST` a fost livrat; deduplicarea și recovery notification
   au teste automate.
-- Monitorul extern rulează pe Rig 4, verifică la fiecare minut
+- Monitorul extern rulează pe Hostinger, verifică la fiecare minut
   `https://cloudgaming.ro/health` și certificatul HTTPS; self-testul SMTP a
   ieșit cu succes și a fost marcat `TEST`.
-- Un al doilea monitor în afara rețelei CloudGaming și backup-ul off-host rămân
-  recomandări obligatorii pentru dezastre la nivel de ISP/regiune.
+- Backup-ul PostgreSQL și configurațiile sensibile sunt criptate GPG și
+  copiate pe Hostinger la fiecare oră, cu retenție de 30 zile.
+- Restaurarea din copia off-host a fost verificată într-o bază izolată:
+  160 conturi, 412 sesiuni, 108 intrări ledger, 66 incidente și 118
+  notificări au fost restaurate.
 
 ## Verdict
 
-Platforma are primitive bune de recuperare locală, însă nu are un sistem de fiabilitate la nivel de serviciu. Nu există incident manager, alerting independent sau backup programat. Rezerva N+1 nu este obligatorie; riscul este asumat explicit.
+Platforma are incident manager persistat, alertare deduplicată și backup
+off-host criptat. Rezerva N+1 nu este obligatorie; riscul este asumat explicit.
 
 ## Ce există
 
@@ -35,9 +39,9 @@ Platforma are primitive bune de recuperare locală, însă nu are un sistem de f
 | reconciliere ledger idempotentă | `VERIFIED` |
 | worker advertisement cu heartbeat 15 s | `VERIFIED` |
 | session reap la expirare/deconectare | `VERIFIED` în teste |
-| backup local ad-hoc | `PARTIAL` |
-| alertare critică | `NOT IMPLEMENTED` |
-| teste de restaurare programate | `NOT IMPLEMENTED` |
+| backup local și off-host criptat | `VERIFIED` |
+| alertare critică cu dedup și recovery | `VERIFIED` |
+| restaurare off-host | `VERIFIED` |
 | chaos testing | `NOT TESTED` |
 
 ## Stare observată
@@ -147,7 +151,9 @@ Cerința obligatorie:
 - istoric incidente;
 - monitor extern independent.
 
-Starea actuală: **nu există**. Mailerul existent trimite doar cereri de acces, contact și plată; nu este un alerting.
+Starea actuală: incident managerul, deduplicarea, corelarea, reminderele și
+notificările de recuperare sunt implementate. Monitorul Hostinger rulează
+independent de backendul principal.
 
 Arhitectură propusă:
 
@@ -159,15 +165,17 @@ Arhitectură propusă:
 
 ## Backup și disaster recovery
 
-### Azi
+### Stare curentă
 
-- DB-ul are dumpuri ad-hoc locale cu vârste între 24 noiembrie și 30 noiembrie.
-- Backupuri de cod/configurație există în `/var/backups`, dar fără politică globală de retenție.
-- Nu există backup programat pentru DB-ul curent.
-- Nu există backup off-site verificat pentru profilurile LUKS/Steam.
-- Nu există restore drill curent documentat pentru control plane.
-- Save Vault este pe același host; nu are backup independent.
-- Nu există KMS/key recovery testat pentru LUKS.
+- Dump-ul PostgreSQL, configurațiile workerilor și unitatea systemd sunt
+  împachetate, criptate cu cheia publică GPG de backup și trimise pe Hostinger.
+- Cheia privată GPG rămâne pe hostul extern, root-only, protejată cu
+  passphrase; Rig 2 primește numai cheia publică.
+- Timerul `cloudgaming-offhost-backup.timer` rulează orar, persistent.
+- Mailerul deschide un incident `BACKUP_FAILURE` dacă heartbeat-ul de backup
+  lipsește mai mult de 90 minute și îl închide după succese consecutive.
+- Profilurile LUKS/Steam, Save Vault și recuperarea cheii LUKS rămân fără
+  backup off-host independent.
 
 ### Obiective propuse
 
