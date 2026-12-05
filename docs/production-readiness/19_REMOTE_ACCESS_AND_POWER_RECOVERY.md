@@ -39,6 +39,62 @@ ssh -T -o BatchMode=yes -o IdentitiesOnly=yes \
   paul-ioan-somesan-rig-ai-2@100.80.13.40 hostname
 ```
 
+### Comenzi individuale
+
+Rulează blocul următor pe consola fiecărui host. Fiecare comandă cere parola
+hostului și numai adaugă cheia dacă lipsește.
+
+Rig 1:
+
+```bash
+ssh -t paul-ioan-somesan-rig-ai-2@100.121.132.6 'bash -s' <<'EOF'
+key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJojCWWsC6gG561QW4C4CkZcyuAoMtWTdN/kp0naxo1vuS private-cloud-gaming-rig2-audit'
+umask 077
+install -d -m 0700 "$HOME/.ssh"
+touch "$HOME/.ssh/authorized_keys"
+chmod 0600 "$HOME/.ssh/authorized_keys"
+grep -qxF "$key" "$HOME/.ssh/authorized_keys" ||
+  printf '%s\n' "$key" >> "$HOME/.ssh/authorized_keys"
+ssh-keygen -lf "$HOME/.ssh/authorized_keys" | tail -5
+EOF
+```
+
+Rig 3:
+
+```bash
+ssh -t paul-ioan-somesan-rig-ai-2@100.123.210.104 'bash -s' <<'EOF'
+key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJojCWWsC6gG561QW4C4CkZcyuAoMtWTdN/kp0naxo1vuS private-cloud-gaming-rig2-audit'
+umask 077
+install -d -m 0700 "$HOME/.ssh"
+touch "$HOME/.ssh/authorized_keys"
+chmod 0600 "$HOME/.ssh/authorized_keys"
+grep -qxF "$key" "$HOME/.ssh/authorized_keys" ||
+  printf '%s\n' "$key" >> "$HOME/.ssh/authorized_keys"
+ssh-keygen -lf "$HOME/.ssh/authorized_keys" | tail -5
+EOF
+```
+
+Rig 4:
+
+```bash
+ssh -t paul-ioan-somesan-rig-ai-2@100.80.13.40 'bash -s' <<'EOF'
+key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJojCWWsC6gG561QW4C4CkZcyuAoMtWTdN/kp0naxo1vuS private-cloud-gaming-rig2-audit'
+umask 077
+install -d -m 0700 "$HOME/.ssh"
+touch "$HOME/.ssh/authorized_keys"
+chmod 0600 "$HOME/.ssh/authorized_keys"
+grep -qxF "$key" "$HOME/.ssh/authorized_keys" ||
+  printf '%s\n' "$key" >> "$HOME/.ssh/authorized_keys"
+ssh-keygen -lf "$HOME/.ssh/authorized_keys" | tail -5
+EOF
+```
+
+Cheia are amprenta:
+
+```text
+SHA256:w0BVq9O/kB6487CVH1COdb/Xw7/n39X8s5IOdz3tRUc private-cloud-gaming-rig2-audit
+```
+
 ## Revenirea după alimentare
 
 Pornirea automată a hostului depinde de firmware. Pe Rig 4, după revenirea
@@ -98,5 +154,34 @@ Pentru fiecare host:
 5. Repornește câte un worker canary și validează heartbeat-ul.
 6. Continuă cu celelalte sloturi.
 7. La orice regresie, revino la `/opt/cloudgaming-windows-all-20261204T2130Z`.
+
+Release-ul curent de propagat este
+`/opt/cloudgaming-windows-all-20261205T073427Z`, cu `SHA256SUMS`
+`ca89cd2726046f29d22f9ef74526acff0a475d20ca567f1055b546a5c4afc18e`.
+După copiere rulează:
+
+```bash
+cd /opt/cloudgaming-windows-all-20261205T073427Z
+sha256sum -c SHA256SUMS
+sudo -n systemctl list-units --all --no-pager 'pcg-v2-windows-catalog@*'
+```
+
+Înainte de restart, creează fereastra de mentenanță pe control plane:
+
+```bash
+cd /home/paul-ioan-somesan-rig-ai-2/private-cloud-gaming
+DATABASE_URL='dbname=postgres host=runtime/socket port=55432' \
+  .venv/bin/python scripts/alert-maintenance.py start \
+  --scope global --minutes 20 --reason 'Deployment Windows verificat'
+```
+
+La finalul validării:
+
+```bash
+DATABASE_URL='dbname=postgres host=runtime/socket port=55432' \
+  .venv/bin/python scripts/alert-maintenance.py list
+DATABASE_URL='dbname=postgres host=runtime/socket port=55432' \
+  .venv/bin/python scripts/alert-maintenance.py end --id ID_FEREASTRA
+```
 
 Nu se repornește hostul și nu se oprește un slot cu sesiune activă.
