@@ -129,6 +129,13 @@ def main():
             subprocess.run([*control, "release"], check=True, timeout=10)
             return
         media = ROOT / "runtime/windows-media"
+        windows_media = Path(os.environ.get(
+            "PCG_WINDOWS_MEDIA", media / "enterprise-ltsc.iso")).resolve(strict=True)
+        windows_hash = os.environ.get("PCG_WINDOWS_MEDIA_SHA256", "").strip()
+        if windows_hash and not re.fullmatch(r"[0-9a-fA-F]{64}", windows_hash):
+            raise RuntimeError("Invalid Windows media SHA-256")
+        builder = Path(os.environ.get(
+            "PCG_WINDOWS_BUILDER", ROOT / "runtime/windows-installer")).resolve(strict=True)
         virtio = media / "virtio-win.iso"
         virtio_hash = "303f7ae40dad495d6ae474fdc571df58958a4dbc5c37a522d80f9a203867949d"
         if client_build and (client_build / "review.iso").exists():
@@ -140,9 +147,16 @@ def main():
                 virtio_hash = hashlib.file_digest(source, "sha256").hexdigest()
         command = ["sudo", "-n", "-u", owner, "/usr/bin/python3",
                    str(ROOT / "scripts/boot-windows-qa-installer.py"),
-                   str(client_build or ROOT / "runtime/windows-installer"), str(media / "enterprise-ltsc.iso"),
+                   str(client_build or builder), str(windows_media),
                    str(virtio), virtio_hash,
-                   str(ROOT / "runtime/tpm-root"), "--resume", "--qa-egress", "--guest-devices"]
+                   str(ROOT / "runtime/tpm-root"), "--resume", "--guest-devices"]
+        if os.environ.get("PCG_WINDOWS_QA_EGRESS", "1") == "1":
+            command.append("--qa-egress")
+        if windows_hash:
+            command += ["--windows-sha256", windows_hash]
+        answer = os.environ.get("PCG_WINDOWS_ANSWER_IMAGE")
+        if answer:
+            command += ["--answer-image", answer]
         command.extend(["--vfio-bdf", bdf] if client_build else ["--vfio-slot-01"])
         if os.environ.get("PCG_WINDOWS_QA_HYPERV_CLOCK") == "1":
             command.append("--hyperv-clock")

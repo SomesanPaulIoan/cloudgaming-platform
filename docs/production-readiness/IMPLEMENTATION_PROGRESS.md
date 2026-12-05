@@ -1,6 +1,6 @@
 # CloudGaming.ro — Implementation Progress
 
-Ultima actualizare: **2026-12-05 07:35 UTC**
+Ultima actualizare: **2026-12-05 09:08 UTC**
 
 ## Etapa curentă
 
@@ -8,6 +8,26 @@ Ultima actualizare: **2026-12-05 07:35 UTC**
 dovedit pe Rig 2 cu browser Chrome verificat pe Hostinger. Verdictul rămâne
 **NO-GO** până la testarea A→B→A, backup off-host, aplicarea release-ului pe
 toate hosturile și validarea juridică/licențele.
+
+## Tentativa Windows 11 Pro — oprită înainte de instalare
+
+Fondatorul a oprit explicit execuția în timpul primei porniri a builderului
+Windows 11 Pro. Nu s-a instalat niciun sistem de operare în imaginea nouă și
+nicio VM nu a fost migrată.
+
+Starea sigură restaurată:
+
+- builderul QEMU, swtpm și procesele auxiliare au fost oprite;
+- `warm01` rulează din nou pe imaginea golden Enterprise existentă;
+- toate cele 19 heartbeat-uri sunt proaspete;
+- toate cele 19 sloturi rămân `fault` numai din cauza licenței Evaluation;
+- fereastra globală de mentenanță a fost închisă;
+- nu există sesiuni active;
+- backupurile golden Enterprise au fost păstrate pe toate cele patru riguri.
+
+ISO-ul oficial Microsoft Windows 11 Pro și suportul de instalare au fost
+pregătite și verificate, dar nu se consideră rezultat de migrare. Detaliile
+și pașii de continuare sunt în `NEXT_SESSION_HANDOFF.md`.
 
 ## Investigarea alertelor din noaptea 4–5 decembrie
 

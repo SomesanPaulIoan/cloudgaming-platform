@@ -12,6 +12,7 @@ import pwd
 import shutil
 import signal
 import socket
+import stat
 import subprocess
 import tempfile
 import time
@@ -88,7 +89,7 @@ def qa_uplink(*, client_build=False):
 
 def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=False,
         guest_devices=False, vfio_slot_01=False, seat_release=None, hyperv_clock=False, client_build=False,
-        readonly_library=None, vfio_bdf=None):
+        readonly_library=None, vfio_bdf=None, windows_sha256=None, answer_image=None):
     if socket.gethostname().split(".")[0] != RIG or os.getuid() == 0:
         raise RuntimeError("Use the unprivileged development account on Rig 2")
     if vfio_bdf is not None:
@@ -105,8 +106,15 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
     if client_build and not (resume and qa_egress and guest_devices and not seat_release):
         raise ValueError("Client image preparation requires an installed isolated builder")
     os.umask(0o077)
-    media = check_iso(media, MICROSOFT_LTSC_EN_US)
+    media = check_iso(media, windows_sha256 or MICROSOFT_LTSC_EN_US)
     virtio = check_iso(virtio, virtio_hash)
+    answer = None
+    if answer_image is not None:
+        answer = Path(answer_image).resolve(strict=True)
+        metadata = answer.lstat()
+        if (not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.getuid()
+                or metadata.st_mode & 0o077):
+            raise ValueError("Expected a private FAT answer image")
     if not resume:
         workspace.mkdir(mode=0o700)
     workspace = workspace.resolve(strict=True)
@@ -233,11 +241,20 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
             wait_socket(tpm_socket,emulator)
             enter = ["sudo","-n","ip","netns","exec",netns] if netns else []
             network = ["-netdev","user,id=qa,ipv6=off","-device","virtio-net-pci,netdev=qa"] if netns else ["-nic","none"]
-            devices = [
-                "-device","qemu-xhci,id=pcg-usb","-device","usb-tablet,bus=pcg-usb.0",
-                "-chardev",f"socket,id=qga,path={workspace / 'guest-agent-transport.sock'},server=on,wait=off",
-                "-device","virtio-serial-pci","-device","virtserialport,chardev=qga,name=org.qemu.guest_agent.0",
-            ] if guest_devices else []
+            devices = []
+            if guest_devices or answer is not None:
+                devices += ["-device", "qemu-xhci,id=pcg-usb"]
+            if guest_devices:
+                devices += [
+                    "-device","usb-tablet,bus=pcg-usb.0",
+                    "-chardev",f"socket,id=qga,path={workspace / 'guest-agent-transport.sock'},server=on,wait=off",
+                    "-device","virtio-serial-pci","-device","virtserialport,chardev=qga,name=org.qemu.guest_agent.0",
+                ]
+            if answer is not None:
+                devices += [
+                    "-drive", f"if=none,id=answer,format=raw,readonly=on,file={answer}",
+                    "-device", "usb-storage,id=answer-disk,drive=answer,bus=pcg-usb.0,serial=PCGBUILD",
+                ]
             launcher = ["sudo", "-n", "-u", PASSWORDLESS_QEMU_USER, "-g", "kvm"]
             if vfio_slot_01:
                 launcher = ["prlimit", "--memlock=19327352832:19327352832", "--",
@@ -317,6 +334,8 @@ if __name__ == "__main__":
     cli.add_argument("--hyperv-clock", action="store_true")
     cli.add_argument("--client-build", action="store_true")
     cli.add_argument("--readonly-library", type=Path)
+    cli.add_argument("--windows-sha256")
+    cli.add_argument("--answer-image", type=Path)
     cli.add_argument("--seat-release", nargs=4, metavar=("ROOT", "SESSION", "WINDOWS", "GAMES"))
     signal.signal(signal.SIGTERM,interrupted)
     raise SystemExit(run(**vars(cli.parse_args())))
