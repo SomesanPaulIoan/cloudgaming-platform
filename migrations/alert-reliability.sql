@@ -37,6 +37,22 @@ CREATE TABLE IF NOT EXISTS system_heartbeats (
     detail jsonb NOT NULL DEFAULT '{}'::jsonb
 );
 
+CREATE TABLE IF NOT EXISTS alert_maintenance_window (
+    id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+    scope text NOT NULL CHECK (
+        scope = 'global' OR
+        scope ~ '^rig:[a-z0-9-]+$' OR
+        scope ~ '^slot:[a-z0-9-]+:GPU-[0-9a-f-]{36}$'),
+    starts_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    ends_at timestamptz NOT NULL,
+    reason text NOT NULL CHECK (length(reason) BETWEEN 3 AND 500),
+    created_by bigint REFERENCES accounts,
+    created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
+    CHECK (ends_at > starts_at)
+);
+CREATE INDEX IF NOT EXISTS alert_maintenance_active
+ ON alert_maintenance_window(scope, starts_at, ends_at);
+
 CREATE TABLE IF NOT EXISTS alert_policy (
     singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
     heartbeat_timeout_seconds integer NOT NULL DEFAULT 60

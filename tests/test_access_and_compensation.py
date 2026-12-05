@@ -517,6 +517,31 @@ class AccessAndCompensationTests(unittest.TestCase):
             self.assertEqual(conn.execute("""SELECT count(*) AS n FROM incident_notifications
                 WHERE incident_id=%s""", (incident["id"],)).fetchone()["n"], 2)
 
+    def test_maintenance_window_suppresses_alerts_and_new_admissions(self):
+        account = self.account(status="APPROVED")
+        rig = f"rig{uuid4().int % 900000 + 100000}"
+        gpu = f"GPU-{uuid4()}"
+        with patch.dict(os.environ, PCG_WINDOWS_CUSTOMER_STREAM="1"), db() as conn:
+            base = conn.execute("SELECT clock_timestamp() AS at").fetchone()["at"]
+            conn.execute("""INSERT INTO browser_rigs
+                (rig,gpu,available,heartbeat,windows_catalog)
+                VALUES (%s,%s,true,%s-interval '2 minutes',true)""",
+                (rig, gpu, base))
+            conn.execute("""INSERT INTO gpu_inventory(rig,gpu,pci_bdf,model)
+                VALUES (%s,%s,'0000:01:00.0','RTX 4090')""", (rig, gpu))
+            conn.execute("""INSERT INTO windows_catalog_slots(rig,gpu,state,apps,last_seen)
+                VALUES (%s,%s,'idle',ARRAY[3240220],%s)""", (rig, gpu, base))
+            conn.execute("""INSERT INTO alert_maintenance_window
+                (scope,starts_at,ends_at,reason)
+                VALUES ('global',%s,%s,'deployment controlat')""",
+                (base - timedelta(seconds=1), base + timedelta(minutes=10)))
+            self.assertEqual(private_slots(conn, account, 3240220), ())
+            self.assertEqual(health_monitor.sweep(conn, now=base), 0)
+            self.assertEqual(conn.execute("""SELECT count(*) AS n FROM incidents
+                WHERE rig=%s""", (rig,)).fetchone()["n"], 0)
+            self.assertEqual(conn.execute("""SELECT status FROM alert_component_state
+                WHERE scope=%s""", (f"rig:{rig}",)).fetchone()["status"], "MAINTENANCE")
+
     def test_expired_windows_license_correlates_five_gpus_into_one_incident(self):
         rig = f"rig{uuid4().int % 900000 + 100000}"
         with db() as conn:

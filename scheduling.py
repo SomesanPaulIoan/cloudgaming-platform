@@ -19,6 +19,10 @@ ELIGIBLE = """
       AND (r.available OR r.windows_catalog OR EXISTS (SELECT 1 FROM sessions s WHERE s.rig=r.rig AND s.gpu=r.gpu
           AND s.state IN ('READY','DISCONNECTED')))
       AND (i.boot_vga IS DISTINCT FROM true OR r.boot_passthrough_validated)
+      AND NOT EXISTS (
+          SELECT 1 FROM alert_maintenance_window m
+          WHERE m.starts_at<=clock_timestamp() AND m.ends_at>clock_timestamp()
+            AND m.scope IN ('global','rig:'||r.rig,'slot:'||r.rig||':'||r.gpu))
       AND EXISTS (SELECT 1 FROM game_library_builds l
           WHERE l.rig=r.rig AND l.app_id=%(app)s AND l.build=%(build)s)
 """

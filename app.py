@@ -1591,6 +1591,10 @@ def start_private_windows(data, slots, requested_rig, requested_gpu, model):
                         WHERE rig=%s AND gpu=%s AND %s = ANY(apps) AND state='idle'
                           AND last_seen>clock_timestamp()-interval '15 seconds'""",
                         (candidate_rig, candidate, app_id)).fetchone()
+                    and not conn.execute("""SELECT 1 FROM alert_maintenance_window m
+                        WHERE m.starts_at<=clock_timestamp() AND m.ends_at>clock_timestamp()
+                          AND m.scope IN ('global',%s,%s) LIMIT 1""",
+                        (f"rig:{candidate_rig}", f"slot:{candidate_rig}:{candidate}")).fetchone()
                     and scheduling.session_slot_free(conn, account, candidate_rig,
                                                      scheduling.parallel_gpu(candidate_rig, candidate))
                     and not scheduling.booking_conflicts(conn, account, candidate_rig, current, until,

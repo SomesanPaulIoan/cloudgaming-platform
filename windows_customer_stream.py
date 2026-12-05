@@ -31,6 +31,10 @@ def private_slots(conn, account, app_id=3240220):
           AND w.last_seen>clock_timestamp()-interval '15 seconds'
           AND (r.available OR r.windows_catalog)
           AND r.heartbeat>clock_timestamp()-interval '20 seconds'
+          AND NOT EXISTS (
+              SELECT 1 FROM alert_maintenance_window m
+              WHERE m.starts_at<=clock_timestamp() AND m.ends_at>clock_timestamp()
+                AND m.scope IN ('global','rig:'||w.rig,'slot:'||w.rig||':'||w.gpu))
           AND (NOT EXISTS (
                 SELECT 1 FROM waitlist_entries held
                 WHERE held.rig=w.rig AND held.gpu=w.gpu AND held.status='OFFERED'

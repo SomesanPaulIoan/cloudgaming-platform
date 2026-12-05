@@ -102,6 +102,12 @@ def _state(conn, scope):
                         (scope,)).fetchone()
 
 
+def _maintenance_active(conn, scope, now):
+    return bool(conn.execute("""SELECT 1 FROM alert_maintenance_window
+        WHERE scope IN ('global',%s) AND starts_at<=%s AND ends_at>%s
+        LIMIT 1""", (scope, now, now)).fetchone())
+
+
 def _save_state(conn, scope, kind, rig, *, now, evidence, unhealthy, policy, prior=None):
     failures = ((int(prior["consecutive_failures"]) + 1) if prior else 1) if unhealthy else 0
     successes = 0 if unhealthy else ((int(prior["consecutive_successes"]) + 1) if prior else 1)
@@ -326,13 +332,20 @@ def _reconcile_catalog_faults(conn, now, policy):
     changed = 0
     for code in sorted(set(current) | prior_codes):
         devices = sorted(current.get(code, []), key=lambda item: (item["rig"], item["gpu"]))
-        unhealthy = bool(devices)
+        suppressed = bool(devices) and all(
+            _maintenance_active(conn, f"rig:{item['rig']}", now)
+            for item in devices)
+        unhealthy = bool(devices) and not suppressed
         scope = f"catalog-fault:{code}"
         prior = _state(conn, scope)
         state = _save_state(
             conn, scope, "CAPACITY_FAULT", None, now=now,
             evidence={"fault_code": code, "devices": devices},
             unhealthy=unhealthy, policy=policy, prior=prior)
+        if suppressed:
+            conn.execute("""UPDATE alert_component_state SET status='MAINTENANCE'
+                WHERE scope=%s""", (scope,))
+            continue
         incident_id = state["incident_id"]
         if unhealthy:
             confirmed = (
@@ -416,8 +429,10 @@ def sweep(conn, *, now=None):
             age = (probe_time - row["heartbeat"]).total_seconds() if row["heartbeat"] else None
             if age is None or age > timeout:
                 stale.append({"gpu": row["gpu"], "age_seconds": round(age, 1) if age is not None else None})
-        maintenance = all(row["maintenance_owner"] is not None and not row["windows_catalog"]
-                          for row in rows)
+        maintenance = (
+            all(row["maintenance_owner"] is not None and not row["windows_catalog"]
+                for row in rows)
+            or _maintenance_active(conn, f"rig:{rig}", probe_time))
         unhealthy = bool(stale) and not maintenance
         evidence = {
             "total_devices": len(rows),
@@ -490,6 +505,8 @@ def sweep(conn, *, now=None):
             changed += int(created)
 
     for rig, item in observations.items():
+        if item["maintenance"]:
+            continue
         state = item["state"]
         incident_id = state["incident_id"]
         if not incident_id:
