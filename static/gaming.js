@@ -660,8 +660,10 @@ let windowsConnecting = false;
 let windowsFrame = false;
 let windowsError = '';
 const windowsLobby = document.getElementById('windows-lobby-actions');
+const windowsSignalTransport = new URLSearchParams(location.search).get('transport');
 const windowsPlayer = windowsVideo ? new window.CloudGamingWindowsPlayer(windowsVideo,
-  '/api/sessions/' + id + '/windows-signal', {
+  '/api/sessions/' + id + '/windows-signal'
+    + (windowsSignalTransport === 'relay' ? '?transport=relay' : ''), {
     onChange: updateWindowsControls,
     onPhase: phase => {
       if (phase !== 'game') fullscreenOwner()?.defaultView.navigator.keyboard?.unlock?.();
@@ -741,6 +743,16 @@ function beginWindowsStream(session, retry = false) {
     if (currentSession) render(currentSession);
   }).catch(error => {
     if (locallyClosed || error.name === 'AbortError') return;
+    const relayFallback = `pcg-relay-fallback:${id}`;
+    if (windowsSignalTransport !== 'relay'
+        && !sessionStorage.getItem(relayFallback)
+        && /UDP direct[ăa]|conexiunii UDP directe|conexiunea UDP directă/i.test(error.message || '')) {
+      sessionStorage.setItem(relayFallback, '1');
+      const fallback = new URL(location.href);
+      fallback.searchParams.set('transport', 'relay');
+      location.replace(fallback);
+      return;
+    }
     windowsError = error.message || 'Imaginea jocului nu a pornit.';
   }).finally(() => {
     windowsConnecting = false;

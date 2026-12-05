@@ -25,6 +25,7 @@ import waitlist
 import windows_customer_stream
 import windows_ipv4_proof
 import windows_turn
+import windows_turn
 from staging_topology import RIG_SLOTS
 from inventory import sample
 from browser_sessions import catalog_capacity, catalog_walk_in_available, configured_pilot, compute_performance_available, gpu_available, lock_rig_capacity, public_pilot_enabled, ready, reserve, same_rig_scope, secure_origin, session_origin
@@ -35,6 +36,20 @@ app.config["MAX_CONTENT_LENGTH"] = 8192
 PACKAGES = (2, 10, 50, 100)
 PUBLIC_FREE_HOURS = 10
 COMPUTE_PROFILES = {"standard": "4 vCPU · 16 GiB", "performance": "8 vCPU · 24 GiB"}
+
+
+@app.context_processor
+def static_asset_versions():
+    versions = {}
+    for name in ("gaming.js", "windows-player.js"):
+        path = Path(app.static_folder) / name
+        key = name.replace(".", "_").replace("-", "_") + "_version"
+        try:
+            versions[key] = hashlib.sha256(path.read_bytes()).hexdigest()[:12]
+        except OSError:
+            versions[key] = "missing"
+    return versions
+
 
 def available_packages():
     if os.environ.get("PCG_PUBLIC_GATEWAY") == "1":
@@ -1207,6 +1222,8 @@ def rig_worker(rig):
                                for app_id in applications)):
                     abort(400, "Invalid Windows application advertisement")
                 result = windows_customer_stream.pending(conn, rig, gpu)
+                if result:
+                    result["sender_turn"] = windows_turn.sender_url(result["id"])
                 conn.execute("""INSERT INTO windows_catalog_slots(rig,gpu,state,apps,last_seen)
                     VALUES (%s,%s,%s,%s,clock_timestamp())
                     ON CONFLICT (rig,gpu) DO UPDATE SET state=excluded.state,
@@ -1681,8 +1698,11 @@ def windows_signal(session_id):
                            session_id, *counts)
     if request.method == "POST":
         return "", 204
-    result["ice_servers"] = windows_turn.ice_servers(session_id, lan=result["lan"])
-    if request.args.get("transport") == "relay" and g.account["admin"]:
+    relay_requested = request.args.get("transport") == "relay"
+    result["ice_servers"] = windows_turn.ice_servers(
+        session_id, lan=result["lan"], turn=relay_requested
+    )
+    if relay_requested:
         result["ice_transport_policy"] = "relay"
     response = jsonify(result)
     response.headers["Cache-Control"] = "no-store"

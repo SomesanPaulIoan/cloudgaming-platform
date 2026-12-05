@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import stat
 import time
+from urllib.parse import quote
 
 
 @dataclass(frozen=True)
@@ -58,12 +59,14 @@ def configured():
     return TurnSettings(host, listening_port, relay_min, relay_max, urls, secret)
 
 
-def ice_servers(session, *, lan=False, now=None):
+def ice_servers(session, *, lan=False, now=None, turn=True):
     servers = []
     stun = os.environ.get("PCG_WINDOWS_CUSTOMER_STUN", "")
+    if stun == "stun:31.97.46.227:27049":
+        stun = "stun:31.97.46.227:3478"
     if not lan and stun.startswith("stun:"):
         servers.append({"urls": stun})
-    settings = configured()
+    settings = configured() if turn else None
     if lan or settings is None:
         return servers
     expires = int(time.time() if now is None else now) + 600
@@ -76,6 +79,21 @@ def ice_servers(session, *, lan=False, now=None):
         "credential": credential,
     })
     return servers
+
+
+def sender_url(session, *, now=None):
+    """Return one short-lived TURN URI for GStreamer's webrtcbin."""
+    settings = configured()
+    if settings is None:
+        return None
+    expires = int(time.time() if now is None else now) + 600
+    usercombo = f"{expires}:{session}"
+    digest = hmac.new(settings.secret, usercombo.encode("ascii"), sha1).digest()
+    credential = b64encode(digest).decode("ascii")
+    return (
+        f"turn://{expires}:{quote(str(session), safe='')}:{quote(credential, safe='')}"
+        f"@{settings.host}:{settings.listening_port}"
+    )
 
 
 def media_endpoints(sdp, direct_peer, *, lan=False):

@@ -4,12 +4,15 @@ import os
 from uuid import UUID
 
 from lifecycle import EDGES, transition
+from windows_pilot_signaling import media_endpoint
 import windows_turn
 
 ACTIVE = ("PREPARING_STREAM", "READY", "DISCONNECTED")
 
 
 def customer_media_endpoint(answer, peer, *, lan):
+    if windows_turn.configured() is None:
+        return (media_endpoint(answer, peer, lan=lan),)
     return windows_turn.media_endpoints(answer, peer, lan=lan)
 
 

@@ -6,6 +6,7 @@ Requires=docker.service
 
 [Service]
 Type=simple
+ExecStartPre=/usr/local/sbin/cloudgaming-turn-firewall
 ExecStartPre=-/usr/bin/docker rm -f cloudgaming-turn
 ExecStart=/usr/bin/docker run --rm --name cloudgaming-turn --network host \
   --user 65534:65534 --cap-drop ALL --security-opt no-new-privileges \
