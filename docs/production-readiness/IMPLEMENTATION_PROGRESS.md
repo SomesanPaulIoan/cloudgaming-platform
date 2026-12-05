@@ -44,6 +44,10 @@ un singur email. Remedierea comercială cere instalarea și activarea unei
 licențe Windows acceptate pentru hosting; nu se folosește o ocolire a
 expirării.
 
+Starea live după rollout este 14 GPU-uri comerciale și 5 sloturi Rig 2
+carantinate pentru licență. Aceasta este o reducere reală a capacității, nu un
+plafon artificial.
+
 ## Recuperarea reală a Rig 4 după oprirea alimentării
 
 Întreruperea de energie a produs un test real, nu un fault injectat:
@@ -63,10 +67,10 @@ a fost dovedit practic.
 
 ## Pachet canary curent
 
-Pachetul `20261205T073427Z` are 607 fișiere și manifestul SHA-256
-`ca89cd2726046f29d22f9ef74526acff0a475d20ca567f1055b546a5c4afc18e`.
+Pachetul `20261205T075052Z` are 608 fișiere și manifestul SHA-256
+`f5d26047b42878abe0f1c2f2c0cad7427a068877cc78ad07f235593db9cb1038`.
 Este activat atomic pe toate cele cinci sloturi din Rig 2. Rollback-ul anterior
-este `20261205T001245Z`.
+este `20261205T073427Z`.
 
 Modificările canary includ:
 
@@ -150,10 +154,10 @@ monitorizarea continuă.
 | Windows worker source | commit `07b01e0`; tag `production-hardening-20261205-r2` |
 | UI compensation/artwork | commit `69533fc`, inclus în control plane |
 | Audit / release tag v2 | `production-hardening-20261204-r4` |
-| Pachet Windows canary | `/opt/cloudgaming-windows-all-20261205T073427Z` |
+| Pachet Windows canary | `/opt/cloudgaming-windows-all-20261205T075052Z` |
 | Symlink live pe Rig 2 | `/opt/cloudgaming-windows-all-current` → pachetul canary |
-| Manifest pachet | `ca89cd2726046f29d22f9ef74526acff0a475d20ca567f1055b546a5c4afc18e` |
-| Fișiere manifest | 607; toate cele cinci sloturi Rig 2 rulează pachetul, iar deployment-ul pe celelalte hosturi este blocat de SSH |
+| Manifest pachet | `f5d26047b42878abe0f1c2f2c0cad7427a068877cc78ad07f235593db9cb1038` |
+| Fișiere manifest | 608; toate cele cinci sloturi Rig 2 rulează pachetul, iar deployment-ul pe celelalte hosturi este blocat de SSH |
 
 Pachetul include explicit `windows-redist/VC_redist.x86.exe`,
 `VC_redist.x64.exe` și `directx_Jun2010_redist.exe`. Fișierele și directoarele
