@@ -53,8 +53,9 @@ is retried before the local copy can be overwritten.
 
 Workers advertise `idle`, `busy` or `fault` in `windows_catalog_slots` while
 polling for leases. The public catalog only offers an idle slot with a
-heartbeat newer than 15 seconds. Therefore a starting, cleaning or failed VM is
-not selectable.
+heartbeat newer than 30 seconds. This tolerates periodic cached Windows
+licensing/QGA probes without removing healthy capacity. A starting, cleaning
+or failed VM is not selectable.
 
 Media remains direct UDP. Rig 1, Rig 2 and Rig 3 use distinct port bands behind
 the shared public IPv4; Rig 4 uses its own public IPv4 and port band.

@@ -813,7 +813,7 @@ def scheduling_options():
             row = conn.execute("SELECT model FROM gpu_inventory WHERE rig=%s AND gpu=%s", (rig, gpu)).fetchone()
             heartbeat = conn.execute("""SELECT 1 FROM windows_catalog_slots
                 WHERE rig=%s AND gpu=%s AND %s = ANY(apps) AND state='idle'
-                  AND last_seen>clock_timestamp()-interval '15 seconds'""",
+                  AND last_seen>clock_timestamp()-interval '30 seconds'""",
                 (rig, gpu, game_id)).fetchone()
             if (not row or not heartbeat
                     or not scheduling.session_slot_free(conn, account, rig,
@@ -945,7 +945,7 @@ def game_library():
                 (rig, gpu) for rig, gpu in windows_customer_stream.private_slots(g.account["id"], app_id)
                 if conn.execute("""SELECT 1 FROM windows_catalog_slots
                     WHERE rig=%s AND gpu=%s AND %s = ANY(apps) AND state='idle'
-                      AND last_seen>clock_timestamp()-interval '15 seconds'""",
+                      AND last_seen>clock_timestamp()-interval '30 seconds'""",
                     (rig, gpu, app_id)).fetchone()
             ]
             for rig in dict.fromkeys(rig for rig, _ in slots):
@@ -1412,7 +1412,7 @@ def start_private_windows(data, slots, requested_rig, requested_gpu, model):
             if (inventory and (not model or scheduling.gpu_family(inventory["model"]) == model)
                     and conn.execute("""SELECT 1 FROM windows_catalog_slots
                         WHERE rig=%s AND gpu=%s AND %s = ANY(apps) AND state='idle'
-                          AND last_seen>clock_timestamp()-interval '15 seconds'""",
+                          AND last_seen>clock_timestamp()-interval '30 seconds'""",
                         (candidate_rig, candidate, app_id)).fetchone()
                     and scheduling.session_slot_free(conn, account, candidate_rig,
                                                      scheduling.parallel_gpu(candidate_rig, candidate))
