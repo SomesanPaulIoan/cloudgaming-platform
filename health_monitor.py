@@ -384,6 +384,84 @@ def _reconcile_catalog_faults(conn, now, policy):
     return changed
 
 
+def _reconcile_backup_heartbeat(conn, now, policy):
+    """Alert when the encrypted off-host backup misses its hourly cadence."""
+    scope = "system:offhost-backup"
+    heartbeat = conn.execute("""SELECT last_seen_at,detail FROM system_heartbeats
+        WHERE name='offhost-backup'""").fetchone()
+    age = (now - heartbeat["last_seen_at"]).total_seconds() if heartbeat else None
+    unhealthy = age is None or age > 90 * 60
+    prior = _state(conn, scope)
+    state = _save_state(
+        conn, scope, "BACKUP", None, now=now,
+        evidence={"last_success_at": (heartbeat["last_seen_at"].isoformat()
+                                      if heartbeat else None),
+                  "age_seconds": round(age, 1) if age is not None else None,
+                  "expected_interval_seconds": 3600,
+                  "stale_after_seconds": 5400},
+        unhealthy=unhealthy, policy=policy, prior=prior)
+    changed = 0
+    incident_id = state["incident_id"]
+    if unhealthy:
+        eligible = (
+            state["consecutive_failures"] >= policy["failure_sweeps"]
+            and state["first_failure_at"] is not None
+            and now - state["first_failure_at"]
+            >= timedelta(seconds=policy["failure_grace_seconds"]))
+        if eligible:
+            incident = (
+                conn.execute("SELECT * FROM incidents WHERE id=%s FOR UPDATE",
+                             (incident_id,)).fetchone()
+                if incident_id else None)
+            if incident and incident["category"] == "BACKUP_FAILURE" \
+                    and incident["status"] != "RESOLVED":
+                conn.execute("""UPDATE incidents SET updated_at=%s,capacity_remaining=%s,
+                    evidence=%s WHERE id=%s""",
+                    (now, _remaining_capacity(conn), Jsonb(state["evidence"]),
+                     incident_id))
+            else:
+                incident_id = uuid4()
+                key = f"offhost-backup:{int(now.timestamp()) // 900}"
+                conn.execute("""INSERT INTO incidents
+                    (id,opened_at,updated_at,severity,status,category,incident_key,
+                     title,summary,affected_users,interrupted_sessions,capacity_lost,
+                     capacity_remaining,automated_actions,recovery_attempts,
+                     recovery_result,recommended_action,evidence)
+                    VALUES (%s,%s,%s,'CRITICAL','OPEN','BACKUP_FAILURE',%s,
+                     'Backup extern eșuat',
+                     'Backup-ul PostgreSQL criptat nu a mai fost confirmat în intervalul așteptat.',
+                     0,0,0,%s,
+                     'Ultima copie validă a rămas disponibilă pe hostul extern',
+                     0,'În curs','Verifică timerul, spațiul și criptarea backup-ului',%s)
+                    ON CONFLICT (incident_key) DO NOTHING""",
+                    (incident_id, now, now, key, _remaining_capacity(conn),
+                     Jsonb(state["evidence"])))
+                incident_id = conn.execute(
+                    "SELECT id FROM incidents WHERE incident_key=%s", (key,)).fetchone()["id"]
+                if incident_id != state["incident_id"]:
+                    conn.execute("""UPDATE alert_component_state
+                        SET incident_id=%s,status='OPEN' WHERE scope=%s""",
+                        (incident_id, scope))
+                _queue(conn, incident_id, "OPENED")
+                changed += 1
+        return changed
+    if not incident_id:
+        return 0
+    incident = conn.execute(
+        "SELECT status FROM incidents WHERE id=%s FOR UPDATE", (incident_id,)).fetchone()
+    if (incident and incident["status"] != "RESOLVED"
+            and state["consecutive_successes"] >= policy["recovery_sweeps"]
+            and state["first_success_at"] is not None
+            and now - state["first_success_at"]
+            >= timedelta(seconds=policy["recovery_grace_seconds"])):
+        if _resolve(conn, incident_id, now, "Backup extern criptat verificat din nou"):
+            conn.execute("""UPDATE alert_component_state SET status='HEALTHY',
+                last_incident_resolved_at=%s,first_failure_at=NULL,
+                first_success_at=NULL WHERE scope=%s""", (now, scope))
+            changed += 1
+    return changed
+
+
 def _resolve(conn, incident_id, now, recovery):
     updated = conn.execute("""UPDATE incidents SET status='RESOLVED',resolved_at=%s,
         updated_at=%s,recovery_result=%s,capacity_remaining=%s
@@ -461,6 +539,7 @@ def sweep(conn, *, now=None):
         }
 
     changed = _reconcile_catalog_faults(conn, probe_time, policy)
+    changed += _reconcile_backup_heartbeat(conn, probe_time, policy)
 
     eligible = []
     if startup_ready:

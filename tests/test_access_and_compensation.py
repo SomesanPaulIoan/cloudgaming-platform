@@ -43,6 +43,9 @@ class AccessAndCompensationTests(unittest.TestCase):
                 conn.execute("TRUNCATE TABLE " + ", ".join(row["name"] for row in tables)
                              + " RESTART IDENTITY CASCADE")
             conn.execute(Path("schema.sql").read_text())
+            conn.execute("""INSERT INTO system_heartbeats(name,last_seen_at)
+                VALUES ('offhost-backup',clock_timestamp())
+                ON CONFLICT (name) DO UPDATE SET last_seen_at=excluded.last_seen_at""")
             conn.execute("""UPDATE alert_policy SET heartbeat_timeout_seconds=60,
                 failure_grace_seconds=0,failure_sweeps=1,recovery_grace_seconds=0,
                 recovery_sweeps=1,startup_grace_seconds=0,updated_at=clock_timestamp()
@@ -541,6 +544,32 @@ class AccessAndCompensationTests(unittest.TestCase):
                 WHERE rig=%s""", (rig,)).fetchone()["n"], 0)
             self.assertEqual(conn.execute("""SELECT status FROM alert_component_state
                 WHERE scope=%s""", (f"rig:{rig}",)).fetchone()["status"], "MAINTENANCE")
+
+    def test_missing_offhost_backup_opens_one_incident_and_resolves(self):
+        with db() as conn:
+            base = conn.execute("SELECT clock_timestamp() AS at").fetchone()["at"]
+            conn.execute("""UPDATE alert_policy SET heartbeat_timeout_seconds=60,
+                failure_grace_seconds=0,failure_sweeps=1,recovery_grace_seconds=0,
+                recovery_sweeps=1,startup_grace_seconds=0,updated_at=clock_timestamp()
+                WHERE singleton=true""")
+            conn.execute("""UPDATE system_heartbeats
+                SET first_seen_at=%s,last_seen_at=%s WHERE name='offhost-backup'""",
+                (base - timedelta(hours=3), base - timedelta(hours=2)))
+            self.assertEqual(health_monitor.sweep(conn, now=base), 1)
+            incident = conn.execute("""SELECT id,status FROM incidents
+                WHERE category='BACKUP_FAILURE'""").fetchone()
+            self.assertEqual(incident["status"], "OPEN")
+            self.assertEqual(conn.execute("""SELECT count(*) AS n FROM incidents
+                WHERE category='BACKUP_FAILURE'""").fetchone()["n"], 1)
+            self.assertEqual(conn.execute("""SELECT count(*) AS n FROM incident_notifications
+                WHERE incident_id=%s""", (incident["id"],)).fetchone()["n"], 1)
+            conn.execute("""UPDATE system_heartbeats SET last_seen_at=%s
+                WHERE name='offhost-backup'""", (base + timedelta(seconds=1),))
+            self.assertEqual(health_monitor.sweep(conn, now=base + timedelta(seconds=2)), 1)
+            self.assertEqual(conn.execute("SELECT status FROM incidents WHERE id=%s",
+                                          (incident["id"],)).fetchone()["status"], "RESOLVED")
+            self.assertEqual(conn.execute("""SELECT count(*) AS n FROM incident_notifications
+                WHERE incident_id=%s""", (incident["id"],)).fetchone()["n"], 2)
 
     def test_expired_windows_license_correlates_five_gpus_into_one_incident(self):
         rig = f"rig{uuid4().int % 900000 + 100000}"

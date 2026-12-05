@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the encrypted CloudGaming.ro off-host backup hourly
+
+[Timer]
+OnCalendar=hourly
+Persistent=true
+RandomizedDelaySec=120
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,18 @@
+[Unit]
+Description=CloudGaming.ro encrypted PostgreSQL and configuration backup
+After=network-online.target private-cloud-gaming-postgres.service
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+WorkingDirectory=/home/paul-ioan-somesan-rig-ai-2/private-cloud-gaming
+Environment="DATABASE_URL=dbname=postgres host=/home/paul-ioan-somesan-rig-ai-2/private-cloud-gaming/runtime/socket port=55432"
+ExecStart=/home/paul-ioan-somesan-rig-ai-2/private-cloud-gaming/scripts/offhost-backup.sh
+UMask=0077
+Nice=10
+IOSchedulingClass=best-effort
+IOSchedulingPriority=7
+TimeoutStartSec=10min
+
+[Install]
+WantedBy=default.target
