@@ -51,6 +51,26 @@ class WindowsLicenseHealthTests(unittest.TestCase):
                 health = runtime.health()
             self.assertTrue(health["ok"])
             self.assertEqual(health["code"], "WINDOWS_LICENSE_READY")
+            self.assertTrue(health["licensed"])
+            self.assertFalse(health["activation_required"])
+
+    def test_unactivated_windows_11_pro_is_operational(self):
+        with TemporaryDirectory() as directory:
+            runtime = self.runtime(directory)
+            receipt = json.dumps({
+                "code": "WINDOWS_LICENSE_INACTIVE",
+                "edition": "Windows(R), Professional edition",
+                "status": 5,
+                "grace_minutes": 0,
+            })
+            with patch("windows_warm_runtime.ready_agent") as agent, patch(
+                    "windows_warm_runtime.powershell", return_value=receipt):
+                agent.return_value.__enter__.return_value = object()
+                health = runtime.health()
+            self.assertTrue(health["ok"])
+            self.assertEqual(health["code"], "WINDOWS_LICENSE_INACTIVE")
+            self.assertFalse(health["licensed"])
+            self.assertTrue(health["activation_required"])
 
     def test_agent_probe_failure_never_admits_the_slot(self):
         with TemporaryDirectory() as directory:

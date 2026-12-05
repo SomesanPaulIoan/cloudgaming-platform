@@ -1,23 +1,40 @@
 # CloudGaming.ro — Session Handoff
 
-Data: `2026-12-05 10:30 UTC`. Scop: serviciu comercial de cloud gaming în
+Data: `2026-12-05 12:40 UTC`. Scop: serviciu comercial de cloud gaming în
 browser, Windows 11 Pro pe KVM/VFIO, fără pilot/beta. Nu există încă aprobare GO.
 
 ## Starea esențială
 
-- Există un golden Windows 11 Pro construit și verificat hardware, dar nu este
-  încă integrat în worker sau în capacitatea comercială.
-- Toate cele 19 VM-uri de producție rulează încă vechea imagine `Windows 11
-  Enterprise LTSC Evaluation`, build 26100, și rămân carantinate cu
-  `LicenseStatus=5`, `GracePeriodRemaining=0`. Capacitatea comercială este
-  **0/19**; **0/19 sloturi de producție sunt migrate**.
-- Flota a revenit complet după build: 19/19 workeri activi, heartbeat proaspăt,
-  0 sesiuni active. Sloturile `warm01` și `warm82`, oprite temporar pentru GPU
-  și memorie, au fost repornite.
-- Nu există builder, QEMU QA sau relay QA rămas activ.
+- Toate cele **19/19 VM-uri** rulează golden-ul `Windows 11 Pro`, build
+  `26300.9457`, pe backing-ul imuabil
+  `windows-win11pro-26300.9457-242c709b.qcow2`.
+- Cele 19 sloturi sunt `idle`, cu heartbeat proaspăt, catalogate corect ca
+  `WINDOWS_LICENSE_INACTIVE`, ediția Professional, `LicenseStatus=5`,
+  `GracePeriodRemaining=0`. Activarea comercială rămâne separată.
+- Fiecare guest păstrează Windows-ul pornit cu contul limitat `pcg-idle`.
+  Pearl rulează în guest cât timp nu există client; toate cele 19 sloturi au
+  confirmat cel puțin un share `event=submit.ack accepted=true`.
+- Ciclul hardware `miner → quiesce → resume → share` a trecut pe Rig 2
+  `c2`: GPU-ul a coborât la 202 MiB înainte de eliberare, Pearl a repornit,
+  iar un share nou a fost acceptat. Handoff-ul a revenit la `idle`.
+- Canary-ul `warmc2` rulează din pachetul
+  `/opt/cloudgaming-windows-all-20261205T1235Z`; celelalte sloturi păstrează
+  procesele deja verificate până la un restart controlat, fără oprirea în masă
+  a flotei.
+- VM-ul temporar de descărcări rulează separat, fără GPU, cu Windows Pro și
+  disc NTFS de 512 GiB montat ca `G:\SteamLibrary`. Sunt în descărcare
+  Cyberpunk 2077, Hogwarts Legacy, RDR2 și GTA V Legacy.
 
 ## Decizii obligatorii ale fondatorului
 
+- **2026-12-05 override:** Windows 11 Pro standard neactivat este operațional
+  pentru implementare și testare. `LicenseStatus=5` și
+  `GracePeriodRemaining=0` nu mai carantinează tehnic ediția Professional.
+  Activarea și drepturile comerciale rămân separate, în responsabilitatea
+  fondatorului. Dashboard-ul trebuie să afișeze starea reală, fără a pretinde
+  că sistemele sunt licențiate.
+- Carantina rămâne obligatorie pentru ediții Evaluation, licență ambiguă,
+  probe indisponibile, defecțiuni hardware, securitate și erori operaționale.
 - Toate GPU-urile sănătoase, inițial 19, sunt disponibile comercial.
 - Nu există rezervă hardware permanentă și nu se aplică plafon artificial.
 - Aprobarea manuală inițială a contului este singurul gate comercial permanent.
@@ -37,8 +54,10 @@ browser, Windows 11 Pro pe KVM/VFIO, fără pilot/beta. Nu există încă aproba
 - Runtime Windows: `/home/paul-ioan-somesan-rig-ai-2/cloudgaming-v2`
 - Control plane: `/home/paul-ioan-somesan-rig-ai-2/private-cloud-gaming`
 - Cod Windows live pe riguri: `/opt/cloudgaming-windows-all-current`
-- Pachet live: `/opt/cloudgaming-windows-all-20261205T075052Z`
-- Manifest pachet: `f5d26047b42878abe0f1c2f2c0cad7427a068877cc78ad07f235593db9cb1038`
+- Pachet live: `/opt/cloudgaming-windows-all-20261205T1235Z`
+- Noul pachet are `SHA256SUMS` verificat pe toate cele patru riguri;
+  `windows_warm_seat.py` are SHA-256
+  `de8fbd1c12b56cf71c538fd27098e2955c279d77591356ab53a4ee28ac095f2f`.
 - PostgreSQL: `dbname=postgres host=/home/paul-ioan-somesan-rig-ai-2/private-cloud-gaming/runtime/socket port=55432`
 
 ## Acces la riguri
@@ -101,7 +120,7 @@ Toate VM-urile au 8 vCPU, 16 GiB RAM și disc virtual de 96 GiB. Serviciile
 worker sunt `pcg-v2-windows-catalog@warm-rigN-<slot>.service`, respectiv
 `warm01`, `warm81`, `warm82`, `warmc1`, `warmc2` pe Rig 2.
 
-## Windows 11 Pro — golden construit
+## Windows 11 Pro — integrat pe flotă
 
 - ISO oficial Microsoft descărcat:
   `runtime/windows-media/windows11-pro-26h2-ro-ro.iso`
@@ -119,8 +138,9 @@ worker sunt `pcg-v2-windows-catalog@warm-rigN-<slot>.service`, respectiv
   `DisplayVersion=26H2`, `CurrentBuild=26300`, `UBR=9457`. Eticheta legacy
   `ProductName=Windows 10 Pro` nu schimbă ediția.
 - Licența este separată: `RETAIL`, `LicenseStatus=5`,
-  `GracePeriodRemaining=0`. Golden-ul este tehnic Pro, dar **nu este eligibil
-  comercial** până la activare.
+  `GracePeriodRemaining=0`. Golden-ul este tehnic Pro și operațional conform
+  override-ului fondatorului; drepturile comerciale rămân neconfirmate până la
+  activare.
 - FirstBoot a instalat Steam, Sunshine, GStreamer, VC++ și a copiat pachetele
   aprobate. Markerul `windows-11-pro-bootstrap.ready` este prezent.
 - NVIDIA `621.40` este instalat pe RTX 4090; `nvidia-smi` vede 24.564 MiB și
@@ -135,9 +155,9 @@ worker sunt `pcg-v2-windows-catalog@warm-rigN-<slot>.service`, respectiv
   până la pregătirea seat-ului comercial. Regenerarea answer media este
   reproductibilă cu `scripts/win11pro/build-answer-media.py`.
 
-Golden-ul trebuie încă pregătit ca seat comercial (conturile workerului,
-tasks, profiluri și overlays) și calificat într-un singur slot înainte de
-propagarea pe celelalte 18.
+Golden-ul este configurat ca seat permanent pe toate cele 19 plăci, inclusiv
+conturile workerului, profilul portabil, bibliotecile read-only, task-ul Pearl
+și izolarea consolei. Pachetul curent a fost încărcat pe canary-ul `warmc2`.
 
 ## Rollback pregătit
 
@@ -184,12 +204,13 @@ calificat pe toate cele 19 sloturi.
 
 ## Blocaje tehnice/comerciale
 
-1. Toate VM-urile sunt Enterprise Evaluation expirat. Este necesar Windows 11
-   Pro licențiat pentru hosting comercial, fără activatoare.
-2. Golden-ul Pro este construit, dar nu este integrat în worker și nu există
-   încă VM de producție migrată.
-3. Nu există teste gameplay/TURN/WAN pe golden-ul Pro și licența îl menține
-   carantinat.
+1. Toate VM-urile sunt Windows 11 Pro, dar nu au încă licențe activate.
+   Activarea și drepturile de hosting comercial rămân responsabilitatea
+   fondatorului.
+2. Pachetul canary este încărcat pe `warmc2`; celelalte 18 procese rulează
+   codul anterior până la un restart controlat, deși `current` indică deja
+   noul release verificat.
+3. Nu există încă teste gameplay/TURN/WAN complete pe toate cele 19 plăci.
 4. A→B→A cu Steam/profil/salvare/token și AppLocker/Assigned Access trebuie
    validate pe Pro.
 5. Drepturile Windows/NVIDIA/Steam/Rockstar/GTA/CS2/artwork nu sunt confirmate
@@ -205,7 +226,7 @@ calificat pe toate cele 19 sloturi.
 ## Teste și benchmark-uri
 
 - Control plane/alertare: **28 teste OK**.
-- Runtime Windows țintit în această sesiune: **37 teste OK**, inclusiv
+- Runtime Windows țintit în această sesiune: **38 teste OK**, inclusiv
   cleanup, QEMU, storage, licență și relay QGA.
 - Player browser: **15/15 OK**.
 - `pip-audit`: fără vulnerabilități cunoscute în requirements.
@@ -219,12 +240,12 @@ calificat pe toate cele 19 sloturi.
 ## Următoarele acțiuni, în ordine
 
 1. Confirmă și obține licența Windows 11 Pro potrivită pentru VM-uri comerciale.
-2. Pregătește golden-ul ca seat canary pentru worker, păstrând rollback-ul și
-   bibliotecile/profilurile existente; validează QGA, catalogul și isolation.
-3. Rulează canary-ul Pro cu licența validă și remăsoară startup/cleanup,
+2. Finalizează descărcările și importă cele patru jocuri în imagini Windows
+   read-only, cu manifeste și hashuri verificate.
+3. Rulează canary-ul Pro și remăsoară startup/cleanup,
    NVENC, input/audio și first frame.
-4. Propagă numai după canary pe celelalte hosturi, un slot pe rând, apoi
-   validează toate cele 19.
+4. Reîncarcă noul pachet pe celelalte 18 procese, un slot pe rând, fără a
+   opri toată flota simultan; validează toate cele 19 după fiecare pas.
 5. Reia WAN/TURN forced-relay, input-to-display și A→B→A pe Pro.
 6. Menține backup-ul extern verificat după fiecare schimbare de infrastructură
    și finalizează blocajele comerciale/juridice.

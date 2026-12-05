@@ -19,7 +19,13 @@ if ($config.proxy -ne 'global.pearlfortune.org:443' -or $config.address -cnotmat
     throw 'Unexpected Pearl configuration.'
 }
 if (Test-Path -LiteralPath $root) {
-    throw 'Seat directory already exists. Use the reviewed upgrade procedure.'
+    $allowed = @('Packages', 'windows-11-pro-bootstrap.ready')
+    $unexpected = @(Get-ChildItem -LiteralPath $root -Force |
+        Where-Object { $_.Name -notin $allowed })
+    if ($unexpected.Count) {
+        throw ('Seat directory already contains runtime state: ' +
+            (($unexpected | ForEach-Object Name) -join ', '))
+    }
 }
 if ($IdleUser) {
     $idle = Get-LocalUser -Name $IdleUser
@@ -33,7 +39,7 @@ if (!$IdleUser) {
     $parent = $service.GetFolder('\')
     $null = $parent.CreateFolder('CloudGamingV2', 'D:P(A;OICI;GA;;;SY)(A;OICI;GA;;;BA)(A;OICI;GRGX;;;LS)')
 }
-New-Item -ItemType Directory -Path $root | Out-Null
+New-Item -ItemType Directory -Path $root -Force | Out-Null
 & icacls.exe $root '/inheritance:r' '/grant:r' '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F' '*S-1-5-19:(OI)(CI)RX' | Out-Null
 if ($LASTEXITCODE -ne 0) { throw 'Unable to restrict the seat directory.' }
 New-Item -ItemType Directory -Path $minerDir | Out-Null

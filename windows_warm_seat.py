@@ -60,7 +60,11 @@ $ErrorActionPreference='Stop'
 """
         with ready_agent(self.agent_path, timeout=15) as send:
             if self.idle_username is not None and action == "Resume":
-                output = launch_receipt(send, command, timeout=100)
+                # Defender and per-user console startup can delay the wrapper
+                # beyond the in-guest 45 second process wait. Keep this above
+                # the observed cold-start tail so a successfully started miner
+                # is not reported as a failed handoff.
+                output = launch_receipt(send, command, timeout=180)
             else:
                 output = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy",
                     "RemoteSigned", "-Command", command], timeout=110)

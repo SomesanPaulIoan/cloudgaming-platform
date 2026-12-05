@@ -91,6 +91,15 @@ class WarmSeatTests(TestCase):
         self.assertEqual(self.state()["phase"], "mining")
         self.assertTrue(self.seat.idle())
 
+    def test_resume_receipt_allows_cold_console_startup(self):
+        self.seat.idle_username = "pcg-idle"
+        with patch("windows_warm_seat.ready_agent", return_value=nullcontext(Mock())), \
+                patch("windows_warm_seat.launch_receipt",
+                      return_value='{"revision":2,"outcome":"MINER_PROCESS_OBSERVED"}') as launch:
+            receipt = self.seat._miner_receipt("Resume", self.lease, 2)
+        self.assertEqual(receipt["outcome"], "MINER_PROCESS_OBSERVED")
+        self.assertEqual(launch.call_args.kwargs["timeout"], 180)
+
     @patch("windows_warm_seat.sleep")
     def test_quiesce_retries_same_fence_once_before_attaching_profile(self, _sleep):
         self.seat._miner = WindowsWarmSeat._miner.__get__(self.seat)

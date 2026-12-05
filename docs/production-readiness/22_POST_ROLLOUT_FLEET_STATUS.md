@@ -13,36 +13,42 @@ Toate cele patru hosturi au activ:
 
 ```text
 /opt/cloudgaming-windows-all-current
-→ /opt/cloudgaming-windows-all-20261205T075052Z
+→ /opt/cloudgaming-windows-all-20261205T1235Z
 ```
 
-`SHA256SUMS` are amprenta:
+`SHA256SUMS` este verificat pe toate cele patru hosturi. În plus,
+`windows_warm_seat.py` are amprenta:
 
 ```text
-f5d26047b42878abe0f1c2f2c0cad7427a068877cc78ad07f235593db9cb1038
+de8fbd1c12b56cf71c538fd27098e2955c279d77591356ab53a4ee28ac095f2f
 ```
 
-Manifestul a trecut verificarea pe fiecare host.
+Pachetul a fost încărcat pe canary-ul `warmc2`; celelalte procese rulează
+codul deja calificat până la restarturile controlate.
 
 ## Licențiere Windows
 
-Toate cele 19 VM-uri rulează:
+Toate cele 19 VM-uri rulează golden-ul Windows 11 Pro build `26300.9457` și
+raportează:
 
 ```text
-Microsoft Windows 11 Enterprise LTSC Evaluation
+Microsoft Windows(R), Professional edition
 LicenseStatus = 5
 GracePeriodRemaining = 0
 ```
 
-Prin urmare, workerul le-a scos corect din capacitatea comercială:
+Catalogul păstrează realitatea licenței: `licensed=false` și
+`activation_required=true`. Activarea și drepturile de hosting comercial
+rămân separate de funcționarea tehnică aprobată prin override-ul fondatorului.
 
-- 19 sloturi `fault`;
-- 19 heartbeat-uri ale workerilor proaspete;
-- 0 sloturi disponibile comercial;
-- un singur incident principal `Licență Windows indisponibilă`;
-- `capacity_lost=19`, `capacity_remaining=0`.
+Toate cele 19 sloturi sunt `idle`, cu heartbeat proaspăt și fără sesiuni
+active. Contul limitat `pcg-idle` menține Windows-ul pornit, iar Pearl rulează
+în guest. Fiecare slot a confirmat cel puțin un share
+`event=submit.ack accepted=true`.
 
-VM-urile nu au fost oprite. Sunt active pentru remedierea licenței.
+Ciclul hardware `miner → quiesce → resume → share` a fost verificat pe Rig 2
+`c2`: GPU-ul a coborât la 202 MiB, Pearl a repornit și următorul share a fost
+acceptat. Workerul a revenit la starea `idle`.
 
 ## GPU-uri văzute în guest
 
@@ -81,4 +87,6 @@ nu o sesiune de gaming. `GPU-4d894d9b…` avea temperatura cea mai mare, 83,3 °
 - Conturile locale se numesc corespunzător hostname-ului fiecărui rig.
 - `nvidia-smi` pe host nu vede GPU-urile în timpul VFIO; telemetria a fost
   citită din guest prin QGA.
-- Calificarea gameplay și TURN nu pot continua fără licență Windows validă.
+- Licențele comerciale nu sunt activate; activarea rămâne responsabilitatea
+  fondatorului.
+- Gameplay complet, TURN forced-relay și A→B→A trebuie încă validate pe Pro.

@@ -231,12 +231,22 @@ $code = if ($product.Name -match 'Evaluation') {
                 raise ValueError("Invalid Windows licensing status")
             if grace is not None and (type(grace) is not int or grace < 0):
                 raise ValueError("Invalid Windows licensing grace")
+            licensed = code == "WINDOWS_LICENSE_READY"
+            professional = (
+                isinstance(edition, str)
+                and "professional edition" in edition.casefold()
+            )
+            # Commercial Windows 11 Pro remains operational while activation is
+            # handled separately. Evaluation and ambiguous editions stay fenced.
+            operational = licensed or (code == "WINDOWS_LICENSE_INACTIVE" and professional)
             health = {
-                "ok": code == "WINDOWS_LICENSE_READY",
+                "ok": operational,
                 "code": code,
                 "edition": edition,
                 "status": status,
                 "grace_minutes": grace,
+                "licensed": licensed,
+                "activation_required": not licensed and operational,
                 "checked_at": datetime.now(timezone.utc).isoformat(),
             }
         except Exception as error:
@@ -247,6 +257,8 @@ $code = if ($product.Name -match 'Evaluation') {
                 "edition": None,
                 "status": None,
                 "grace_minutes": None,
+                "licensed": False,
+                "activation_required": False,
                 "checked_at": datetime.now(timezone.utc).isoformat(),
             }
         self._license_health = health
