@@ -48,6 +48,7 @@ class WindowsCatalogWorker:
             app_id for app_id, worker in ((3240220, self.worker), (730, self.cs2_worker))
             if worker is not None
         ]
+        health = None
         if self.warm_runtime is not None:
             now = monotonic()
             if now >= self.next_health_check:
@@ -56,7 +57,9 @@ class WindowsCatalogWorker:
             if not self.warm_runtime.seat.idle():
                 self.warm_runtime.seat.reconcile()
                 return False
-        pending = self.backend.request(self.gpu, "windows-pending", [], apps=applications)
+            health = self.warm_runtime.health()
+        pending = self.backend.request(self.gpu, "windows-pending", [], apps=applications,
+                                       health=health)
         if not pending:
             return False
         if self.warm_runtime is not None:

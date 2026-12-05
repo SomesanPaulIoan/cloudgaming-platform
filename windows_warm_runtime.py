@@ -1,5 +1,6 @@
 """Bind a catalog lease to an already-running Windows seat and its network."""
 from contextlib import ExitStack
+from datetime import datetime, timezone
 import json
 import logging
 import os
@@ -172,6 +173,84 @@ class WindowsWarmRuntime:
         self.qemu_uid, self.qemu_gid = qemu_uid, qemu_gid
         self.verify_owner = verify_owner
         self.active_session = None
+        self._license_health = None
+        self._license_health_at = 0.0
+
+    def health(self, *, max_age=60):
+        """Return cached, non-secret guest licensing health for scheduling."""
+        now = monotonic()
+        if (self._license_health is not None
+                and now - self._license_health_at < max_age):
+            return dict(self._license_health)
+        self.verify_owner()
+        try:
+            with ready_agent(self.runtime.sockets / "agent.sock", timeout=15) as send:
+                raw = powershell(send, ["-NoProfile", "-NonInteractive",
+                    "-ExecutionPolicy", "RemoteSigned", "-Command", r"""
+$ErrorActionPreference = 'Stop'
+$products = @(Get-CimInstance SoftwareLicensingProduct -Filter (
+    "ApplicationID = '55c92734-d682-4d71-983e-d6ec3f16059f'"
+) | Where-Object { $_.PartialProductKey })
+if ($products.Count -ne 1) {
+    [pscustomobject]@{
+        code = 'WINDOWS_LICENSE_AMBIGUOUS'
+        edition = $null
+        status = $null
+        grace_minutes = $null
+    } | ConvertTo-Json -Compress
+    return
+}
+$product = $products[0]
+$code = if ($product.Name -match 'Evaluation') {
+    'WINDOWS_LICENSE_EVALUATION'
+} elseif ($product.LicenseStatus -ne 1) {
+    'WINDOWS_LICENSE_INACTIVE'
+} else {
+    'WINDOWS_LICENSE_READY'
+}
+[pscustomobject]@{
+    code = $code
+    edition = [string]$product.Name
+    status = [int]$product.LicenseStatus
+    grace_minutes = [int]$product.GracePeriodRemaining
+} | ConvertTo-Json -Compress
+"""], timeout=25)
+            record = json.loads(raw)
+            code = record.get("code")
+            if not isinstance(code, str) or not re.fullmatch(
+                    r"WINDOWS_LICENSE_(?:READY|EVALUATION|INACTIVE|AMBIGUOUS)", code):
+                raise ValueError("Invalid Windows licensing receipt")
+            edition = record.get("edition")
+            if edition is not None and (
+                    not isinstance(edition, str) or len(edition) > 160):
+                raise ValueError("Invalid Windows edition name")
+            status = record.get("status")
+            grace = record.get("grace_minutes")
+            if status is not None and type(status) is not int:
+                raise ValueError("Invalid Windows licensing status")
+            if grace is not None and (type(grace) is not int or grace < 0):
+                raise ValueError("Invalid Windows licensing grace")
+            health = {
+                "ok": code == "WINDOWS_LICENSE_READY",
+                "code": code,
+                "edition": edition,
+                "status": status,
+                "grace_minutes": grace,
+                "checked_at": datetime.now(timezone.utc).isoformat(),
+            }
+        except Exception as error:
+            LOG.warning("Windows licensing probe failed: %s", type(error).__name__)
+            health = {
+                "ok": False,
+                "code": "WINDOWS_LICENSE_PROBE_UNAVAILABLE",
+                "edition": None,
+                "status": None,
+                "grace_minutes": None,
+                "checked_at": datetime.now(timezone.utc).isoformat(),
+            }
+        self._license_health = health
+        self._license_health_at = now
+        return dict(health)
 
     def lease(self, session, account, setup, app_id):
         if not isinstance(session, UUID) or self.active_session is not None:

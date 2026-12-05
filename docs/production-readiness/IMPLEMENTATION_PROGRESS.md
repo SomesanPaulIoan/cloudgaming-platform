@@ -1,6 +1,6 @@
 # CloudGaming.ro — Implementation Progress
 
-Ultima actualizare: **2026-12-05 00:12 UTC**
+Ultima actualizare: **2026-12-05 07:35 UTC**
 
 ## Etapa curentă
 
@@ -8,6 +8,41 @@ Ultima actualizare: **2026-12-05 00:12 UTC**
 dovedit pe Rig 2 cu browser Chrome verificat pe Hostinger. Verdictul rămâne
 **NO-GO** până la testarea A→B→A, backup off-host, aplicarea release-ului pe
 toate hosturile și validarea juridică/licențele.
+
+## Investigarea alertelor din noaptea 4–5 decembrie
+
+Reconstrucția din `2026-12-04 20:08 UTC` până la `2026-12-05 07:01 UTC` a
+găsit 46 de incidente și 83 de emailuri: 34 de incidente `RIG_OFFLINE` cu 68
+de emailuri și 12 incidente `SESSION_FAILURE` cu 15 emailuri. Singura pană
+hardware confirmată a fost lipsa alimentării de pe Rig 4 între `22:09:26` și
+`22:31:47 UTC`, cu o alertă și o recuperare justificate. Restul au fost
+corelate cu restarturi controlate, diagnostice administrative/sintetice și
+heartbeat-uri tranzitorii.
+
+Monitorizarea are acum debounce, praguri consecutive, histerezis, grace la
+startup, cooldown, detectarea flapping-ului, reminder unic și corelare sub un
+incident principal. Valorile active sunt: timeout heartbeat 60 s, confirmare
+240 s după 3 eșecuri, recuperare 60 s după 3 succese, startup grace 180 s,
+reminder 3600 s și fereastră flapping 1800 s. Scheduler-ul exclude imediat
+componenta suspectă, independent de trimiterea emailului.
+
+## Licențierea Windows — cauză reală pentru opririle orare
+
+Toate cele cinci VM-uri de pe Rig 2 rulează
+`Windows 11 Enterprise LTSC Evaluation`. La verificarea live, toate au
+raportat `LicenseStatus=5`, `GracePeriodRemaining=0` și „Notification mode”.
+QEMU se oprea curat după aproximativ o oră, worker-ul îl repornea, iar
+heartbeat-ul lipsă putea produce o nouă alertă. Aceasta nu este o problemă de
+Tailscale sau de alimentare.
+
+Worker-ul verifică acum licența la maximum 60 de secunde și raportează numai
+codul, ediția, starea și grace-ul, fără chei sau date personale. O ediție
+Evaluation, o licență inactivă sau un probe indisponibil fac slotul
+`fault`, `available=false`; niciun GPU nu este comercializat în această stare.
+Cele cinci sloturi cu aceeași cauză sunt correlate într-un singur incident și
+un singur email. Remedierea comercială cere instalarea și activarea unei
+licențe Windows acceptate pentru hosting; nu se folosește o ocolire a
+expirării.
 
 ## Recuperarea reală a Rig 4 după oprirea alimentării
 
