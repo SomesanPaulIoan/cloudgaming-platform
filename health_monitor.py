@@ -133,7 +133,8 @@ def _save_state(conn, scope, kind, rig, *, now, evidence, unhealthy, policy, pri
     flap_count = int(prior["flap_count"]) if prior else 0
     flap_started = prior["flap_window_started_at"] if prior else None
     resolved_at = prior["last_incident_resolved_at"] if prior else None
-    if (unhealthy and resolved_at is not None
+    new_failure = unhealthy and not (prior and int(prior["consecutive_failures"]) > 0)
+    if (new_failure and resolved_at is not None
             and now - resolved_at <= timedelta(seconds=policy["flap_window_seconds"])):
         flap_count += 1
         flap_started = flap_started or now
