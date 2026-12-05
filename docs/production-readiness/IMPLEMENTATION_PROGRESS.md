@@ -63,10 +63,10 @@ a fost dovedit practic.
 
 ## Pachet canary curent
 
-Pachetul `20261205T001245Z` are 605 fișiere și manifestul SHA-256
-`6936898f4472c76a48d28ab2049f010595ac19472fa653fac4faccaa6d628903`.
-Este activat atomic pe canary-ul `warm01` din Rig 2. Rollback-ul anterior este
-`20261205T000527Z`.
+Pachetul `20261205T073427Z` are 607 fișiere și manifestul SHA-256
+`ca89cd2726046f29d22f9ef74526acff0a475d20ca567f1055b546a5c4afc18e`.
+Este activat atomic pe toate cele cinci sloturi din Rig 2. Rollback-ul anterior
+este `20261205T001245Z`.
 
 Modificările canary includ:
 
@@ -84,6 +84,13 @@ Modificările canary includ:
 - eliminarea unei încercări de paralelizare cleanup care putea lăsa un thread
   non-daemon blocat după eșecul checkpointului; operațiile au revenit la ordinea
   sigură, iar workerul a fost repornit după izolarea incidentului.
+- verificarea licenței Windows la maximum 60 de secunde și excluderea
+  fail-closed a sloturilor Evaluation, inactive sau cu probe indisponibil;
+- un singur incident agregat pentru toate GPU-urile care împărtășesc aceeași
+  cauză, fără cinci incidente separate;
+- ferestre de mentenanță globale, per rig sau per slot înainte de deploy,
+  folosite atât pentru suprimarea alertelor, cât și pentru interzicerea
+  alocărilor noi.
 
 Primele probe TURN forțat pe pachetele anterioare au expus corect o limitare:
 browserul s-a legat la alocarea TURN, dar senderul nu avea candidat TURN și
@@ -132,14 +139,14 @@ monitorizarea continuă.
 
 | Componentă | Versiune / dovadă |
 |---|---|
-| Control plane | tag `production-hardening-20261204-r5-control-plane` |
-| Windows worker source | pachetul din commit `74005ea`; repo/tag `production-hardening-20261204-r5` |
+| Control plane | tag `production-hardening-20261205-r4-control-plane` |
+| Windows worker source | commit `07b01e0`; tag `production-hardening-20261205-r2` |
 | UI compensation/artwork | commit `69533fc`, inclus în control plane |
 | Audit / release tag v2 | `production-hardening-20261204-r4` |
-| Pachet Windows canary | `/opt/cloudgaming-windows-all-20261204T2205Z` |
+| Pachet Windows canary | `/opt/cloudgaming-windows-all-20261205T073427Z` |
 | Symlink live pe Rig 2 | `/opt/cloudgaming-windows-all-current` → pachetul canary |
-| Manifest pachet | `f4309a07252d3db284465a45798eb9f478ca3e81ac7ef7572ea31ecae7faf21c` |
-| Fișiere manifest | 601; noul release este verificat pe Rig 2, iar deployment-ul pe celelalte hosturi este blocat de SSH |
+| Manifest pachet | `ca89cd2726046f29d22f9ef74526acff0a475d20ca567f1055b546a5c4afc18e` |
+| Fișiere manifest | 607; toate cele cinci sloturi Rig 2 rulează pachetul, iar deployment-ul pe celelalte hosturi este blocat de SSH |
 
 Pachetul include explicit `windows-redist/VC_redist.x86.exe`,
 `VC_redist.x64.exe` și `directx_Jun2010_redist.exe`. Fișierele și directoarele
