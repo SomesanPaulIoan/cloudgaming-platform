@@ -6,6 +6,7 @@ from uuid import UUID
 from lifecycle import EDGES, transition
 from windows_pilot_signaling import media_endpoint
 import windows_turn
+import windows_games
 
 ACTIVE = ("PREPARING_STREAM", "READY", "DISCONNECTED")
 
@@ -19,16 +20,16 @@ def customer_media_endpoint(answer, peer, *, lan):
 def private_slots(conn, account, app_id=3240220):
     if os.environ.get("PCG_WINDOWS_CUSTOMER_STREAM") != "1":
         return ()
-    if app_id not in (271590, 3240220, 730):
+    if app_id not in windows_games.CATALOG_APP_IDS:
         return ()
-    if app_id == 730 and not cs2_build():
+    if not game_build(app_id):
         return ()
     return tuple((row["rig"], row["gpu"]) for row in conn.execute("""
         SELECT w.rig,w.gpu
         FROM windows_catalog_slots w
         JOIN browser_rigs r USING (rig,gpu)
         WHERE %s=ANY(w.apps) AND w.state='idle'
-          AND w.last_seen>clock_timestamp()-interval '15 seconds'
+          AND w.last_seen>clock_timestamp()-interval '45 seconds'
           AND (r.available OR r.windows_catalog)
           AND r.heartbeat>clock_timestamp()-interval '20 seconds'
           AND NOT EXISTS (
@@ -47,7 +48,17 @@ def private_slots(conn, account, app_id=3240220):
 
 
 def cs2_build():
-    value = os.environ.get("PCG_WINDOWS_CS2_BUILD", "")
+    return game_build(730)
+
+
+def game_build(app_id, default=None):
+    if app_id not in windows_games.GAMES:
+        return None
+    fallback = default or windows_games.GAMES[app_id].build
+    if app_id == 730:
+        value = os.environ.get("PCG_WINDOWS_CS2_BUILD", fallback)
+    else:
+        value = os.environ.get(f"PCG_WINDOWS_APP_{app_id}_BUILD", fallback)
     return value if value and len(value) <= 15 and value.isascii() and value.isdecimal() else None
 
 
@@ -88,11 +99,12 @@ def pending(conn, rig, gpu):
         coalesce(s.start_request_payload->>'windows_mode' = 'setup',false) AS setup
         FROM windows_customer_streams w JOIN sessions s ON s.id=w.session_id
         JOIN session_access_deadline d ON d.id=s.id
-        WHERE s.rig=%s AND s.gpu=%s AND s.game_app_id IN (3240220,730)
+        WHERE s.rig=%s AND s.gpu=%s AND s.game_app_id = ANY(%s)
           AND s.state='REQUESTED' AND w.revoked_at IS NULL
           AND d.paid_until>clock_timestamp()
           AND (d.access_from IS NULL OR d.access_from<=clock_timestamp())
-        ORDER BY s.requested_at,s.id LIMIT 1""", (rig, gpu)).fetchone()
+        ORDER BY s.requested_at,s.id LIMIT 1""",
+        (rig, gpu, sorted(windows_games.CATALOG_APP_IDS))).fetchone()
 
 
 def browser(conn, session, account, submit=None, *, login_hash=None):
@@ -153,8 +165,9 @@ def worker(conn, rig, gpu, session, payload):
           AND t.account_id=s.account_id AND t.expires_at>clock_timestamp())) AS browser_authorized
         FROM windows_customer_streams w JOIN sessions s ON s.id=w.session_id
         JOIN session_access_deadline d ON d.id=s.id
-        WHERE s.id=%s AND s.rig=%s AND s.gpu=%s AND s.game_app_id IN (3240220,730)
-        FOR UPDATE OF s,w""", (session, rig, gpu)).fetchone()
+        WHERE s.id=%s AND s.rig=%s AND s.gpu=%s AND s.game_app_id = ANY(%s)
+        FOR UPDATE OF s,w""",
+        (session, rig, gpu, sorted(windows_games.CATALOG_APP_IDS))).fetchone()
     if not row:
         raise LookupError("No Windows stream assigned to this worker")
     operation = payload.get("operation")

@@ -51,6 +51,9 @@
 .workspace .game-card[data-app-id="730"] { --game-art: url('/static/art/library-730.jpg'); }
 .workspace .game-card[data-app-id="3240220"] { --game-art: url('/static/art/library-3240220.jpg'); }
 .workspace .game-card[data-app-id="271590"] { --game-art: url('/static/art/library-271590.jpg'); }
+.workspace .game-card[data-app-id="1174180"] { --game-art: url('/static/art/library-1174180.jpg'); }
+.workspace .game-card[data-app-id="990080"] { --game-art: url('/static/art/library-990080.jpg'); }
+.workspace .game-card[data-app-id="1091500"] { --game-art: url('/static/art/library-1091500.jpg'); }
 .workspace .game-card::after {
   inset: 58% 0 0;
   z-index: 1;

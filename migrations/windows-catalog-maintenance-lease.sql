@@ -14,7 +14,8 @@ BEGIN
         IF NEW.state IN ('FAILED', 'COMPLETED') OR NEW.rig IS NULL THEN
             RETURN NEW;
         END IF;
-        IF NEW.gpu IS NOT NULL AND NEW.game_app_id IN (3240220, 730) THEN
+        IF NEW.gpu IS NOT NULL AND NEW.game_app_id IN (
+                271590, 3240220, 730, 990080, 1091500, 1174180) THEN
             -- windows_customer_streams is inserted after its parent session.
             -- On INSERT, the catalog title itself identifies the dedicated
             -- Windows lease; later updates still require the stream row.

@@ -25,6 +25,7 @@ import waitlist
 import windows_customer_stream
 import windows_ipv4_proof
 import windows_turn
+import windows_games
 import windows_turn
 from staging_topology import RIG_SLOTS
 from inventory import sample
@@ -167,9 +168,8 @@ def public_site_origin():
 
 
 PUBLIC_GAMES = {
-    3240220: {"title": "GTA V Enhanced", "style": "enhanced", "genre": "Lume deschisă",
-              "mode": "Mod poveste", "account": "Steam și Rockstar Games",
-              "description": "Ediția modernizată, cu sincronizarea progresului în sesiunile compatibile."},
+    app_id: windows_games.public_game(app_id)
+    for app_id in windows_games.PUBLIC_GAME_IDS
 }
 
 
@@ -215,7 +215,12 @@ def landing():
 def catalog_availability():
     try:
         with db() as conn:
-            available = catalog_walk_in_available(conn, game_vault.PILOT_BUILDS)
+            builds = {
+                app_id: windows_customer_stream.game_build(app_id, spec.build)
+                for app_id, spec in windows_games.GAMES.items()
+            }
+            available = catalog_walk_in_available(
+                conn, {app_id: build for app_id, build in builds.items() if build})
     except psycopg.Error:
         app.logger.warning("Live catalogue capacity is temporarily unavailable")
         return jsonify(available=None), 503, {"Cache-Control": "no-store"}
@@ -905,7 +910,7 @@ def waitlist_leave():
 def scheduling_options():
     account = g.account["id"]
     game = request.args.get("game")
-    game_id = int(game) if game in {str(app_id) for app_id in game_vault.PILOT_BUILDS} else None
+    game_id = int(game) if game and game.isdecimal() and int(game) in windows_games.CATALOG_APP_IDS else None
     exact = request.args.get("exact") == "1"
     with db() as conn:
         slots = windows_customer_stream.private_slots(conn, account, game_id) if game_id is not None else ()
@@ -976,7 +981,7 @@ def book():
             scheduling.duration(seconds, all_time=all_time)
         except ValueError:
             abort(400, "Alege între 30 de minute și 4 ore, în pași de 30 de minute.")
-        if type(game_app_id) is not int or game_app_id not in game_vault.PILOT_BUILDS:
+        if type(game_app_id) is not int or game_app_id not in windows_games.CATALOG_APP_IDS:
             abort(400, "Alege un joc din bibliotecă.")
     account = g.account["id"]
     with db() as conn:
@@ -1052,11 +1057,10 @@ def book():
 def game_library():
     games = []
     with db() as conn:
-        catalog_builds = dict(game_vault.PILOT_BUILDS)
-        cs2 = windows_customer_stream.cs2_build()
-        if cs2:
-            catalog_builds[730] = cs2
-        for app_id, build in catalog_builds.items():
+        for app_id, game in windows_games.GAMES.items():
+            build = windows_customer_stream.game_build(app_id, game.build)
+            if build is None:
+                continue
             slots = [
                 (rig, gpu) for rig, gpu in windows_customer_stream.private_slots(conn, g.account["id"], app_id)
                 if conn.execute("""SELECT 1 FROM windows_catalog_slots
@@ -1225,7 +1229,7 @@ def rig_worker(rig):
                 applications = payload.get("apps", [3240220, 730])
                 if (not isinstance(applications, list) or not applications
                         or len(set(applications)) != len(applications)
-                        or any(type(app_id) is not int or app_id not in (3240220, 730)
+                        or any(type(app_id) is not int or app_id not in windows_games.CATALOG_APP_IDS
                                for app_id in applications)):
                     abort(400, "Invalid Windows application advertisement")
                 health = payload.get("health")
@@ -1697,11 +1701,12 @@ def gaming(session_id):
                                           os.environ.get("PCG_PUBLIC_WEBRTC_PILOT"), session_id)
     private_origin = os.environ.get("PCG_PRIVATE_GUEST_ORIGIN") if pilot and not allowed_public else None
     response = app.make_response(render_template("gaming.html", session_id=session_id, scheduling_enabled=scheduling.enabled(),
-        enhanced=owned["game_app_id"] in (game_vault.APP_ID, 730),
-        game_title="Counter-Strike 2" if owned["game_app_id"] == 730 else "GTA V Enhanced",
+        enhanced=owned["game_app_id"] in windows_games.CATALOG_APP_IDS,
+        game_title=(windows_games.GAMES[owned["game_app_id"]].title
+                    if owned["game_app_id"] in windows_games.GAMES else "Joc Steam"),
         windows_stream=windows_stream,
         windows_setup=bool(owned["windows_setup"]),
-        customer_player=owned["game_app_id"] in (game_vault.APP_ID, 730) and not owned["qa_session"]
+        customer_player=owned["game_app_id"] in windows_games.CATALOG_APP_IDS and not owned["qa_session"]
             and (windows_stream or not g.account["admin"]),
         packages=available_packages(), model=owned["model"], qa_stream_tuning=owned["qa_stream_tuning"],
         qa_fullscreen=bool(owned["qa_stream_tuning"] and request.args.get("fullscreen_qa") == "1"),

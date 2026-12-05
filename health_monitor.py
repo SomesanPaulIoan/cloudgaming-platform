@@ -77,7 +77,7 @@ def _remaining_capacity(conn):
         LEFT JOIN windows_catalog_slots w USING (rig,gpu)
         WHERE r.heartbeat>clock_timestamp()-interval '20 seconds'
           AND ((r.windows_catalog AND w.state='idle'
-                AND w.last_seen>clock_timestamp()-interval '15 seconds')
+                AND w.last_seen>clock_timestamp()-interval '45 seconds')
                OR (NOT r.windows_catalog AND r.available))""").fetchone()["count"]
 
 

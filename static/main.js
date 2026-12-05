@@ -21,11 +21,37 @@ let compensationRules = [];
 let accessReviewOffset = 0;
 let selectedGame;
 let selectedBooking;
-const gameTitles = {730: 'Counter-Strike 2', 271590: 'GTA V Legacy', 3240220: 'GTA V Enhanced'};
+const gameTitles = {
+  730: 'Counter-Strike 2',
+  271590: 'GTA V Legacy',
+  3240220: 'GTA V Enhanced',
+  1174180: 'Red Dead Redemption 2',
+  990080: 'Hogwarts Legacy',
+  1091500: 'Cyberpunk 2077',
+};
+const gameFeatures = {
+  730: 'Shooter tactic · Steam',
+  271590: 'Lume deschisă · Ediția clasică',
+  3240220: 'Lume deschisă · Ediția Enhanced',
+  1174180: 'Acțiune · Single-player',
+  990080: 'RPG · Single-player',
+  1091500: 'RPG de acțiune · Single-player',
+};
+const gameCovers = {
+  271590: '/static/art/gta-v-legacy.jpg',
+  3240220: '/static/art/gta-v-enhanced.jpg',
+  1174180: '/static/art/library-1174180.jpg',
+  990080: '/static/art/library-990080.jpg',
+  1091500: '/static/art/library-1091500.jpg',
+};
+const windowsCatalogGames = new Set(Object.keys(gameTitles).map(Number));
 const gameLoadingArt = {
   730: '/static/art/library-730.jpg',
   271590: '/static/art/library-271590.jpg',
   3240220: '/static/art/library-3240220.jpg',
+  1174180: '/static/art/library-1174180.jpg',
+  990080: '/static/art/library-990080.jpg',
+  1091500: '/static/art/library-1091500.jpg',
 };
 let pendingBooking;
 const pendingPackages = new Map();
@@ -689,16 +715,17 @@ function renderGameCards() {
   const list = byId('game-library');
   if (!list) return;
   const ids = [...new Set(gameBuilds.map(build => build.app_id))].filter(id => gameTitles[id]);
-  if (!ids.includes(selectedGame)) selectedGame = ids.find(id => id === 3240220) || ids[0];
+  if (!ids.includes(selectedGame)) selectedGame = ids.find(id => id === 271590)
+    || ids.find(id => id === 3240220) || ids[0];
   list.replaceChildren(...ids.map(id => {
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'game-card';
     card.dataset.appId = id;
     card.setAttribute('aria-pressed', String(id === selectedGame));
-    if (id !== 730 && !document.body.classList.contains('workspace')) {
+    if (gameCovers[id] && !document.body.classList.contains('workspace')) {
       const cover = document.createElement('img');
-      cover.src = '/static/art/gta-v-' + (id === 3240220 ? 'enhanced' : 'legacy') + '.jpg';
+      cover.src = gameCovers[id];
       cover.alt = '';
       cover.loading = 'lazy';
       card.append(cover);
@@ -709,11 +736,11 @@ function renderGameCards() {
     edition.className = 'game-card-caption';
     edition.append(title);
     const feature = document.createElement('small');
-    feature.textContent = id === 730 ? 'Shooter tactic · Steam' : id === 3240220 ? 'Ediția Enhanced' : 'Ediția clasică';
+    feature.textContent = gameFeatures[id] || 'Joc Steam';
     edition.append(feature);
     card.append(edition);
     card.addEventListener('click', () => {
-      if (id === 730) selectedBooking = null;
+      if (id !== 3240220) selectedBooking = null;
       selectedGame = id;
       list.querySelectorAll('.game-card').forEach(button => {
         button.setAttribute('aria-pressed', String(Number(button.dataset.appId) === id));
