@@ -144,8 +144,10 @@ calificat pe toate cele 19 sloturi.
 
 - Control plane: tag `production-hardening-20261205-r6-control-plane`,
   commit `4fccc32`.
-- Runtime documentat: tag `production-hardening-20261205-r10`,
-  commit `8ef87f2`; tooling-ul de build Win11 Pro este păstrat în repository.
+- Runtime de producție documentat: tag `production-hardening-20261205-r10`,
+  commit `8ef87f2`.
+- Tooling build Windows 11 Pro și handoff: tag
+  `production-hardening-20261205-r11-handoff`.
 - Alertarea are debounce/histerezis, corelare, dedup, reminder, recovery și
   `test_mode` pentru QA.
 - Rollout-ul controlat a produs zero incidente false în fereastra de
