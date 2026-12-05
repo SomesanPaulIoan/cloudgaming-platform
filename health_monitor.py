@@ -220,11 +220,14 @@ def _open_rig_incident(conn, state, rig, devices, now, policy, *, partial):
     }
     recent_id = state["incident_id"]
     if recent_id:
-        recent = conn.execute("SELECT status FROM incidents WHERE id=%s FOR UPDATE", (recent_id,)).fetchone()
-        if recent and (recent["status"] != "RESOLVED"
+        recent = conn.execute("""SELECT status,category,rig FROM incidents
+            WHERE id=%s FOR UPDATE""", (recent_id,)).fetchone()
+        if (recent and recent["category"] == "RIG_OFFLINE"
+                       and recent["rig"] == rig
+                       and (recent["status"] != "RESOLVED"
                        or (state["last_incident_resolved_at"] is not None
                            and now - state["last_incident_resolved_at"]
-                           <= timedelta(seconds=policy["flap_window_seconds"]))):
+                           <= timedelta(seconds=policy["flap_window_seconds"])))):
             conn.execute("""UPDATE incidents SET status='OPEN',resolved_at=NULL,
                 severity=%s,title=%s,summary=%s,capacity_lost=%s,capacity_remaining=%s,
                 updated_at=%s,evidence=%s WHERE id=%s""",
