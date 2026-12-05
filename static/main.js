@@ -563,6 +563,15 @@ bind('compensation-rule-form', 'submit', async form => {
   notice('Politica de compensare a fost actualizată.', 'compensation-rule-message');
   await refreshAdmin();
 }, 'compensation-rule-message');
+bind('alert-policy-form', 'submit', async form => {
+  const fields = ['heartbeat_timeout_seconds','failure_grace_seconds','failure_sweeps',
+    'recovery_grace_seconds','recovery_sweeps','reminder_seconds','flap_window_seconds',
+    'startup_grace_seconds'];
+  const policy = Object.fromEntries(fields.map(name => [name, Number(form.elements[name].value)]));
+  await api('admin/alert-policy', policy);
+  notice('Politica de alertare a fost actualizată.', 'alert-policy-message');
+  await refreshAdmin();
+}, 'alert-policy-message');
 
 async function refreshAdmin() {
   await refreshAccessRequests();
@@ -621,6 +630,15 @@ async function refreshAdmin() {
       ruleSelect.replaceChildren(...rules.map(rule =>
         new Option(rule.description + ' · ' + (rule.bonus_seconds / 60) + ' min', rule.code)));
       ruleSelect.dispatchEvent(new Event('change'));
+    }
+  }
+  const alertPolicyForm = byId('alert-policy-form');
+  if (alertPolicyForm) {
+    const policy = await api('admin/alert-policy');
+    for (const name of ['heartbeat_timeout_seconds','failure_grace_seconds','failure_sweeps',
+      'recovery_grace_seconds','recovery_sweeps','reminder_seconds','flap_window_seconds',
+      'startup_grace_seconds']) {
+      alertPolicyForm.elements[name].value = policy[name];
     }
   }
   const startupList = byId('startup-metrics');

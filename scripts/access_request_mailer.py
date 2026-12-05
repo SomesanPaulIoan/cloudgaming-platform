@@ -128,7 +128,15 @@ def deliver_incident(recipient):
             LIMIT 1 FOR UPDATE OF n SKIP LOCKED""").fetchone()
         if not item:
             return False
-        state = "REZOLVAT" if item["event"] == "RESOLVED" else "ACTIV"
+        if item["test_mode"]:
+            conn.execute("UPDATE incident_notifications SET sent_at=clock_timestamp() WHERE id=%s",
+                         (item["notification_id"],))
+            LOG.info("Suppressed email for synthetic incident %s", item["incident_id"])
+            return True
+        state = {
+            "RESOLVED": "REZOLVAT",
+            "REMINDER": "ACTIV · REAMINTIRE",
+        }.get(item["event"], "ACTIV")
         message = EmailMessage()
         message["From"] = os.environ["SMTP_FROM"]
         message["To"] = recipient

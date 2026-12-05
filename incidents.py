@@ -1,5 +1,6 @@
 """Incident accounting and idempotent customer compensation."""
 from datetime import datetime, timezone
+import re
 from uuid import uuid4
 
 
@@ -11,6 +12,18 @@ def _capacity_remaining(conn):
         FROM browser_rigs
         WHERE available AND heartbeat>clock_timestamp()-interval '20 seconds'
           AND {scheduling.commercial_rig_sql("browser_rigs")}""").fetchone()["count"]
+
+
+def _test_account(conn, account_id, row=None):
+    account = conn.execute("SELECT email,admin FROM accounts WHERE id=%s",
+                           (account_id,)).fetchone()
+    if not account:
+        return True
+    email = (account["email"] or "").lower()
+    reason = (row["reason"] if row and row.get("reason") else "") or ""
+    rig = (row["rig"] if row and row.get("rig") else "") or ""
+    return bool(account["admin"] or reason.upper().startswith("TEST")
+                or rig.endswith("-test") or re.search(r"\+qa[a-z0-9-]*@", email))
 
 
 def record_session_failure(conn, row, billed):
@@ -43,32 +56,35 @@ def record_session_failure(conn, row, billed):
     incident_key = f"session-failure:{row['rig']}:{row['gpu']}:{bucket}"
     title = f"sesiune intrerupta pe {row['rig'] or 'sistemul de gaming'}"
     incident_id = uuid4()
+    test_mode = _test_account(conn, row["account_id"], row)
     inserted = conn.execute("""INSERT INTO incidents
         (id,severity,status,category,incident_key,title,summary,rig,gpu,session_id,
          affected_users,interrupted_sessions,capacity_lost,capacity_remaining,
-         automated_actions,recovery_attempts,recovery_result,recommended_action)
+         automated_actions,recovery_attempts,recovery_result,recommended_action,test_mode)
         VALUES (%s,'ERROR','OPEN','SESSION_FAILURE',%s,%s,%s,%s,%s,%s,1,1,1,1,
-                %s,0,'Nereușită','Verifică starea GPU, VM-ului și serviciului de streaming')
+                %s,0,'Nereușită','Verifică starea GPU, VM-ului și serviciului de streaming',%s)
         ON CONFLICT (incident_key) DO NOTHING RETURNING id""",
         (incident_id, incident_key, title,
          "Sesiunea de gaming s-a încheiat înainte de finalul planificat.",
          row["rig"], row["gpu"], row["id"],
-         "Taxarea a fost oprită, starea a fost înregistrată și compensarea a fost evaluată")).fetchone()
+         "Taxarea a fost oprită, starea a fost înregistrată și compensarea a fost evaluată",
+         test_mode)).fetchone()
     if inserted:
         incident_id = inserted["id"]
         remaining = _capacity_remaining(conn)
         conn.execute("""UPDATE incidents SET capacity_remaining=%s,
             affected_users=1,interrupted_sessions=1 WHERE id=%s""", (remaining, incident_id))
-        conn.execute("""INSERT INTO incident_notifications(incident_id,event)
-            VALUES (%s,'OPENED') ON CONFLICT DO NOTHING""", (incident_id,))
+        if not test_mode:
+            conn.execute("""INSERT INTO incident_notifications(incident_id,event)
+                VALUES (%s,'OPENED') ON CONFLICT DO NOTHING""", (incident_id,))
     else:
         existing = conn.execute("""SELECT id FROM incidents WHERE incident_key=%s FOR UPDATE""",
                                 (incident_key,)).fetchone()
         incident_id = existing["id"]
         conn.execute("""UPDATE incidents SET updated_at=clock_timestamp(),
             affected_users=affected_users+1,interrupted_sessions=interrupted_sessions+1,
-            capacity_lost=capacity_lost+1,capacity_remaining=%s WHERE id=%s""",
-            (_capacity_remaining(conn), incident_id))
+            capacity_lost=capacity_lost+1,capacity_remaining=%s,test_mode=test_mode OR %s
+            WHERE id=%s""", (_capacity_remaining(conn), test_mode, incident_id))
 
     claim_id = uuid4()
     claim = conn.execute("""INSERT INTO compensation_claims
@@ -137,16 +153,17 @@ def record_booking_failure(conn, booking_id, reason="Rezervarea nu a putut fi on
     if not rule or not rule["enabled"]:
         raise RuntimeError("Booking compensation rule is unavailable")
     incident_id, claim_id = uuid4(), uuid4()
+    test_mode = _test_account(conn, booking["account_id"])
     conn.execute("""INSERT INTO incidents
         (id,severity,status,category,incident_key,title,summary,rig,gpu,affected_users,
          interrupted_sessions,capacity_lost,capacity_remaining,automated_actions,
-         recovery_attempts,recovery_result,recommended_action)
+         recovery_attempts,recovery_result,recommended_action,test_mode)
         VALUES (%s,'ERROR','OPEN','BOOKING_FAILURE',%s,'rezervare neonorata',
                 'Rezervarea confirmată nu a putut fi onorată.',%s,%s,1,0,1,%s,
                 'Creditul rezervării a fost eliberat și compensarea a fost evaluată',
-                0,'Nereușită','Verifică rezervarea și starea infrastructurii')""",
+                0,'Nereușită','Verifică rezervarea și starea infrastructurii',%s)""",
         (incident_id, f"booking-failure:{booking_id}", booking["rig"], booking["gpu"],
-         _capacity_remaining(conn)))
+         _capacity_remaining(conn), test_mode))
     conn.execute("""INSERT INTO compensation_claims
         (id,incident_id,account_id,booking_id,rule_code,cause_class,refund_seconds,
          bonus_seconds,status,reason,posted_at)
@@ -170,8 +187,9 @@ def record_booking_failure(conn, booking_id, reason="Rezervarea nu a putut fi on
     conn.execute("""INSERT INTO booking_events(booking_id,event,detail)
         VALUES (%s,'FAILED_COMPENSATED',%s)""", (booking_id, reason))
     conn.execute("""INSERT INTO compensation_notifications(claim_id) VALUES (%s)""", (claim_id,))
-    conn.execute("""INSERT INTO incident_notifications(incident_id,event)
-        VALUES (%s,'OPENED') ON CONFLICT DO NOTHING""", (incident_id,))
+    if not test_mode:
+        conn.execute("""INSERT INTO incident_notifications(incident_id,event)
+            VALUES (%s,'OPENED') ON CONFLICT DO NOTHING""", (incident_id,))
     conn.execute("""UPDATE incidents SET refund_seconds=%s,bonus_seconds=%s,
         affected_users=1,updated_at=clock_timestamp() WHERE id=%s""",
         (held, rule["bonus_seconds"], incident_id))

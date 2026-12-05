@@ -41,7 +41,7 @@ COMPUTE_PROFILES = {"standard": "4 vCPU · 16 GiB", "performance": "8 vCPU · 24
 @app.context_processor
 def static_asset_versions():
     versions = {}
-    for name in ("gaming.js", "windows-player.js"):
+    for name in ("gaming.js", "windows-player.js", "main.js"):
         path = Path(app.static_folder) / name
         key = name.replace(".", "_").replace("-", "_") + "_version"
         try:
@@ -266,7 +266,14 @@ def sitemap():
 def health():
     with db() as conn:
         conn.execute("SELECT 1")
-    return {"ok": True}
+        monitor = conn.execute("""SELECT last_seen_at,
+            last_seen_at>clock_timestamp()-interval '3 minutes' AS fresh
+            FROM system_heartbeats WHERE name='alert-monitor'""").fetchone()
+    return {
+        "ok": True,
+        "alert_monitor_ok": bool(monitor and monitor["fresh"]),
+        "alert_monitor_last_seen": monitor["last_seen_at"].isoformat() if monitor else None,
+    }
 
 
 def public_login_admitted(identifier, scope="login"):
@@ -1221,21 +1228,32 @@ def rig_worker(rig):
                         or any(type(app_id) is not int or app_id not in (3240220, 730)
                                for app_id in applications)):
                     abort(400, "Invalid Windows application advertisement")
+                health = payload.get("health")
+                if health is not None and (
+                        not isinstance(health, dict)
+                        or type(health.get("ok")) is not bool
+                        or not isinstance(health.get("code"), str)
+                        or not re.fullmatch(
+                            r"WINDOWS_LICENSE_(?:READY|EVALUATION|INACTIVE|AMBIGUOUS|PROBE_UNAVAILABLE)",
+                            health["code"])):
+                    abort(400, "Invalid Windows health report")
+                catalog_fault = health is not None and not health["ok"]
                 result = windows_customer_stream.pending(conn, rig, gpu)
-                if result:
+                if result and not catalog_fault:
                     result["sender_turn"] = windows_turn.sender_url(result["id"])
-                conn.execute("""INSERT INTO windows_catalog_slots(rig,gpu,state,apps,last_seen)
-                    VALUES (%s,%s,%s,%s,clock_timestamp())
+                conn.execute("""INSERT INTO windows_catalog_slots(rig,gpu,state,apps,detail,last_seen)
+                    VALUES (%s,%s,%s,%s,%s,clock_timestamp())
                     ON CONFLICT (rig,gpu) DO UPDATE SET state=excluded.state,
-                      apps=excluded.apps,detail=NULL,last_seen=excluded.last_seen""",
-                    (rig, gpu, "busy" if result else "idle", applications))
+                      apps=excluded.apps,detail=excluded.detail,last_seen=excluded.last_seen""",
+                    (rig, gpu, "fault" if catalog_fault else "busy" if result else "idle",
+                     applications, health["code"] if catalog_fault else None))
                 conn.execute("""INSERT INTO browser_rigs(rig,gpu,available,heartbeat,windows_catalog)
                     VALUES (%s,%s,%s,clock_timestamp(),true)
                     ON CONFLICT (rig,gpu) DO UPDATE SET
                       available=excluded.available,heartbeat=excluded.heartbeat,
                       windows_catalog=true""",
-                    (rig, gpu, result is None))
-                response = jsonify(result)
+                    (rig, gpu, result is None and not catalog_fault))
+                response = jsonify(None if catalog_fault else result)
                 response.headers["Cache-Control"] = "no-store"
                 return response
             elif action == "windows-media":
@@ -1995,11 +2013,54 @@ def admin_incidents():
         incidents = conn.execute("""SELECT id,opened_at,updated_at,resolved_at,severity,status,
             category,title,summary,rig,gpu,vm,session_id,affected_users,interrupted_sessions,
             capacity_lost,capacity_remaining,refund_seconds,bonus_seconds,automated_actions,
-            recovery_attempts,recovery_result,recommended_action
+            recovery_attempts,recovery_result,recommended_action,parent_incident_id,test_mode,
+            last_reminded_at
             FROM incidents ORDER BY opened_at DESC LIMIT 200""").fetchall()
         rules = conn.execute("""SELECT code,cause_class,description,bonus_seconds,enabled,updated_at
             FROM compensation_rules ORDER BY code""").fetchall()
     return {"incidents": incidents, "compensation_rules": rules}
+
+
+@app.get("/api/admin/alert-policy")
+def alert_policy():
+    with db() as conn:
+        policy = conn.execute("SELECT * FROM alert_policy WHERE singleton=true").fetchone()
+    return policy
+
+
+@app.post("/api/admin/alert-policy")
+def update_alert_policy():
+    data = body()
+    limits = {
+        "heartbeat_timeout_seconds": (20, 300),
+        "failure_grace_seconds": (30, 3600),
+        "failure_sweeps": (1, 12),
+        "recovery_grace_seconds": (0, 600),
+        "recovery_sweeps": (1, 12),
+        "reminder_seconds": (900, 86400),
+        "flap_window_seconds": (300, 21600),
+        "startup_grace_seconds": (0, 1800),
+    }
+    if set(data) != set(limits) or any(
+            type(value) is not int or not minimum <= value <= maximum
+            for key, (minimum, maximum) in limits.items()
+            for value in (data.get(key),)):
+        abort(400, "Politica de alertare conține valori invalide.")
+    with db() as conn:
+        previous = conn.execute("SELECT * FROM alert_policy WHERE singleton=true FOR UPDATE").fetchone()
+        updated = conn.execute("""UPDATE alert_policy SET
+            heartbeat_timeout_seconds=%s,failure_grace_seconds=%s,failure_sweeps=%s,
+            recovery_grace_seconds=%s,recovery_sweeps=%s,reminder_seconds=%s,
+            flap_window_seconds=%s,startup_grace_seconds=%s,updated_at=clock_timestamp()
+            WHERE singleton=true RETURNING *""", tuple(data[key] for key in limits)).fetchone()
+        serialized = lambda row: {
+            key: value.isoformat() if hasattr(value, "isoformat") else value
+            for key, value in row.items()
+        }
+        conn.execute("""INSERT INTO alert_policy_audit(previous_value,new_value,changed_by)
+            VALUES (%s,%s,%s)""",
+            (Jsonb(serialized(previous)), Jsonb(serialized(updated)), g.account["id"]))
+    return updated
 
 
 @app.post("/api/admin/incidents/<uuid:incident_id>/resolve")

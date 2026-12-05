@@ -19,7 +19,13 @@ def probe(url):
     try:
         with urlopen(request, timeout=10) as response:
             body = response.read(4096)
-            return response.status == 200 and b'"ok":true' in body.replace(b" ", b"")
+            if response.status != 200 or b'"ok":true' not in body.replace(b" ", b""):
+                return False
+            try:
+                payload = json.loads(body)
+            except ValueError:
+                return False
+            return payload.get("alert_monitor_ok") is not False
     except (HTTPError, URLError, TimeoutError, OSError):
         return False
 

@@ -1,3 +1,4 @@
+from datetime import timedelta
 import os
 from pathlib import Path
 import unittest
@@ -21,10 +22,31 @@ PASSWORD = "test-only-long-password"
 @unittest.skipUnless(DSN, "requires isolated PostgreSQL")
 class AccessAndCompensationTests(unittest.TestCase):
     def setUp(self):
-        os.environ["DATABASE_URL"] = DSN
-        os.environ["APP_ORIGIN"] = ORIGIN
+        environment = patch.dict(os.environ, {
+            "DATABASE_URL": DSN,
+            "APP_ORIGIN": ORIGIN,
+            "PCG_ALERT_STARTUP_GRACE_SECONDS": "0",
+            "PCG_ALERT_FAILURE_GRACE_SECONDS": "0",
+            "PCG_ALERT_FAILURE_SWEEPS": "1",
+            "PCG_ALERT_RECOVERY_GRACE_SECONDS": "0",
+            "PCG_ALERT_RECOVERY_SWEEPS": "1",
+        })
+        environment.start()
+        self.addCleanup(environment.stop)
         with db() as conn:
+            # Each test owns a fresh logical fixture. The suite may only be run
+            # against TEST_DATABASE_URL, so clearing this database prevents
+            # rigs/incidents from one test resolving during the next test.
+            tables = conn.execute("""SELECT format('%I.%I', schemaname, tablename) AS name
+                FROM pg_tables WHERE schemaname='public' ORDER BY tablename""").fetchall()
+            if tables:
+                conn.execute("TRUNCATE TABLE " + ", ".join(row["name"] for row in tables)
+                             + " RESTART IDENTITY CASCADE")
             conn.execute(Path("schema.sql").read_text())
+            conn.execute("""UPDATE alert_policy SET heartbeat_timeout_seconds=60,
+                failure_grace_seconds=0,failure_sweeps=1,recovery_grace_seconds=0,
+                recovery_sweeps=1,startup_grace_seconds=0,updated_at=clock_timestamp()
+                WHERE singleton=true""")
 
     def account(self, *, admin=False, verified=True, status="PENDING"):
         email = f"{uuid4().hex}@example.test"
@@ -254,6 +276,25 @@ class AccessAndCompensationTests(unittest.TestCase):
                 "SELECT sent_at FROM incident_notifications WHERE incident_id=%s",
                 (incident,)).fetchone()["sent_at"])
 
+    def test_incident_email_suppresses_synthetic_incidents(self):
+        from scripts.access_request_mailer import deliver_incident
+
+        incident = uuid4()
+        with db() as conn:
+            conn.execute("UPDATE incident_notifications SET sent_at=clock_timestamp() WHERE sent_at IS NULL")
+            conn.execute("""INSERT INTO incidents
+                (id,severity,status,category,incident_key,title,summary,test_mode)
+                VALUES (%s,'ERROR','OPEN','TEST',%s,'TEST incident sintetic','Test',true)""",
+                (incident, f"test-mode:{incident}"))
+            conn.execute("""INSERT INTO incident_notifications(incident_id,event)
+                VALUES (%s,'OPENED')""", (incident,))
+        with patch("scripts.access_request_mailer.send_mail") as send:
+            self.assertTrue(deliver_incident("admin@example.test"))
+        send.assert_not_called()
+        with db() as conn:
+            self.assertIsNotNone(conn.execute("""SELECT sent_at FROM incident_notifications
+                WHERE incident_id=%s""", (incident,)).fetchone()["sent_at"])
+
     def test_admin_can_resolve_incident_and_recovery_is_queued(self):
         admin = self.account(admin=True, status="APPROVED")
         incident = uuid4()
@@ -429,6 +470,239 @@ class AccessAndCompensationTests(unittest.TestCase):
             self.assertIsNotNone(conn.execute("""SELECT 1 FROM incident_notifications
                 WHERE incident_id=%s AND event='RESOLVED' AND sent_at IS NULL""",
                 (incident["id"],)).fetchone())
+
+    def test_delayed_heartbeat_is_debounced_and_recovery_requires_stable_samples(self):
+        rig = f"rig{uuid4().int % 900000 + 100000}"
+        with patch.dict(os.environ, {
+                "PCG_ALERT_FAILURE_GRACE_SECONDS": "180",
+                "PCG_ALERT_FAILURE_SWEEPS": "3",
+                "PCG_ALERT_RECOVERY_GRACE_SECONDS": "30",
+                "PCG_ALERT_RECOVERY_SWEEPS": "3",
+                "PCG_ALERT_STARTUP_GRACE_SECONDS": "0"}), db() as conn:
+            base = conn.execute("SELECT clock_timestamp() AS at").fetchone()["at"]
+            conn.execute("""UPDATE alert_policy SET heartbeat_timeout_seconds=60,
+                failure_grace_seconds=180,failure_sweeps=3,recovery_grace_seconds=30,
+                recovery_sweeps=3,startup_grace_seconds=0,updated_at=clock_timestamp()
+                WHERE singleton=true""")
+            conn.execute("UPDATE browser_rigs SET heartbeat=%s",
+                         (base + timedelta(seconds=1000),))
+            gpu = f"GPU-{uuid4()}"
+            conn.execute("""INSERT INTO browser_rigs(rig,gpu,available,heartbeat)
+                VALUES (%s,%s,true,%s-interval '61 seconds')""", (rig, gpu, base))
+            conn.execute("""INSERT INTO gpu_inventory(rig,gpu,pci_bdf,model)
+                VALUES (%s,%s,'0000:01:00.0','RTX 4090')""", (rig, gpu))
+            self.assertEqual(health_monitor.sweep(conn, now=base), 0)
+            self.assertEqual(health_monitor.sweep(conn, now=base + timedelta(seconds=30)), 0)
+            self.assertEqual(health_monitor.sweep(conn, now=base + timedelta(seconds=90)), 0)
+            state = conn.execute("""SELECT status,consecutive_failures,incident_id
+                FROM alert_component_state WHERE scope=%s""", (f"rig:{rig}",)).fetchone()
+            self.assertEqual((state["status"], state["consecutive_failures"], state["incident_id"]),
+                             ("SUSPECT", 3, None))
+            self.assertEqual(conn.execute("""SELECT count(*) AS n FROM incidents
+                WHERE category='RIG_OFFLINE' AND rig=%s""", (rig,)).fetchone()["n"], 0)
+
+            self.assertEqual(health_monitor.sweep(conn, now=base + timedelta(seconds=190)), 1)
+            incident = conn.execute("""SELECT id,status FROM incidents
+                WHERE category='RIG_OFFLINE' AND rig=%s""", (rig,)).fetchone()
+            self.assertEqual(incident["status"], "OPEN")
+            conn.execute("UPDATE browser_rigs SET heartbeat=%s WHERE rig=%s",
+                         (base + timedelta(seconds=190), rig))
+            self.assertEqual(health_monitor.sweep(conn, now=base + timedelta(seconds=195)), 0)
+            self.assertEqual(health_monitor.sweep(conn, now=base + timedelta(seconds=225)), 0)
+            self.assertEqual(conn.execute("SELECT status FROM incidents WHERE id=%s",
+                                          (incident["id"],)).fetchone()["status"], "OPEN")
+            self.assertEqual(health_monitor.sweep(conn, now=base + timedelta(seconds=230)), 1)
+            self.assertEqual(conn.execute("SELECT status FROM incidents WHERE id=%s",
+                                          (incident["id"],)).fetchone()["status"], "RESOLVED")
+            self.assertEqual(conn.execute("""SELECT count(*) AS n FROM incident_notifications
+                WHERE incident_id=%s""", (incident["id"],)).fetchone()["n"], 2)
+
+    def test_expired_windows_license_correlates_five_gpus_into_one_incident(self):
+        rig = f"rig{uuid4().int % 900000 + 100000}"
+        with db() as conn:
+            base = conn.execute("SELECT clock_timestamp() AS at").fetchone()["at"]
+            conn.execute("""UPDATE alert_policy SET heartbeat_timeout_seconds=60,
+                failure_grace_seconds=0,failure_sweeps=1,recovery_grace_seconds=0,
+                recovery_sweeps=1,startup_grace_seconds=0,updated_at=clock_timestamp()
+                WHERE singleton=true""")
+            for number in range(5):
+                gpu = f"GPU-{uuid4()}"
+                bdf = f"0000:{number + 1:02x}:00.0"
+                conn.execute("""INSERT INTO browser_rigs
+                    (rig,gpu,available,heartbeat,windows_catalog)
+                    VALUES (%s,%s,false,%s,true)""", (rig, gpu, base))
+                conn.execute("""INSERT INTO gpu_inventory(rig,gpu,pci_bdf,model)
+                    VALUES (%s,%s,%s,'RTX 4090')""", (rig, gpu, bdf))
+                conn.execute("""INSERT INTO windows_catalog_slots
+                    (rig,gpu,state,apps,detail,last_seen)
+                    VALUES (%s,%s,'fault',ARRAY[3240220],
+                            'WINDOWS_LICENSE_EVALUATION',%s)""", (rig, gpu, base))
+
+            self.assertEqual(health_monitor.sweep(conn, now=base), 1)
+            incident = conn.execute("""SELECT id,status,capacity_lost,capacity_remaining
+                FROM incidents WHERE category='CAPACITY_FAULT'""").fetchone()
+            self.assertEqual(incident["status"], "OPEN")
+            self.assertEqual(incident["capacity_lost"], 5)
+            self.assertEqual(incident["capacity_remaining"], 0)
+            self.assertEqual(conn.execute("""SELECT count(*) AS n FROM incidents
+                WHERE category='CAPACITY_FAULT'""").fetchone()["n"], 1)
+            self.assertEqual(conn.execute("""SELECT count(*) AS n FROM incident_notifications
+                WHERE incident_id=%s""", (incident["id"],)).fetchone()["n"], 1)
+
+            conn.execute("""UPDATE windows_catalog_slots
+                SET state='idle',detail=NULL,last_seen=%s WHERE rig=%s""",
+                (base + timedelta(seconds=1), rig))
+            conn.execute("""UPDATE browser_rigs SET available=true,heartbeat=%s
+                WHERE rig=%s""", (base + timedelta(seconds=1), rig))
+            self.assertEqual(health_monitor.sweep(conn, now=base + timedelta(seconds=2)), 1)
+            recovered = conn.execute("""SELECT status,capacity_remaining
+                FROM incidents WHERE id=%s""", (incident["id"],)).fetchone()
+            self.assertEqual((recovered["status"], recovered["capacity_remaining"]),
+                             ("RESOLVED", 5))
+            self.assertEqual(conn.execute("""SELECT count(*) AS n FROM incident_notifications
+                WHERE incident_id=%s""", (incident["id"],)).fetchone()["n"], 2)
+
+    def test_correlated_rig_outage_creates_one_platform_incident(self):
+        affected = [f"rig{uuid4().int % 900000 + 100000}" for _ in range(3)]
+        with patch.dict(os.environ, {
+                "PCG_ALERT_FAILURE_GRACE_SECONDS": "0",
+                "PCG_ALERT_FAILURE_SWEEPS": "1",
+                "PCG_ALERT_RECOVERY_GRACE_SECONDS": "0",
+                "PCG_ALERT_RECOVERY_SWEEPS": "1",
+                "PCG_ALERT_STARTUP_GRACE_SECONDS": "0"}), db() as conn:
+            base = conn.execute("SELECT clock_timestamp() AS at").fetchone()["at"]
+            conn.execute("""UPDATE alert_policy SET heartbeat_timeout_seconds=60,
+                failure_grace_seconds=0,failure_sweeps=1,recovery_grace_seconds=0,
+                recovery_sweeps=1,startup_grace_seconds=0,updated_at=clock_timestamp()
+                WHERE singleton=true""")
+            conn.execute("UPDATE browser_rigs SET heartbeat=%s", (base,))
+            for rig in affected:
+                gpu = f"GPU-{uuid4()}"
+                conn.execute("""INSERT INTO browser_rigs(rig,gpu,available,heartbeat,windows_catalog)
+                    VALUES (%s,%s,false,%s-interval '2 minutes',true)""", (rig, gpu, base))
+                conn.execute("""INSERT INTO gpu_inventory(rig,gpu,pci_bdf,model)
+                    VALUES (%s,%s,'0000:01:00.0','RTX 5080')""", (rig, gpu))
+                conn.execute("""INSERT INTO windows_catalog_slots(rig,gpu,state,apps,last_seen)
+                    VALUES (%s,%s,'idle',ARRAY[3240220],%s-interval '2 minutes')""",
+                    (rig, gpu, base))
+            self.assertEqual(health_monitor.sweep(conn, now=base), 1)
+            platform = conn.execute("""SELECT id,status FROM incidents
+                WHERE category='PLATFORM_HEALTH'""").fetchall()
+            self.assertEqual(len(platform), 1)
+            self.assertEqual(platform[0]["status"], "OPEN")
+            self.assertEqual(conn.execute("""SELECT count(*) AS n FROM incidents
+                WHERE category='RIG_OFFLINE' AND rig=ANY(%s)""", (affected,)).fetchone()["n"], 0)
+            self.assertEqual(conn.execute("""SELECT count(*) AS n FROM incident_notifications
+                WHERE incident_id=%s""", (platform[0]["id"],)).fetchone()["n"], 1)
+
+            conn.execute("UPDATE browser_rigs SET heartbeat=%s WHERE rig=ANY(%s)",
+                         (base + timedelta(seconds=10), affected))
+            conn.execute("UPDATE windows_catalog_slots SET last_seen=%s WHERE rig=ANY(%s)",
+                         (base + timedelta(seconds=10), affected))
+            self.assertEqual(health_monitor.sweep(conn, now=base + timedelta(seconds=11)), 1)
+            self.assertEqual(conn.execute("SELECT status FROM incidents WHERE id=%s",
+                                          (platform[0]["id"],)).fetchone()["status"], "RESOLVED")
+
+    def test_flapping_reuses_one_incident_without_duplicate_email(self):
+        rig = f"rig{uuid4().int % 900000 + 100000}"
+        with db() as conn:
+            conn.execute("""UPDATE alert_policy SET heartbeat_timeout_seconds=60,
+                failure_grace_seconds=0,failure_sweeps=1,recovery_grace_seconds=0,
+                recovery_sweeps=1,flap_window_seconds=1800,startup_grace_seconds=0
+                WHERE singleton=true""")
+            base = conn.execute("SELECT clock_timestamp() AS at").fetchone()["at"]
+            conn.execute("UPDATE browser_rigs SET heartbeat=%s",
+                         (base + timedelta(seconds=1000),))
+            gpu = f"GPU-{uuid4()}"
+            conn.execute("""INSERT INTO browser_rigs(rig,gpu,available,heartbeat)
+                VALUES (%s,%s,true,%s-interval '2 minutes')""", (rig, gpu, base))
+            conn.execute("""INSERT INTO gpu_inventory(rig,gpu,pci_bdf,model)
+                VALUES (%s,%s,'0000:01:00.0','RTX 4090')""", (rig, gpu))
+            self.assertEqual(health_monitor.sweep(conn, now=base), 1)
+            incident = conn.execute("""SELECT id FROM incidents
+                WHERE category='RIG_OFFLINE' AND rig=%s""", (rig,)).fetchone()
+            conn.execute("UPDATE browser_rigs SET heartbeat=%s WHERE rig=%s",
+                         (base + timedelta(seconds=10), rig))
+            self.assertEqual(health_monitor.sweep(conn, now=base + timedelta(seconds=11)), 1)
+            self.assertEqual(conn.execute("SELECT status FROM incidents WHERE id=%s",
+                                          (incident["id"],)).fetchone()["status"], "RESOLVED")
+            conn.execute("UPDATE browser_rigs SET heartbeat=%s WHERE rig=%s",
+                         (base - timedelta(seconds=60), rig))
+            self.assertEqual(health_monitor.sweep(conn, now=base + timedelta(seconds=20)), 0)
+            row = conn.execute("""SELECT i.id,i.status,s.flap_count FROM incidents i
+                JOIN alert_component_state s ON s.incident_id=i.id
+                WHERE i.category='RIG_OFFLINE' AND i.rig=%s""", (rig,)).fetchone()
+            self.assertEqual(row["id"], incident["id"])
+            self.assertEqual(row["status"], "OPEN")
+            self.assertGreaterEqual(row["flap_count"], 1)
+            self.assertEqual(conn.execute("""SELECT count(*) AS n FROM incident_notifications
+                WHERE incident_id=%s""", (incident["id"],)).fetchone()["n"], 2)
+
+    def test_persistent_incident_gets_one_reminder(self):
+        rig = f"rig{uuid4().int % 900000 + 100000}"
+        with db() as conn:
+            conn.execute("""UPDATE alert_policy SET heartbeat_timeout_seconds=60,
+                failure_grace_seconds=0,failure_sweeps=1,recovery_grace_seconds=0,
+                recovery_sweeps=1,reminder_seconds=900,startup_grace_seconds=0
+                WHERE singleton=true""")
+            base = conn.execute("SELECT clock_timestamp() AS at").fetchone()["at"]
+            conn.execute("UPDATE browser_rigs SET heartbeat=%s",
+                         (base + timedelta(seconds=2000),))
+            gpu = f"GPU-{uuid4()}"
+            conn.execute("""INSERT INTO browser_rigs(rig,gpu,available,heartbeat)
+                VALUES (%s,%s,true,%s-interval '2 minutes')""", (rig, gpu, base))
+            conn.execute("""INSERT INTO gpu_inventory(rig,gpu,pci_bdf,model)
+                VALUES (%s,%s,'0000:01:00.0','RTX 4090')""", (rig, gpu))
+            self.assertEqual(health_monitor.sweep(conn, now=base), 1)
+            incident = conn.execute("""SELECT id FROM incidents
+                WHERE category='RIG_OFFLINE' AND rig=%s""", (rig,)).fetchone()
+            self.assertEqual(health_monitor.sweep(conn, now=base + timedelta(seconds=901)), 0)
+            self.assertEqual(health_monitor.sweep(conn, now=base + timedelta(seconds=910)), 0)
+            self.assertEqual(conn.execute("""SELECT count(*) AS n FROM incident_notifications
+                WHERE incident_id=%s AND event='REMINDER'""", (incident["id"],)).fetchone()["n"], 1)
+
+    def test_admin_and_qa_session_failures_remain_auditable_without_email(self):
+        admin = self.account(admin=True, status="APPROVED")
+        session = uuid4()
+        with db() as conn:
+            conn.execute("""INSERT INTO ledger(account_id,delta,kind,reason,request_id)
+                VALUES (%s,7200,'CREDIT','fixture',%s)""", (admin, uuid4()))
+            conn.execute("""INSERT INTO sessions
+                (id,account_id,rig,gpu,state,ready_at,charge_until)
+                VALUES (%s,%s,'rig-test','GPU-test','READY',now()-interval '10 minutes',now())""",
+                (session, admin))
+            transition(conn, session, "STOPPING", reason="Fluxul Windows a fost închis")
+            transition(conn, session, "CLEANING")
+            settle(conn, session, "FAILED", cleanup_confirmed=True)
+            incident = conn.execute("""SELECT id,test_mode FROM incidents
+                WHERE session_id=%s""", (session,)).fetchone()
+            self.assertTrue(incident["test_mode"])
+            self.assertIsNone(conn.execute("""SELECT 1 FROM incident_notifications
+                WHERE incident_id=%s""", (incident["id"],)).fetchone())
+
+    def test_admin_can_update_alert_policy_with_audit(self):
+        admin = self.account(admin=True, status="APPROVED")
+        with db() as conn:
+            email = conn.execute("SELECT email FROM accounts WHERE id=%s", (admin,)).fetchone()["email"]
+        client = app.test_client()
+        self.assertEqual(client.post("/api/login", headers={"Origin": ORIGIN},
+                                     json={"email": email, "password": PASSWORD}).status_code, 200)
+        policy = {
+            "heartbeat_timeout_seconds": 75,
+            "failure_grace_seconds": 240,
+            "failure_sweeps": 4,
+            "recovery_grace_seconds": 45,
+            "recovery_sweeps": 4,
+            "reminder_seconds": 7200,
+            "flap_window_seconds": 3600,
+            "startup_grace_seconds": 180,
+        }
+        response = client.post("/api/admin/alert-policy", headers={"Origin": ORIGIN}, json=policy)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual({key: response.json[key] for key in policy}, policy)
+        with db() as conn:
+            self.assertEqual(conn.execute("""SELECT count(*) AS n FROM alert_policy_audit
+                WHERE changed_by=%s""", (admin,)).fetchone()["n"], 1)
 
 
 if __name__ == "__main__":

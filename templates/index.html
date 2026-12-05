@@ -11,7 +11,7 @@
 <link rel="stylesheet" href="/static/workspace.css?v=library-art-1">
 <link rel="stylesheet" href="/static/pricing.css?v=palette-2027">
 <script defer src="/static/session-state.js"></script>
-<script defer src="/static/main.js?v=all-rigs-1"></script>
+<script defer src="/static/main.js?v={{ main_js_version }}"></script>
 {% if commercial_payments or commercial_sms or commercial_admin %}<script defer src="/static/commerce.js?v=invoice-tab-1"></script>{% endif %}
 <link rel="stylesheet" href="/static/footer.css?v=palette-2027">
 <link rel="stylesheet" href="/static/platform-2027.css?v=1">
@@ -246,6 +246,22 @@
           <button class="button button-primary" type="submit">Actualizează politica</button>
         </form>
         <p id="compensation-rule-message" class="form-message" role="status"></p>
+      </section>
+      <section class="surface history-card">
+        <h2>Politica de alertare</h2>
+        <p class="muted">Scheduler-ul exclude imediat componentele fără heartbeat. Emailul pornește numai după confirmarea persistenței.</p>
+        <form id="alert-policy-form" class="admin-grid">
+          <label>Timeout heartbeat (secunde)<input name="heartbeat_timeout_seconds" type="number" min="20" max="300" required></label>
+          <label>Confirmare indisponibilitate (secunde)<input name="failure_grace_seconds" type="number" min="30" max="3600" required></label>
+          <label>Eșantioane eșuate consecutive<input name="failure_sweeps" type="number" min="1" max="12" required></label>
+          <label>Stabilizare după revenire (secunde)<input name="recovery_grace_seconds" type="number" min="0" max="600" required></label>
+          <label>Eșantioane reușite consecutive<input name="recovery_sweeps" type="number" min="1" max="12" required></label>
+          <label>Reamintire incident activ (secunde)<input name="reminder_seconds" type="number" min="900" max="86400" required></label>
+          <label>Fereastră flapping (secunde)<input name="flap_window_seconds" type="number" min="300" max="21600" required></label>
+          <label>Grace la pornirea monitorului (secunde)<input name="startup_grace_seconds" type="number" min="0" max="1800" required></label>
+          <button class="button button-primary" type="submit">Salvează politica</button>
+        </form>
+        <p id="alert-policy-message" class="form-message" role="status"></p>
       </section>
       <section class="surface history-card"><h2>Cereri de acces</h2>
         <p class="muted">Poți activa un cont după ce solicitantul își confirmă adresa.</p>
