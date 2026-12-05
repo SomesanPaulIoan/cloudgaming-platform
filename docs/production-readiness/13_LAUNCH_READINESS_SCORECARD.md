@@ -2,7 +2,7 @@
 
 ## Scor general
 
-**63/100 — NO-GO**, scor expert ponderat după verificările din
+**60/100 — NO-GO**, scor expert ponderat după verificările din
 2026-12-05. Scorul inițial din audit a fost 38/100. Scorul rămâne orientativ,
 nu o măsurătoare științifică independentă.
 
@@ -25,10 +25,10 @@ Un scor mare nu compensează un P0 deschis.
 
 | Categorie | Scor | Greutate | Justificare principală |
 |---|---:|---:|---|
-| Infrastructură | 70 | 5 | hardware prezent; 5 sloturi Rig 2 blocate de licența Windows |
+| Infrastructură | 40 | 5 | 19 VM-uri și GPU-uri active; toate cele 19 sunt blocate de licență |
 | Stabilitate | 65 | 6 | watchdog/licență fail-closed; streaming WAN curent nevalidat |
 | Performanță | 50 | 5 | randare/captură bune; WAN curent nemăsurat |
-| Streaming | 50 | 5 | corecția TURN este testată software; relay-ul real este blocat |
+| Streaming | 45 | 5 | corecția TURN este testată software; relay-ul și jocul sunt blocate |
 | Timpi de pornire | 45 | 5 | warm prep 75,85 s; time-to-play final nedovedit |
 | Rețea | 55 | 4 | UDP direct bun; URI TURN corectat, relay-ul real nevalidat |
 | Rezervări | 75 | 4 | scheduling, buffer, retry și overlap testate |
@@ -49,9 +49,9 @@ Un scor mare nu compensează un P0 deschis.
 | Disaster recovery | 70 | 4 | restore off-host PASS; cheia privată trebuie păstrată offline |
 | Scalabilitate | 50 | 3 | dinamicitate implementată; onboarding și 19 sesiuni lipsesc |
 | Pregătire juridică | 25 | 6 | ToS pregătit; licențele nu sunt validate |
-| Pregătire comercială | 60 | 5 | acces și compensare active; streaming extern nevalidat |
+| Pregătire comercială | 25 | 5 | fluxurile există, dar capacitatea comercială este 0 |
 
-Media ponderată: **62,80/100**, afișată conservator ca **63/100**.
+Media ponderată: **59,65/100**, afișată conservator ca **60/100**.
 
 ## Blocking flags
 

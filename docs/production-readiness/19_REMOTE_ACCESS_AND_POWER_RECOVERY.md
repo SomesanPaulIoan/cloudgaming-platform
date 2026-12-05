@@ -9,8 +9,17 @@ Rig 1, Rig 3 și Rig 4 este:
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJojCWWsC6gG561QW4C4CkZcyuAoMtWTdN/kp0naxo1vuS private-cloud-gaming-rig2-audit
 ```
 
-Rulează pe fiecare dintre cele trei hosturi, autentificat ca
-`paul-ioan-somesan-rig-ai-2`:
+Contul local este diferit pe fiecare host și corespunde hostname-ului:
+
+| Host | Adresă Tailscale | Cont SSH |
+|---|---|---|
+| Rig 1 | `100.121.132.6` | `paul-ioan-somesan-rig-ai-1` |
+| Rig 3 | `100.123.210.104` | `paul-ioan-somesan-rig-ai-3` |
+| Rig 4 | `100.80.13.40` | `paul-ioan-somesan-rig-ai-4` |
+
+Cheia de audit există deja în configurația curentă și autentificarea a fost
+validată pe toate cele trei hosturi. Dacă lipsește pe un host, rulează
+următorul bloc pe consola acelui host:
 
 ```bash
 key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJojCWWsC6gG561QW4C4CkZcyuAoMtWTdN/kp0naxo1vuS private-cloud-gaming-rig2-audit'
@@ -28,15 +37,15 @@ Rig 2:
 ```bash
 ssh -T -o BatchMode=yes -o IdentitiesOnly=yes \
   -i "$HOME/.ssh/pcg-rig-audit-ed25519" \
-  paul-ioan-somesan-rig-ai-2@100.121.132.6 hostname
+  paul-ioan-somesan-rig-ai-1@100.121.132.6 hostname
 
 ssh -T -o BatchMode=yes -o IdentitiesOnly=yes \
   -i "$HOME/.ssh/pcg-rig-audit-ed25519" \
-  paul-ioan-somesan-rig-ai-2@100.123.210.104 hostname
+  paul-ioan-somesan-rig-ai-3@100.123.210.104 hostname
 
 ssh -T -o BatchMode=yes -o IdentitiesOnly=yes \
   -i "$HOME/.ssh/pcg-rig-audit-ed25519" \
-  paul-ioan-somesan-rig-ai-2@100.80.13.40 hostname
+  paul-ioan-somesan-rig-ai-4@100.80.13.40 hostname
 ```
 
 ### Comenzi individuale
@@ -47,7 +56,7 @@ hostului și numai adaugă cheia dacă lipsește.
 Rig 1:
 
 ```bash
-ssh -t paul-ioan-somesan-rig-ai-2@100.121.132.6 'bash -s' <<'EOF'
+ssh -t paul-ioan-somesan-rig-ai-1@100.121.132.6 'bash -s' <<'EOF'
 key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJojCWWsC6gG561QW4C4CkZcyuAoMtWTdN/kp0naxo1vuS private-cloud-gaming-rig2-audit'
 umask 077
 install -d -m 0700 "$HOME/.ssh"
@@ -62,7 +71,7 @@ EOF
 Rig 3:
 
 ```bash
-ssh -t paul-ioan-somesan-rig-ai-2@100.123.210.104 'bash -s' <<'EOF'
+ssh -t paul-ioan-somesan-rig-ai-3@100.123.210.104 'bash -s' <<'EOF'
 key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJojCWWsC6gG561QW4C4CkZcyuAoMtWTdN/kp0naxo1vuS private-cloud-gaming-rig2-audit'
 umask 077
 install -d -m 0700 "$HOME/.ssh"
@@ -77,7 +86,7 @@ EOF
 Rig 4:
 
 ```bash
-ssh -t paul-ioan-somesan-rig-ai-2@100.80.13.40 'bash -s' <<'EOF'
+ssh -t paul-ioan-somesan-rig-ai-4@100.80.13.40 'bash -s' <<'EOF'
 key='ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIJojCWWsC6gG561QW4C4CkZcyuAoMtWTdN/kp0naxo1vuS private-cloud-gaming-rig2-audit'
 umask 077
 install -d -m 0700 "$HOME/.ssh"

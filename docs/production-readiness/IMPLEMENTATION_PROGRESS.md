@@ -44,9 +44,11 @@ un singur email. Remedierea comercială cere instalarea și activarea unei
 licențe Windows acceptate pentru hosting; nu se folosește o ocolire a
 expirării.
 
-Starea live după rollout este 14 GPU-uri comerciale și 5 sloturi Rig 2
-carantinate pentru licență. Aceasta este o reducere reală a capacității, nu un
-plafon artificial.
+Verificarea tuturor celor 19 VM-uri după propagarea release-ului a arătat
+aceeași ediție `Enterprise LTSC Evaluation`, `LicenseStatus=5` și
+`GracePeriodRemaining=0` pe fiecare slot. Starea live este **19 sloturi
+carantinate și capacitate comercială 0**. VM-urile, QEMU, NVIDIA și agenții
+rămân active; reducerea este cauzată de licență, nu de un plafon artificial.
 
 ## Backup off-host și scanare CVE
 
@@ -172,9 +174,9 @@ monitorizarea continuă.
 | UI compensation/artwork | commit `69533fc`, inclus în control plane |
 | Audit / release tag v2 | `production-hardening-20261204-r4` |
 | Pachet Windows canary | `/opt/cloudgaming-windows-all-20261205T075052Z` |
-| Symlink live pe Rig 2 | `/opt/cloudgaming-windows-all-current` → pachetul canary |
+| Symlink live pe toate rigurile | `/opt/cloudgaming-windows-all-current` → pachetul canary |
 | Manifest pachet | `f5d26047b42878abe0f1c2f2c0cad7427a068877cc78ad07f235593db9cb1038` |
-| Fișiere manifest | 608; toate cele cinci sloturi Rig 2 rulează pachetul, iar deployment-ul pe celelalte hosturi este blocat de SSH |
+| Fișiere manifest | 608; pachetul este verificat și activ pe Rig 1, Rig 2, Rig 3 și Rig 4 |
 
 Pachetul include explicit `windows-redist/VC_redist.x86.exe`,
 `VC_redist.x64.exe` și `directx_Jun2010_redist.exe`. Fișierele și directoarele
@@ -326,11 +328,10 @@ Intervalele configurate în runtime sunt:
 | Rig 3 | `52000–52999` |
 | Rig 4 | `53000–53999` în rețeaua publică separată |
 
-Release-ul `2205Z` este activ pe canary-ul Rig 2 `warm01`. Celelalte sloturi
-Rulează în continuare pachetul anterior. Deployment-ul pe Rig 1, 3 și 4 este
-blocat de autentificarea SSH: nici cheia de audit, nici Tailscale SSH nu au
-fost acceptate din acest host. Hostinger rămâne disponibil și a fost folosit
-exclusiv ca browser extern.
+Release-ul `075052Z` este verificat și activ pe toate cele 19 sloturi. Conturile
+SSH corecte sunt `paul-ioan-somesan-rig-ai-1`, `...-3` și `...-4`; cheia de
+audit existentă a fost acceptată de toate cele trei hosturi. Hostinger rămâne
+monitor extern și destinația backup-ului criptat.
 
 Sesiune GTA reală pe Rig 1, GPU
 `GPU-c4883078-f9cb-def5-46a3-559bfc229111`:
@@ -363,11 +364,12 @@ publică independentă.
 
 ### P0
 
-1. Release-ul `2205Z` este activ doar pe canary-ul Rig 2. Rig 1, 3 şi 4 nu au
-   putut fi actualizate din cauza autentificării SSH indisponibile.
+1. Toate cele 19 VM-uri au licența Windows Evaluation expirată și sunt
+   carantinate; capacitatea comercială este 0.
 2. A→B→A cu Steam, profil, salvare, clipboard și token nu este dovedit pe
    hardware real.
-3. Nu există copie criptată off-host și restore complet din aceasta.
+3. Primul cadru pe release-ul curent și testul TURN forced-relay sunt blocate
+   de licența Windows.
 4. Drepturile comerciale pentru Windows, NVIDIA, Steam, Rockstar, GTA și CS2
    nu au validare finală.
 
