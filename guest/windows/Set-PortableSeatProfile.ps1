@@ -77,6 +77,65 @@ if ($Action -eq 'Bind') {
     if ($hive.PSIsContainer -or ($hive.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
         throw 'Unexpected portable Windows registry hive'
     }
+    $repair = 'CloudGamingProfileRepair'
+    $repairRoot = "HKU\$repair"
+    if (Test-Path -LiteralPath "Registry::$repairRoot") {
+        throw 'The profile repair hive is already loaded'
+    }
+    & "$env:SystemRoot\System32\reg.exe" load $repairRoot $hive.FullName | Out-Null
+    if ($LASTEXITCODE -ne 0) {
+        throw 'The portable Windows registry hive could not be opened for repair'
+    }
+    try {
+        $folders = @{
+            'AppData' = '%USERPROFILE%\AppData\Roaming'
+            'Local AppData' = '%USERPROFILE%\AppData\Local'
+            'Desktop' = '%USERPROFILE%\Desktop'
+            'Personal' = '%USERPROFILE%\Documents'
+            'My Music' = '%USERPROFILE%\Music'
+            'My Pictures' = '%USERPROFILE%\Pictures'
+            'My Video' = '%USERPROFILE%\Videos'
+            'Favorites' = '%USERPROFILE%\Favorites'
+            'Programs' = '%USERPROFILE%\AppData\Roaming\Microsoft\Windows\Start Menu\Programs'
+            'Start Menu' = '%USERPROFILE%\AppData\Roaming\Microsoft\Windows\Start Menu'
+            'Startup' = '%USERPROFILE%\AppData\Roaming\Microsoft\Windows\Start Menu\Programs\Startup'
+            'Templates' = '%USERPROFILE%\AppData\Roaming\Microsoft\Windows\Templates'
+            '{374DE290-123F-4565-9164-39C4925E467B}' = '%USERPROFILE%\Downloads'
+        }
+        foreach ($keyName in @('User Shell Folders', 'Shell Folders')) {
+            $path = $repair + '\Software\Microsoft\Windows\CurrentVersion\Explorer\' + $keyName
+            $key = [Microsoft.Win32.Registry]::Users.OpenSubKey($path, $true)
+            try {
+                if (!$key) { throw "Missing portable profile registry key $keyName" }
+                foreach ($name in $folders.Keys) {
+                    $key.SetValue($name, $folders[$name],
+                        [Microsoft.Win32.RegistryValueKind]::ExpandString)
+                }
+            }
+            finally {
+                if ($key) { $key.Dispose() }
+            }
+        }
+        $check = [Microsoft.Win32.Registry]::Users.OpenSubKey(
+            $repair + '\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders')
+        try {
+            if (!$check -or
+                    $check.GetValue('Local AppData') -ne '%USERPROFILE%\AppData\Local') {
+                throw 'The portable profile shell folders were not repaired'
+            }
+        }
+        finally {
+            if ($check) { $check.Dispose() }
+        }
+    }
+    finally {
+        [gc]::Collect()
+        [gc]::WaitForPendingFinalizers()
+        & "$env:SystemRoot\System32\reg.exe" unload $repairRoot | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            throw 'The repaired portable profile registry hive could not be unloaded'
+        }
+    }
 }
 if ($current -ne $target) {
     New-ItemProperty -LiteralPath $key -Name ProfileImagePath -PropertyType ExpandString -Value $target -Force | Out-Null

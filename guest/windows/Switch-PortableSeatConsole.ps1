@@ -38,7 +38,7 @@ try {
     Set-ItemProperty -LiteralPath $winlogon -Name ForceAutoLogon -Value '1'
     [CustomerConsole]::LogoffIfOwned($source.SID.Value)
     $deadline = [Diagnostics.Stopwatch]::StartNew()
-    while ($deadline.Elapsed.TotalSeconds -lt 90) {
+    while ($deadline.Elapsed.TotalSeconds -lt 180) {
         if ([CustomerConsole]::IsOwnedBy($target.SID.Value) -and (Test-Path $targetHive) -and
                 !(Test-Path $sourceHive)) {
             if ($PortableTarget) {
@@ -58,7 +58,13 @@ try {
     $console = [CustomerConsole]::DescribeConsole($target.SID.Value)
     $startup = @(Get-Process -Name winlogon,logonui,userinit,explorer,CloudExperienceHost -ErrorAction SilentlyContinue |
         ForEach-Object { "$($_.ProcessName):$($_.SessionId)" }) -join ','
-    throw "Console switch expired (target console: $owned, target hive: $targetLoaded, source hive: $sourceLoaded, console: $console, startup: $startup)"
+    $gpsvc = (Get-Service gpsvc -ErrorAction SilentlyContinue).Status
+    $policy = @(Get-WinEvent -LogName 'Microsoft-Windows-GroupPolicy/Operational' -MaxEvents 8 `
+        -ErrorAction SilentlyContinue | ForEach-Object {
+            $line = (($_.Message -split "`r?`n")[0] -replace '[^\x20-\x7e]', '?')
+            "$($_.Id):$line"
+        }) -join '|'
+    throw "Console switch expired (target console: $owned, target hive: $targetLoaded, source hive: $sourceLoaded, console: $console, startup: $startup, gpsvc: $gpsvc, policy: $policy)"
 } finally {
     Set-ItemProperty -LiteralPath $winlogon -Name AutoAdminLogon -Value '0'
     Set-ItemProperty -LiteralPath $winlogon -Name ForceAutoLogon -Value '0'

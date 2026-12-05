@@ -85,6 +85,16 @@ def command(domain, runtime, disk):
         if not re.fullmatch(r"[a-zA-Z0-9]{1,15}", warm_library_bus):
             raise ValueError("Invalid warm Windows library controller")
         args.extend(["-device", f"qemu-xhci,id={warm_library_bus}"])
+    warm_storage_ports = getattr(runtime, "warm_storage_ports", None)
+    if warm_storage_ports:
+        if (not isinstance(warm_storage_ports, tuple) or not warm_storage_ports
+                or len(set(warm_storage_ports)) != len(warm_storage_ports)
+                or any(not re.fullmatch(r"[a-zA-Z0-9-]{1,15}", port)
+                       for port in warm_storage_ports)):
+            raise ValueError("Invalid warm Windows NVMe storage ports")
+        for chassis, port in enumerate(warm_storage_ports, start=2):
+            args.extend(["-device",
+                         f"pcie-root-port,id={port},chassis={chassis}"])
     for index, tap in enumerate((runtime.media_tap, runtime.egress_tap)):
         if not re.fullmatch(r"[a-zA-Z0-9]{1,15}", tap):
             raise ValueError("Invalid Windows TAP")
@@ -220,7 +230,7 @@ class WindowsResources(UbuntuResources):
 
     def __init__(self, *args, tpm_binary, tpm_libraries=None, game_overlay_bytes=None,
                  profile_root=None, profile_account=None, profile_accounts=None,
-                 warm_library_bus=None, **kwargs):
+                 warm_library_bus=None, warm_storage_ports=None, **kwargs):
         super().__init__(*args, **kwargs)
         self.tpm_binary = Path(tpm_binary).resolve(strict=True)
         self.tpm_libraries = Path(tpm_libraries).resolve(strict=True) if tpm_libraries else None
@@ -229,6 +239,7 @@ class WindowsResources(UbuntuResources):
         self.tpm_processes = {}
         self.game_overlay_bytes = game_overlay_bytes
         self.warm_library_bus = warm_library_bus
+        self.warm_storage_ports = warm_storage_ports
         self.profile_root = Path(profile_root) if profile_root is not None else None
         accounts = profile_accounts if profile_accounts is not None else (
             () if profile_account is None else (profile_account,))
@@ -303,6 +314,8 @@ class WindowsResources(UbuntuResources):
         session = domain.request.session
         if self.warm_library_bus is not None:
             runtime.warm_library_bus = self.warm_library_bus
+        if self.warm_storage_ports is not None:
+            runtime.warm_storage_ports = self.warm_storage_ports
         runtime.windows_profile = self._profile(runtime, session)
         if runtime.windows_profile is not None:
             machine_id = runtime.windows_profile / "machine-id"

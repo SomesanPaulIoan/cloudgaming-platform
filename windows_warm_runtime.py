@@ -16,6 +16,7 @@ from staging_qemu import QemuLauncher
 from windows_lease_network import WindowsLeaseNetwork
 from windows_save_qga import powershell, ready_agent
 from windows_sender import WindowsSender
+from windows_games import CATALOG_APP_IDS
 
 
 LOG = logging.getLogger(__name__)
@@ -26,7 +27,7 @@ class WindowsWarmLibrary:
 
     def __init__(self, qmp_path, agent_path, base, *, app_id, writable, workspace,
                  bus, qemu_uid, qemu_gid, verify_owner, qmp=QemuLauncher.qmp):
-        if app_id not in (3240220, 730):
+        if app_id not in CATALOG_APP_IDS:
             raise ValueError("Unsupported warm Windows title")
         base = Path(base)
         metadata = base.lstat()
@@ -45,13 +46,14 @@ class WindowsWarmLibrary:
         self.workspace = Path(workspace)
         self.qmp_path = qmp_path
         self.agent_path = agent_path
+        self.nvme = isinstance(bus, str) and bus.startswith("warm-")
         self.bus = bus
         self.qemu_uid = qemu_uid
         self.qemu_gid = qemu_gid
         self.verify_owner = verify_owner
         self.qmp = qmp
         self.node = "pcg-warm-game"
-        self.device = "pcg-warm-game-usb"
+        self.device = "pcg-warm-game-ctrl" if self.nvme else "pcg-warm-game-usb"
         self.serial = "pcg-games"
         self.overlay = None
         if writable:
@@ -82,10 +84,16 @@ class WindowsWarmLibrary:
             options["read-only"] = True
         self.qmp(self.qmp_path, "blockdev-add", options)
         try:
-            self.qmp(self.qmp_path, "device_add", {
-                "driver": "usb-storage", "id": self.device, "drive": self.node,
-                "bus": self.bus, "serial": self.serial, "removable": True,
-            })
+            if self.nvme:
+                self.qmp(self.qmp_path, "device_add", {
+                    "driver": "nvme", "id": self.device, "bus": self.bus,
+                    "serial": self.serial, "drive": self.node,
+                })
+            else:
+                self.qmp(self.qmp_path, "device_add", {
+                    "driver": "usb-storage", "id": self.device, "drive": self.node,
+                    "bus": self.bus, "serial": self.serial, "removable": True,
+                })
         except RuntimeError:
             try:
                 self.qmp(self.qmp_path, "blockdev-del", {"node-name": self.node})
@@ -95,18 +103,22 @@ class WindowsWarmLibrary:
 
     def detach(self):
         self.verify_owner()
-        with ready_agent(self.agent_path, timeout=15) as send:
+        with ready_agent(self.agent_path, timeout=60) as send:
             result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
 $ErrorActionPreference='Stop'
 $disks = @(Get-Disk | Where-Object {{
-    $_.SerialNumber -and $_.SerialNumber.Trim() -ceq '{self.serial}'
+    $_.SerialNumber -and (
+        $_.SerialNumber.Trim() -ceq '{self.serial}' -or
+        ($_.BusType -eq 'NVMe' -and $_.SerialNumber.Trim().StartsWith('{self.serial}')))
 }})
 if ($disks.Count -gt 1) {{ throw 'Ambiguous warm game library' }}
 if ($disks.Count -eq 0) {{
     'WARM_GAME_ABSENT'
 }} else {{
     $disk = $disks[0]
-    if ($disk.BusType -ne 'USB' -or $disk.IsBoot -or $disk.IsSystem) {{
+    $usb = $disk.BusType -eq 'USB' -and $disk.Model.Trim() -eq 'QEMU HARDDISK'
+    $nvme = $disk.BusType -eq 'NVMe' -and $disk.Model -eq 'QEMU NVMe Ctrl'
+    if (!($usb -or $nvme) -or $disk.IsBoot -or $disk.IsSystem) {{
         throw 'Unexpected warm game disk identity'
     }}
     if (!$disk.IsOffline) {{
@@ -134,7 +146,7 @@ if ($disks.Count -eq 0) {{
                 sleep(0.25)
         else:
             raise TimeoutError("QEMU still retains the warm game disk")
-        with ready_agent(self.agent_path, timeout=15) as send:
+        with ready_agent(self.agent_path, timeout=60) as send:
             result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
 $ErrorActionPreference='Stop'
 for ($attempt = 0; $attempt -lt 20; $attempt++) {{

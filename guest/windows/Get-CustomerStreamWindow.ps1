@@ -107,7 +107,7 @@ function Test-CustomerRockstarBootstrap([int]$SessionId) {
 
 function Get-CustomerStreamWindow {
     param([Parameter(Mandatory)][ValidateSet('auth','game')][string]$Stage, [switch]$Focus,
-          [ValidateSet(3240220,730)][int]$AppId = 3240220)
+          [ValidateSet(1091500,1174180,990080,271590,3240220,730)][int]$AppId = 3240220)
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
     $sessionId = (Get-Process -Id $PID).SessionId
@@ -118,6 +118,14 @@ function Get-CustomerStreamWindow {
     $allowed = if ($Stage -eq 'game') {
         if ($AppId -eq 730) {
             @{ cs2 = 'G:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe' }
+        } elseif ($AppId -eq 271590) {
+            @{ GTA5 = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V\GTA5.exe' }
+        } elseif ($AppId -eq 1174180) {
+            @{ RDR2 = 'G:\SteamLibrary\steamapps\common\Red Dead Redemption 2\RDR2.exe' }
+        } elseif ($AppId -eq 990080) {
+            @{ HogwartsLegacy = 'G:\SteamLibrary\steamapps\common\Hogwarts Legacy\HogwartsLegacy.exe' }
+        } elseif ($AppId -eq 1091500) {
+            @{ Cyberpunk2077 = 'G:\SteamLibrary\steamapps\common\Cyberpunk 2077\bin\x64\Cyberpunk2077.exe' }
         } else {
             @{ GTA5_Enhanced = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe' }
         }
@@ -126,7 +134,7 @@ function Get-CustomerStreamWindow {
             steamwebhelper = (Join-Path (Get-CustomerSteamRoot) 'bin\cef\cef.win64\steamwebhelper.exe')
             steam = (Join-Path (Get-CustomerSteamRoot) 'steam.exe')
         }
-        if ($AppId -eq 3240220) {
+        if ($AppId -in @(271590,3240220,1174180)) {
             $authentication.SocialClubHelper = Join-Path $env:ProgramFiles 'Rockstar Games\Social Club\SocialClubHelper.exe'
         }
         $authentication
@@ -135,7 +143,7 @@ function Get-CustomerStreamWindow {
     $manifest = Get-Content -Raw -LiteralPath $manifestPath | ConvertFrom-Json
     foreach ($process in (Get-Process -Name @($allowed.Keys) -ErrorAction SilentlyContinue)) {
         if ($process.SessionId -ne $sessionId) { continue }
-        if ($AppId -eq 730 -and [QAGameImage]::OwnerSid($process.Id) -ne $identity.User.Value) { continue }
+        if ($AppId -ne 3240220 -and [QAGameImage]::OwnerSid($process.Id) -ne $identity.User.Value) { continue }
         $path = $allowed[$process.ProcessName]
         if ([QAGameImage]::Path($process.Id) -ne $path) { continue }
         $entry = $manifest.PSObject.Properties[$process.ProcessName].Value
@@ -162,6 +170,10 @@ function Get-CustomerStreamWindow {
             $signature = Get-AuthenticodeSignature -LiteralPath $path
             $publisher = if ($process.ProcessName -in @('steam','steamwebhelper','cs2')) {
                 '(?:^|,\s*)(?:CN|O)=Valve\b'
+            } elseif ($AppId -eq 1091500) {
+                '(?:^|,\s*)(?:CN|O)="?CD PROJEKT'
+            } elseif ($AppId -eq 990080) {
+                '(?:^|,\s*)(?:CN|O)="?(?:Warner Bros|WB Games)'
             } else {
                 '(?:^|,\s*)(?:CN|O)="?(?:Rockstar Games|Take-Two)'
             }

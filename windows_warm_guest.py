@@ -11,6 +11,7 @@ from windows_lease_network import GUEST_SAVE_ENDPOINT
 from windows_save_qga import WindowsSaveQga, ready_agent
 from windows_sender import WindowsSender
 from windows_worker import WindowsGameCloseTimeout
+from windows_games import STANDARD_CATALOG_APP_IDS
 
 
 LOG = logging.getLogger(__name__)
@@ -108,9 +109,9 @@ finally {{
             raise RuntimeError("Expected an exclusive Windows customer account")
         if app_id not in self.games:
             raise ValueError("Unsupported warm Windows catalog title")
-        if app_id == 730 and setup:
-            raise RuntimeError("CS2 does not support the Windows setup mode")
-        lease_type = _CS2CustomerLease if app_id == 730 else _CustomerLease
+        if app_id in STANDARD_CATALOG_APP_IDS and setup:
+            raise RuntimeError("Installed catalog games do not support the Windows setup mode")
+        lease_type = _StandardCustomerLease if app_id in STANDARD_CATALOG_APP_IDS else _CustomerLease
         self.lease = lease_type(self, session, account, username, setup, app_id=app_id)
         return self.lease.prepare()
 
@@ -341,10 +342,10 @@ if ([IO.Directory]::Exists($grant)) {{
         )
 
 
-class _CS2CustomerLease:
+class _StandardCustomerLease:
     def __init__(self, host, session, account, username, setup, *, app_id):
-        if app_id != 730 or setup:
-            raise ValueError("Expected an installed CS2 customer lease")
+        if app_id not in STANDARD_CATALOG_APP_IDS or setup:
+            raise ValueError("Expected an installed standard catalog game lease")
         self.host = host
         self.session = session
         self.account = account
@@ -354,7 +355,7 @@ class _CS2CustomerLease:
         ice_port_range = getattr(host, "ice_port_range", None)
         if not isinstance(ice_port_range, tuple):
             ice_port_range = None
-        self.sender = WindowsSender(host.runtime, username, host.egress, app_id=730,
+        self.sender = WindowsSender(host.runtime, username, host.egress, app_id=app_id,
                                     ice_port_range=ice_port_range)
         self.interactive = WindowsInteractiveSeat(
             username, lambda *_: self.sender.stop(),
@@ -367,13 +368,13 @@ class _CS2CustomerLease:
         spec = self.host.games[self.app_id]
         self.sender.install_capture_scripts()
         scripts_ready = monotonic()
-        if not self.sender.mount_library(
-                spec["build"], executable_sha256=spec["executable_sha256"]):
-            raise RuntimeError("The CS2 library did not mount")
+        if not self.sender.mount_standard_library(
+                spec["build"], spec["executable_sha256"]):
+            raise RuntimeError("The standard catalog library did not mount")
         library_ready = monotonic()
         result = self.interactive.start_steam(self.host.runtime)
         LOG.info(
-            "CS2 lease %s timings: capture-scripts=%.2fs library=%.2fs steam=%.2fs",
+            "Standard game lease %s timings: capture-scripts=%.2fs library=%.2fs steam=%.2fs",
             self.session, scripts_ready - started, library_ready - scripts_ready,
             monotonic() - library_ready)
         return result
@@ -381,36 +382,38 @@ class _CS2CustomerLease:
     def launch_game(self):
         self.launch_attempted = True
         result = self.sender.launch_authenticated_game()
-        if result not in ("CS2_LAUNCH_DISPATCHED", "ALREADY_LAUNCHING"):
-            raise RuntimeError("Steam did not dispatch the CS2 launch")
+        if result not in ("CS2_LAUNCH_DISPATCHED", "STEAM_LAUNCH_DISPATCHED",
+                          "ALREADY_LAUNCHING"):
+            raise RuntimeError("Steam did not dispatch the catalog game launch")
         return True
 
     def cleanup(self):
         if not self.sender.stop():
-            raise RuntimeError("The previous CS2 sender is still active")
+            raise RuntimeError("The previous catalog sender is still active")
         if self.launch_attempted:
+            game = self.sender.game
             result = self.sender.invoke(rf"""
 $ErrorActionPreference = 'Stop'
 $principal = Get-LocalUser -Name '{self.username}'
-$game = 'G:\SteamLibrary\steamapps\common\Counter-Strike Global Offensive\game\bin\win64\cs2.exe'
-$targets = @(Get-CimInstance Win32_Process -Filter "Name='cs2.exe'")
+$game = '{game.executable_path}'
+$targets = @(Get-CimInstance Win32_Process -Filter "Name='{game.process_name}.exe'")
 foreach ($process in $targets) {{
     $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid
     if ($process.SessionId -eq 0 -or $process.ExecutablePath -ne $game -or
             $owner.ReturnValue -ne 0 -or $owner.Sid -ne $principal.SID.Value) {{
-        throw 'Unexpected CS2 process during cleanup.'
+        throw 'Unexpected catalog game process during cleanup.'
     }}
     Stop-Process -Id $process.ProcessId -Force -ErrorAction SilentlyContinue
 }}
 $until = [DateTime]::UtcNow.AddSeconds(35)
-while (@(Get-CimInstance Win32_Process -Filter "Name='cs2.exe'").Count) {{
-    if ([DateTime]::UtcNow -gt $until) {{ throw 'CS2 did not exit.' }}
+while (@(Get-CimInstance Win32_Process -Filter "Name='{game.process_name}.exe'").Count) {{
+    if ([DateTime]::UtcNow -gt $until) {{ throw 'Catalog game did not exit.' }}
     Start-Sleep -Milliseconds 500
 }}
-'CS2_GAME_CLOSED'
+'CATALOG_GAME_CLOSED'
 """, command_timeout=50)
-            if result != "CS2_GAME_CLOSED":
-                raise RuntimeError(f"Windows did not close CS2 ({result})")
+            if result != "CATALOG_GAME_CLOSED":
+                raise RuntimeError(f"Windows did not close the catalog game ({result})")
         result = self.sender.invoke(rf"""
 $ErrorActionPreference = 'Stop'
 $principal = Get-LocalUser -Name '{self.username}'
@@ -457,7 +460,11 @@ if ($running.Count) {{
         Start-Sleep -Milliseconds 500
     }}
 }}
-'CS2_CUSTOMER_GUEST_CLOSED'
+'CATALOG_CUSTOMER_GUEST_CLOSED'
 """, command_timeout=50)
-        if result != "CS2_CUSTOMER_GUEST_CLOSED":
-            raise RuntimeError(f"Windows did not finish CS2 cleanup ({result})")
+        if result != "CATALOG_CUSTOMER_GUEST_CLOSED":
+            raise RuntimeError(f"Windows did not finish catalog cleanup ({result})")
+
+
+# Backward-compatible import for tests and callers from the CS2-only release.
+_CS2CustomerLease = _StandardCustomerLease

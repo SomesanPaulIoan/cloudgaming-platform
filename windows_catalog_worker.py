@@ -10,6 +10,7 @@ from windows_pilot_signaling import SignalingConflict
 from windows_sender import WindowsSender, run_golden
 from windows_qemu import WindowsQemuLauncher
 from windows_warm_seat import WindowsHandoffCancelled
+from windows_games import CATALOG_APP_IDS
 
 
 LOG = logging.getLogger(__name__)
@@ -130,7 +131,7 @@ class WindowsCatalogWorker:
         generation = pending["generation"]
         app_id = pending.get("app_id", 3240220)
         warm = self.warm_runtime
-        if app_id not in (3240220, 730):
+        if app_id not in CATALOG_APP_IDS:
             raise ValueError("Unsupported warm Windows catalog title")
 
         def media(**payload):

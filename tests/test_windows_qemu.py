@@ -77,6 +77,12 @@ class WindowsQemuTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "library disk"):
             command(self.domain, self.runtime, self.disk)
 
+    def test_warm_storage_uses_dedicated_pcie_root_ports(self):
+        self.runtime.warm_storage_ports = ("warm-profile", "warm-library")
+        args = command(self.domain, self.runtime, self.disk)
+        self.assertIn("pcie-root-port,id=warm-profile,chassis=2", args)
+        self.assertIn("pcie-root-port,id=warm-library,chassis=3", args)
+
     def test_cs2_overlay_is_hidden_at_boot_and_attached_only_to_the_verified_vm(self):
         overlay = self.workspace / "game.qcow2"
         overlay.touch()

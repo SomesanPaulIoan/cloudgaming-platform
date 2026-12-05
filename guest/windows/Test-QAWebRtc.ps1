@@ -8,7 +8,7 @@ param(
     [switch]$Direct3DPattern,
     [switch]$GtaEnhanced,
     [ValidateSet('auth','game')][string]$CustomerPhase,
-    [ValidateSet(3240220,730)][int]$CustomerAppId = 3240220,
+    [ValidateSet(1091500,1174180,990080,271590,3240220,730)][int]$CustomerAppId = 3240220,
     [switch]$UseWindowAdapter,
     [switch]$PilotStun,
     [switch]$PilotLan,
@@ -47,8 +47,8 @@ if (($PilotWidth -eq 1920 -and $PilotHeight -ne 1080) -or
     ($PilotWidth -eq 2560 -and $PilotHeight -ne 1440)) {
     throw 'Unsupported customer display resolution.'
 }
-if ($CustomerAppId -eq 730 -and (!$CustomerPhase -or !$PilotGameOnly -or !$PilotDirectSender)) {
-    throw 'CS2 requires an isolated customer window and the direct sender.'
+if ($CustomerAppId -ne 3240220 -and (!$CustomerPhase -or !$PilotGameOnly -or !$PilotDirectSender)) {
+    throw 'Catalog games require an isolated customer window and the direct sender.'
 }
 trap {
     if ($GtaEnhanced) {
@@ -180,7 +180,7 @@ public static class CustomerDisplayMode {
         if (!$target) { throw 'No approved customer window in the foreground.' }
         Trace-Startup 'authorized-window-ready'
         $window = @($target.Process)
-        if ($CustomerAppId -eq 730 -and $CustomerPhase -eq 'game') {
+        if ($CustomerAppId -ne 3240220 -and $CustomerPhase -eq 'game') {
             $game = [QAGameImage]::Path($target.Process.Id)
         }
     } else {
@@ -192,7 +192,15 @@ public static class CustomerDisplayMode {
     $PatternWindowPid = $window[0].Id
     if ($CustomerPhase -ne 'auth') {
     $signature = Get-AuthenticodeSignature -LiteralPath $game
-    $publisher = if ($CustomerAppId -eq 730) { '(?:^|,\s*)(?:CN|O)=Valve\b' } else { 'Rockstar|Take-Two' }
+    $publisher = if ($CustomerAppId -eq 730) {
+        '(?:^|,\s*)(?:CN|O)=Valve\b'
+    } elseif ($CustomerAppId -eq 1091500) {
+        '(?:^|,\s*)(?:CN|O)="?CD PROJEKT'
+    } elseif ($CustomerAppId -eq 990080) {
+        '(?:^|,\s*)(?:CN|O)="?(?:Warner Bros|WB Games)'
+    } else {
+        'Rockstar|Take-Two'
+    }
     if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch $publisher) {
         throw 'Unexpected game executable signature.'
     }

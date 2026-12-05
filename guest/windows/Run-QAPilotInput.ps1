@@ -15,7 +15,7 @@ param(
     [Parameter(ParameterSetName='DataChannel')]
     [ValidateSet('auth','game')][string]$CustomerPhase,
     [Parameter(ParameterSetName='DataChannel')]
-    [ValidateSet(3240220,730)][int]$CustomerAppId = 3240220,
+    [ValidateSet(1091500,1174180,990080,271590,3240220,730)][int]$CustomerAppId = 3240220,
     [Parameter(ParameterSetName='DataChannel')]
     [switch]$PilotLan,
     [Parameter(ParameterSetName='DataChannel')]
@@ -34,8 +34,8 @@ param(
     [string]$PilotStopEvent
 )
 $ErrorActionPreference = 'Stop'
-if ($CustomerAppId -eq 730 -and (!$CustomerPhase -or !$GameOnlyWindow)) {
-    throw 'CS2 input requires an isolated customer window.'
+if ($CustomerAppId -ne 3240220 -and (!$CustomerPhase -or !$GameOnlyWindow)) {
+    throw 'Catalog game input requires an isolated customer window.'
 }
 $inputStartup = [Diagnostics.Stopwatch]::StartNew()
 function Trace-InputStartup([string]$Phase) {

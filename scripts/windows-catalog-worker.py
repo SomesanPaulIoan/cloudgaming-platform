@@ -45,6 +45,7 @@ from windows_warm_guest import WindowsWarmGuest
 from windows_warm_runtime import WindowsWarmRuntime
 from windows_warm_seat import WindowsWarmSeat
 from windows_worker import WindowsWorker
+from windows_games import CATALOG_APP_IDS, game as windows_game
 
 
 class Controller:
@@ -80,6 +81,29 @@ def trusted_file(path, *, secret=False):
             or metadata.st_mode & (0o077 if secret else 0o022)):
         raise RuntimeError("Expected a root-owned Windows worker asset")
     return path
+
+
+def trusted_catalog_asset(path, expected_sha256):
+    """Verify a root-managed asset using its transfer-time hash sidecar."""
+    path = trusted_file(path)
+    sidecar = path.with_name(path.name + ".sha256")
+    if not sidecar.is_file() or sidecar.is_symlink():
+        raise RuntimeError("Expected a catalog asset hash sidecar")
+    expected = expected_sha256.lower()
+    fields = sidecar.read_text().strip().split()
+    if (len(fields) != 2 or fields[0].lower() != expected
+            or fields[1].removeprefix("*") != path.name):
+        raise RuntimeError("Catalog asset hash sidecar does not match")
+    result = subprocess.run(
+        ["qemu-img", "info", "-f", "qcow2", "--output=json", str(path)],
+        check=True, capture_output=True, timeout=20)
+    info = json.loads(result.stdout)
+    specific = info.get("format-specific", {}).get("data", {})
+    if (info.get("format") != "qcow2" or info.get("backing-filename")
+            or specific.get("data-file") or info.get("encrypted")
+            or info.get("snapshots") or specific.get("corrupt")):
+        raise RuntimeError("Expected a standalone immutable catalog QCOW2")
+    return info
 
 
 def qemu_owns_workspace(workspace):
@@ -186,10 +210,17 @@ def run(configuration):
     readonly_library = cfg.get("readonly_library") is True
     permanent = cfg.get("permanent")
     cs2 = cfg.get("cs2")
+    additional_games = cfg.get("additional_games", {})
     if cs2 is not None and (
             not readonly_library or not isinstance(cs2, dict)
             or set(cs2) != {"library", "library_sha256", "build", "executable_sha256"}):
         raise RuntimeError("CS2 requires a read-only Windows catalog worker")
+    if (not isinstance(additional_games, dict)
+            or any(not str(app_id).isdecimal()
+                   or int(app_id) not in CATALOG_APP_IDS
+                   or int(app_id) in (730, 3240220)
+                   for app_id in additional_games)):
+        raise RuntimeError("The additional Windows game map is invalid")
     if permanent is not None and (
             not isinstance(permanent, dict)
             or set(permanent) != {"machine", "idle_user", "miner_binary", "miner_config"}
@@ -231,6 +262,28 @@ def run(configuration):
                 "executable_sha256": cs2["executable_sha256"],
                 "writable": True,
             }
+        for raw_app_id, spec in additional_games.items():
+            if (not isinstance(spec, dict)
+                    or set(spec) != {"library", "library_sha256", "build",
+                                     "executable_sha256", "writable"}
+                    or type(spec["writable"]) is not bool):
+                raise RuntimeError("Additional Windows game specification is invalid")
+            app_id = int(raw_app_id)
+            reviewed = windows_game(app_id)
+            if not re.fullmatch(r"[0-9]{1,15}", spec["build"]):
+                raise RuntimeError("Additional Windows game build is invalid")
+            if (not isinstance(spec["executable_sha256"], str)
+                    or not re.fullmatch(r"[a-fA-F0-9]{64}", spec["executable_sha256"])):
+                raise RuntimeError("Additional Windows executable digest is invalid")
+            game_library = trusted_file(spec["library"])
+            trusted_catalog_asset(game_library, spec["library_sha256"])
+            games[app_id] = {
+                "library": game_library,
+                "build": spec["build"],
+                "executable_sha256": spec["executable_sha256"].lower(),
+                "writable": spec["writable"],
+                "title": reviewed.title,
+            }
         catalog_apps = cfg.get("catalog_apps", list(games))
         if (not isinstance(catalog_apps, list) or not catalog_apps
                 or len(set(catalog_apps)) != len(catalog_apps)
@@ -267,7 +320,8 @@ def run(configuration):
                     profile_root=cfg.get("profile_root") if permanent is None else None,
                     profile_account=cfg.get("profile_account"),
                     profile_accounts=cfg.get("profile_accounts"),
-                    warm_library_bus="warmusb" if permanent is not None else None)
+                    warm_storage_ports=("warm-profile", "warm-library")
+                    if permanent is not None else None)
         def issue_grant(session, _token):
             return backend.request(slot_data.uuid, "windows-save-grant", [str(session)])["grant"]
         gpu.journal = workspace / f"slot-{slot_name}-vfio.json"
@@ -371,8 +425,8 @@ if ($active.Count -ne 1) {
                 guest = WindowsWarmGuest(runtime, egress, verify_owner, issue_grant,
                                          username, games)
                 warm = WindowsWarmRuntime(runtime, mining, profiles, guest, egress, cfg["save_upstream"],
-                                          profile_bus="warmusb.0",
-                                          library_bus="warmusb.0",
+                                          profile_bus="warm-profile",
+                                          library_bus="warm-library",
                                           games=games, qemu_uid=identity.pw_uid,
                                           qemu_gid=qemu_gid, verify_owner=verify_owner,
                                           idle_username=idle_user, username=username,

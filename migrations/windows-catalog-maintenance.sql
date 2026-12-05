@@ -15,7 +15,8 @@ BEGIN
         IF NEW.state IN ('FAILED', 'COMPLETED') OR NEW.rig IS NULL THEN
             RETURN NEW;
         END IF;
-        IF NEW.gpu IS NOT NULL AND NEW.game_app_id = 3240220 THEN
+        IF NEW.gpu IS NOT NULL AND NEW.game_app_id IN (
+                271590, 3240220, 730, 990080, 1091500, 1174180) THEN
             IF TG_OP = 'INSERT' THEN
                 windows_lease := true;
             ELSE

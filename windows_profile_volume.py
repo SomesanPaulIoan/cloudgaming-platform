@@ -22,7 +22,10 @@ PROFILE_MIN_FREE_BYTES = 20 * 1024**3
 class WindowsProfileVolume:
     def __init__(self, qmp_path, agent_path, disk, volume_id, *, bus, verify_owner, qmp=QemuLauncher.qmp,
                  pending_init=None):
-        if not isinstance(volume_id, UUID) or not re.fullmatch(r"[a-z0-9-]+\.0", bus):
+        self.nvme = isinstance(bus, str) and bus.startswith("warm-")
+        if (not isinstance(volume_id, UUID)
+                or not re.fullmatch(r"[a-z0-9-]+\.0" if not self.nvme
+                                    else r"[a-z0-9-]+", bus)):
             raise ValueError("Invalid Windows profile volume identity")
         disk = Path(disk)
         metadata = disk.lstat()
@@ -37,11 +40,11 @@ class WindowsProfileVolume:
         if (image.get("format") != "qcow2" or image.get("backing-filename")
                 or details.get("data-file") or details.get("corrupt")):
             raise ValueError("Profile disk must be an independent QCOW2 image")
-        self.serial = "pcg-" + volume_id.hex
+        self.serial = ("pcgp" + volume_id.hex[:16]) if self.nvme else ("pcg-" + volume_id.hex)
         # A fixed node name makes a second attachment fail even if another
         # lease races to attach a different volume to the same VM.
         self.node = "pcg-profile"
-        self.device = "pcg-profile-usb"
+        self.device = "pcg-profile-ctrl" if self.nvme else "pcg-profile-usb"
         self.qmp_path = qmp_path
         self.agent_path = agent_path
         self.bus = bus
@@ -80,10 +83,16 @@ class WindowsProfileVolume:
             "file": {"driver": "file", "filename": str(self.disk)},
         })
         try:
-            self.qmp(self.qmp_path, "device_add", {
-                "driver": "usb-storage", "id": self.device, "drive": self.node,
-                "bus": self.bus, "serial": self.serial, "removable": False,
-            })
+            if self.nvme:
+                self.qmp(self.qmp_path, "device_add", {
+                    "driver": "nvme", "id": self.device, "bus": self.bus,
+                    "serial": self.serial, "drive": self.node,
+                })
+            else:
+                self.qmp(self.qmp_path, "device_add", {
+                    "driver": "usb-storage", "id": self.device, "drive": self.node,
+                    "bus": self.bus, "serial": self.serial, "removable": False,
+                })
         except RuntimeError:
             # If QEMU committed the device before disconnecting, blockdev-del
             # will refuse to remove an in-use node.
@@ -108,13 +117,19 @@ if (!$user.Enabled -or $user.SID -in @($administrators.SID)) {{
 }}
 for ($i = 0; $i -lt 12; ++$i) {{
     $disks = @(Get-Disk | Where-Object {{
-        $_.SerialNumber -and $_.SerialNumber.Trim() -ceq '{self.serial}'
+        $_.SerialNumber -and (
+            $_.SerialNumber.Trim() -ceq '{self.serial}' -or
+            ($_.BusType -eq 'NVMe' -and $_.SerialNumber.Trim().StartsWith('{self.serial}')))
     }})
     if ($disks.Count) {{ break }}
     Start-Sleep -Seconds 1
 }}
-if ($disks.Count -ne 1 -or $disks[0].BusType -ne 'USB' -or
-        $disks[0].IsBoot -or $disks[0].IsSystem -or $disks[0].IsReadOnly) {{
+$usb = $disks.Count -eq 1 -and $disks[0].BusType -eq 'USB' -and
+    $disks[0].Model.Trim() -eq 'QEMU HARDDISK'
+$nvme = $disks.Count -eq 1 -and $disks[0].BusType -eq 'NVMe' -and
+    $disks[0].Model -eq 'QEMU NVMe Ctrl'
+if (!($usb -or $nvme) -or $disks[0].IsBoot -or
+        $disks[0].IsSystem -or $disks[0].IsReadOnly) {{
     throw 'Expected one writable profile disk'
 }}
 $disk = $disks[0]
@@ -240,7 +255,7 @@ try {{
     Set-ItemProperty -LiteralPath $winlogon -Name AutoAdminLogon -Value '0'
     Set-ItemProperty -LiteralPath $winlogon -Name ForceAutoLogon -Value '0'
 }}
-"""], timeout=140)
+"""], timeout=260)
         if result.startswith("PORTABLE_CONSOLE_ERROR: "):
             raise RuntimeError(result)
         if result != "PORTABLE_CONSOLE_SWITCHED":
@@ -334,9 +349,14 @@ if ({'$true' if enabled else '$false'}) {{
             result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
 $ErrorActionPreference='Stop'
 $disks = @(Get-Disk | Where-Object {{
-    $_.SerialNumber -and $_.SerialNumber.Trim() -ceq '{self.serial}'
+    $_.SerialNumber -and (
+        $_.SerialNumber.Trim() -ceq '{self.serial}' -or
+        ($_.BusType -eq 'NVMe' -and $_.SerialNumber.Trim().StartsWith('{self.serial}')))
 }})
-if ($disks.Count -ne 1 -or $disks[0].BusType -ne 'USB' -or
+if ($disks.Count -ne 1) {{ throw 'Profile disk identity is ambiguous' }}
+$usb = $disks[0].BusType -eq 'USB' -and $disks[0].Model.Trim() -eq 'QEMU HARDDISK'
+$nvme = $disks[0].BusType -eq 'NVMe' -and $disks[0].Model -eq 'QEMU NVMe Ctrl'
+if (!($usb -or $nvme) -or
         $disks[0].IsBoot -or $disks[0].IsSystem) {{ throw 'Profile disk identity is ambiguous' }}
 $disk = $disks[0]
 if (!$disk.IsOffline) {{

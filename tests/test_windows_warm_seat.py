@@ -255,6 +255,38 @@ class WarmMultiGameTests(TestCase):
             self.assertEqual(blockdev.args[2]["file"]["filename"], str(library.image))
             self.assertTrue(qmp.call_args_list[1].args[2]["removable"])
 
+    def test_warm_library_attaches_as_nvme_when_a_storage_port_is_configured(self):
+        with TemporaryDirectory() as directory:
+            base = Path(directory) / "gta.qcow2"
+            base.touch()
+            base.chmod(0o444)
+            image = {
+                "format": "qcow2",
+                "virtual-size": 138000000000,
+                "format-specific": {"data": {"corrupt": False}},
+            }
+            qmp = Mock()
+            with patch("windows_warm_runtime.subprocess.check_output",
+                       return_value=json.dumps(image).encode()), \
+                    patch("windows_warm_runtime.subprocess.run"), \
+                    patch("windows_warm_runtime.os.chown"), \
+                    patch.object(Path, "chmod"):
+                library = WindowsWarmLibrary(
+                    Path(directory) / "qmp.sock", Path(directory) / "agent.sock",
+                    base, app_id=271590, writable=True, workspace=Path(directory),
+                    bus="warm-library", qemu_uid=123, qemu_gid=456,
+                    verify_owner=Mock(), qmp=qmp)
+                library.attach()
+
+            self.assertEqual(
+                [entry.args[1] for entry in qmp.call_args_list],
+                ["blockdev-add", "device_add"],
+            )
+            controller = qmp.call_args_list[1].args[2]
+            self.assertEqual((controller["driver"], controller["bus"]),
+                             ("nvme", "warm-library"))
+            self.assertEqual(controller["drive"], library.node)
+
     def test_warm_lease_binds_profile_and_hotplugs_the_selected_game(self):
         runtime = SimpleNamespace(
             sockets=Path("/unused"), directory=Path("/unused"), active_session=None)
@@ -296,7 +328,7 @@ class WarmMultiGameTests(TestCase):
     def test_cs2_warm_guest_uses_the_portable_steam_and_writable_overlay(self):
         runtime = Mock()
         sender = Mock()
-        sender.mount_library.return_value = True
+        sender.mount_standard_library.return_value = True
         interactive = Mock()
         interactive.start_steam.return_value = True
         game = {
@@ -314,9 +346,34 @@ class WarmMultiGameTests(TestCase):
 
         self.assertTrue(lease.prepare())
         sender.install_capture_scripts.assert_called_once_with()
-        sender.mount_library.assert_called_once_with(
-            "27045800", executable_sha256="a" * 64)
+        sender.mount_standard_library.assert_called_once_with(
+            "27045800", "a" * 64)
         interactive.start_steam.assert_called_once_with(runtime)
 
         sender.launch_authenticated_game.return_value = "CS2_LAUNCH_DISPATCHED"
+        self.assertTrue(lease.launch_game())
+
+    def test_standard_catalog_game_uses_its_own_reviewed_library(self):
+        runtime = Mock()
+        sender = Mock()
+        sender.mount_standard_library.return_value = True
+        sender.launch_authenticated_game.return_value = "STEAM_LAUNCH_DISPATCHED"
+        interactive = Mock()
+        interactive.start_steam.return_value = True
+        game = {
+            "library": Path("/game/rdr2.qcow2"),
+            "build": "13773296",
+            "executable_sha256": "b" * 64,
+            "writable": True,
+        }
+        host = SimpleNamespace(
+            runtime=runtime, egress=IPv4Network("172.31.22.0/30"), games={1174180: game})
+        lease = _CS2CustomerLease(
+            host, uuid4(), 1, "pcg-client", False, app_id=1174180)
+        lease.sender = sender
+        lease.interactive = interactive
+
+        self.assertTrue(lease.prepare())
+        sender.mount_standard_library.assert_called_once_with(
+            "13773296", "b" * 64)
         self.assertTrue(lease.launch_game())
