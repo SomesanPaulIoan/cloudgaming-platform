@@ -2,8 +2,8 @@
 
 ## Scor general
 
-**57/100 — NO-GO**, scor expert ponderat după deployment-ul din
-2026-12-04. Scorul inițial din audit a fost 38/100. Scorul rămâne orientativ,
+**63/100 — NO-GO**, scor expert ponderat după verificările din
+2026-12-05. Scorul inițial din audit a fost 38/100. Scorul rămâne orientativ,
 nu o măsurătoare științifică independentă.
 
 Scorul este ponderat. O problemă P0 blochează lansarea indiferent de medie.
@@ -25,44 +25,43 @@ Un scor mare nu compensează un P0 deschis.
 
 | Categorie | Scor | Greutate | Justificare principală |
 |---|---:|---:|---|
-| Infrastructură | 75 | 5 | 19/19 GPU active pe release curent; riscuri PCIe/AER rămân urmărite |
-| Stabilitate | 60 | 6 | 5 cicluri VM fără pierdere permanentă; streaming WAN nevalidat |
+| Infrastructură | 70 | 5 | hardware prezent; 5 sloturi Rig 2 blocate de licența Windows |
+| Stabilitate | 65 | 6 | watchdog/licență fail-closed; streaming WAN curent nevalidat |
 | Performanță | 50 | 5 | randare/captură bune; WAN curent nemăsurat |
-| Streaming | 55 | 5 | sender și SDP bune; primul cadru extern încă nedovedit |
+| Streaming | 50 | 5 | corecția TURN este testată software; relay-ul real este blocat |
 | Timpi de pornire | 45 | 5 | warm prep 75,85 s; time-to-play final nedovedit |
-| Rețea | 45 | 4 | direct UDP proiectat; TURN și test extern independent lipsesc |
+| Rețea | 55 | 4 | UDP direct bun; URI TURN corectat, relay-ul real nevalidat |
 | Rezervări | 75 | 4 | scheduling, buffer, retry și overlap testate |
 | Scheduler | 78 | 4 | alocare atomică, waitlist și capacitate dinamică |
-| Recuperare automată | 60 | 4 | quarantine/reconcile/recovery implementate; chaos real parțial |
-| Monitorizare | 65 | 4 | dashboard, startup metrics și monitor extern pe Rig 4 |
-| Alertare | 75 | 3 | email TEST livrat și monitor independent pe Rig 4 |
+| Recuperare automată | 65 | 4 | quarantine/reconcile/recovery și licență fail-closed |
+| Monitorizare | 88 | 4 | Hostinger independent, backup heartbeat și dashboard |
+| Alertare | 90 | 3 | debounce, corelare, dedup, reminder și recovery testate |
 | Plăți | 68 | 5 | pipeline solid; o singură tranzacție live |
 | Facturare | 74 | 3 | GAM funcțional; reconciliere/review manual |
-| Compensare | 82 | 4 | 5 utilizatori verificați, 60 min fiecare, idempotent |
+| Compensare | 80 | 4 | 5 utilizatori verificați, 60 min fiecare, idempotent |
 | Securitate | 60 | 8 | auth fail-closed, RBAC și izolare; scanare/CVE și AppLocker de finalizat |
 | Izolarea utilizatorilor | 50 | 7 | profiluri separate; A→B→A nedovedit |
 | Salvări | 55 | 4 | GTA versionat; backup și alte jocuri incomplete |
-| UI/UX | 78 | 3 | dashboard responsive, artwork real, loading dedicat |
+| UI/UX | 80 | 3 | homepage premium verificată vizual; loading-urile reale rămân |
 | Texte | 90 | 3 | copy public fără pilot/beta/test |
-| Suport | 45 | 3 | contact și compensare; proces/SLA nesemnat |
-| Backup | 35 | 4 | backup local verificat; copie off-host lipsește |
-| Disaster recovery | 25 | 4 | restore local PASS; restore off-host lipsește |
+| Suport | 50 | 3 | contact și compensare; proces/SLA nesemnat |
+| Backup | 80 | 4 | backup orar criptat off-host și checksum verificat |
+| Disaster recovery | 70 | 4 | restore off-host PASS; cheia privată trebuie păstrată offline |
 | Scalabilitate | 50 | 3 | dinamicitate implementată; onboarding și 19 sesiuni lipsesc |
 | Pregătire juridică | 25 | 6 | ToS pregătit; licențele nu sunt validate |
 | Pregătire comercială | 60 | 5 | acces și compensare active; streaming extern nevalidat |
 
-Media ponderată: **56,86/100**.
+Media ponderată: **62,80/100**, afișată conservator ca **63/100**.
 
 ## Blocking flags
 
 Următoarele sunt hard blockers independent de scor:
 
-1. primul cadru end-to-end pe o rețea WAN independentă nu este dovedit;
-2. A→B→A cu Steam/profil/salvare/token nu este dovedit;
-3. backup-ul criptat off-host și restore-ul complet lipsesc;
-4. licențele Windows/NVIDIA/Steam/Rockstar/GTA/CS2 nu sunt validate;
-5. monitorul extern rulează pe Rig 4, dar nu există redundanță în afara
-   rețelei CloudGaming;
+1. licența Windows Evaluation este expirată; 5 GPU-uri sunt fail-closed;
+2. primul cadru end-to-end pe release-ul curent și pe o rețea WAN independentă nu este dovedit;
+3. A→B→A cu Steam/profil/salvare/token nu este dovedit;
+4. release-ul și scanarea CVE nu sunt încă aplicate pe Rig 1/3/4 din cauza SSH;
+5. licențele Windows/NVIDIA/Steam/Rockstar/GTA/CS2 nu sunt validate;
 6. nu s-a executat fereastra de 19 sesiuni comerciale simultane.
 
 ## Stare implementare
