@@ -12,9 +12,11 @@ async def relay(transport, endpoint):
     async def probe(reader, writer):
         nonlocal active_writer
         if active_writer is not None:
-            writer.close()
-            await writer.wait_closed()
-            return
+            if not active_writer.is_closing():
+                writer.close()
+                await writer.wait_closed()
+                return
+            active_writer = None
         active_writer = writer
         try:
             while data := await reader.read(65536):
@@ -23,7 +25,8 @@ async def relay(transport, endpoint):
         except (ConnectionError, OSError):
             pass
         finally:
-            active_writer = None
+            if active_writer is writer:
+                active_writer = None
             writer.close()
             await writer.wait_closed()
 

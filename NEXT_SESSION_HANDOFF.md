@@ -1,19 +1,20 @@
 # CloudGaming.ro — Session Handoff
 
-Data: `2026-12-05`. Scop: serviciu comercial de cloud gaming în browser,
-Windows 11 Pro pe KVM/VFIO, fără pilot/beta. Nu există încă aprobare GO.
+Data: `2026-12-05 10:30 UTC`. Scop: serviciu comercial de cloud gaming în
+browser, Windows 11 Pro pe KVM/VFIO, fără pilot/beta. Nu există încă aprobare GO.
 
 ## Starea esențială
 
-- Toate cele 19 VM-uri rulează încă vechea imagine `Windows 11 Enterprise
-  LTSC Evaluation`, build 26100.
-- Toate au `LicenseStatus=5`, `GracePeriodRemaining=0` și sunt carantinate
-  de release-ul curent. Capacitatea comercială este **0/19**.
-- Migrarea la Windows 11 Pro a fost începută, dar oprită de fondator înainte
-  de instalarea Windows. **0 VM-uri sunt migrate.**
-- Builderul a fost oprit forțat; discul parțial are ~194 KB și nu conține un OS.
-  Nu există migrare/configurație incompletă activă.
-- `warm01` a fost repornit pe imaginea veche. Nu există sesiuni active.
+- Există un golden Windows 11 Pro construit și verificat hardware, dar nu este
+  încă integrat în worker sau în capacitatea comercială.
+- Toate cele 19 VM-uri de producție rulează încă vechea imagine `Windows 11
+  Enterprise LTSC Evaluation`, build 26100, și rămân carantinate cu
+  `LicenseStatus=5`, `GracePeriodRemaining=0`. Capacitatea comercială este
+  **0/19**; **0/19 sloturi de producție sunt migrate**.
+- Flota a revenit complet după build: 19/19 workeri activi, heartbeat proaspăt,
+  0 sesiuni active. Sloturile `warm01` și `warm82`, oprite temporar pentru GPU
+  și memorie, au fost repornite.
+- Nu există builder, QEMU QA sau relay QA rămas activ.
 
 ## Decizii obligatorii ale fondatorului
 
@@ -100,27 +101,43 @@ Toate VM-urile au 8 vCPU, 16 GiB RAM și disc virtual de 96 GiB. Serviciile
 worker sunt `pcg-v2-windows-catalog@warm-rigN-<slot>.service`, respectiv
 `warm01`, `warm81`, `warm82`, `warmc1`, `warmc2` pe Rig 2.
 
-## Windows 11 Pro — stare migrare
+## Windows 11 Pro — golden construit
 
 - ISO oficial Microsoft descărcat:
   `runtime/windows-media/windows11-pro-26h2-ro-ro.iso`
 - Ediție: `Windows 11 Pro`, index 5, build `26300.9457`, limbă `ro-RO`.
 - SHA-256 ISO:
   `f29eb5d997a7822ad8e7d6af2b9d23c9484ac86bdfd17f61cb287797cda66b13`.
-- Suportul de instalare este reproductibil, dar answer media generată, parola
-  temporară și discul parțial au fost eliminate la oprirea sigură. Se
-  regenerează cu `build-answer-media.py`; nu există credențiale rămase.
-- Tooling adăugat: `scripts/download-win11-iso.py`,
-  `scripts/win11pro/Autounattend.xml`,
-  `scripts/win11pro/FirstBoot.ps1`,
-  `scripts/win11pro/build-answer-media.py`.
-- `scripts/boot-windows-qa-installer.py` acceptă acum
-  `--windows-sha256` și `--answer-image`.
-- Instalarea a ajuns numai la pornirea setup-ului și a fost oprită de fondator.
-- Workspace-ul parțial `/var/tmp/pcg-win11pro-golden-20261205` a fost eliminat.
+- Golden: `runtime/win11pro-golden-20261205/windows.qcow2`, QCOW2 virtual
+  96 GiB, 36 GiB alocați.
+- Tooling și handoff: tag
+  `production-hardening-20261205-r12-win11pro-golden`.
+- SHA-256 imagine:
+  `302a048cee63d85e751ff17bc858e80e7063f84107d0ed89d51a7895d92a889d`.
+  `qemu-img check` nu a găsit erori.
+- `Get-ItemProperty ... CurrentVersion` raportează `EditionID=Professional`,
+  `DisplayVersion=26H2`, `CurrentBuild=26300`, `UBR=9457`. Eticheta legacy
+  `ProductName=Windows 10 Pro` nu schimbă ediția.
+- Licența este separată: `RETAIL`, `LicenseStatus=5`,
+  `GracePeriodRemaining=0`. Golden-ul este tehnic Pro, dar **nu este eligibil
+  comercial** până la activare.
+- FirstBoot a instalat Steam, Sunshine, GStreamer, VC++ și a copiat pachetele
+  aprobate. Markerul `windows-11-pro-bootstrap.ready` este prezent.
+- NVIDIA `621.40` este instalat pe RTX 4090; `nvidia-smi` vede 24.564 MiB și
+  driverul `621.40`. NVENC a codat 120 cadre 1080p în 8,97 s, iar
+  `webrtcsink=true`. D3D11 și D3D12 au inițializat pe adaptorul NVIDIA.
+- QGA, audio NVIDIA/HD Audio, tastatura și input-ul HID au fost verificate.
+- Buildul folosește acum answer disk FAT32 cu MBR și un floppy separat pentru
+  `Autounattend.xml`, deoarece WinPE enumera prea târziu discul USB. Cheia
+  generică Microsoft selectează ediția Pro și nu activează licența.
+- Answer media, fișierul host-side cu parola în clar, task-urile QA și
+  fișierele de test au fost eliminate. Contul local `pcgbuild` rămâne în imagine
+  până la pregătirea seat-ului comercial. Regenerarea answer media este
+  reproductibilă cu `scripts/win11pro/build-answer-media.py`.
 
-Nu s-a instalat Windows Pro, NVIDIA driver, Steam sau jocuri pe imaginea nouă.
-Nu s-a schimbat configurația workerilor către Pro.
+Golden-ul trebuie încă pregătit ca seat comercial (conturile workerului,
+tasks, profiluri și overlays) și calificat într-un singur slot înainte de
+propagarea pe celelalte 18.
 
 ## Rollback pregătit
 
@@ -169,14 +186,17 @@ calificat pe toate cele 19 sloturi.
 
 1. Toate VM-urile sunt Enterprise Evaluation expirat. Este necesar Windows 11
    Pro licențiat pentru hosting comercial, fără activatoare.
-2. Migrarea Pro este doar pregătită, nu executată.
-3. Nu există teste curente gameplay/TURN/WAN pe release-ul curent.
+2. Golden-ul Pro este construit, dar nu este integrat în worker și nu există
+   încă VM de producție migrată.
+3. Nu există teste gameplay/TURN/WAN pe golden-ul Pro și licența îl menține
+   carantinat.
 4. A→B→A cu Steam/profil/salvare/token și AppLocker/Assigned Access trebuie
    validate pe Pro.
 5. Drepturile Windows/NVIDIA/Steam/Rockstar/GTA/CS2/artwork nu sunt confirmate
    juridic.
-6. Startup-ul măsurat anterior rămâne ~177 s până la primul cadru; cleanup-ul
-   ~100,59 s. Nu există rezultat „după migrare”.
+6. Startup-ul măsurat anterior rămâne ~177 s până la primul cadru. Cleanup-ul
+   a fost redus în cod prin timeout grațios 4 s și detach bibliotecă în paralel
+   cu schimbarea consolei; nu există încă o remăsurare hardware pe Pro.
 7. TURN sender URL a fost corectat la `timestamp%3Asession:credential`, dar
    forced-relay nu a fost validat hardware.
 8. GPU-ul Rig 2 `4d894d9b…` a raportat 83,3 °C sub mining; monitorizare
@@ -185,28 +205,29 @@ calificat pe toate cele 19 sloturi.
 ## Teste și benchmark-uri
 
 - Control plane/alertare: **28 teste OK**.
-- Runtime Windows țintit: **32 teste OK, 2 omise**.
+- Runtime Windows țintit în această sesiune: **37 teste OK**, inclusiv
+  cleanup, QEMU, storage, licență și relay QGA.
 - Player browser: **15/15 OK**.
 - `pip-audit`: fără vulnerabilități cunoscute în requirements.
-- Ultima probă streaming validă înainte de blocaj: H.264 1080p, Opus,
+- Golden Pro: Windows Setup, FirstBoot, QGA, NVIDIA, NVENC și D3D11/D3D12
+  validate.
+- Ultima probă streaming de producție validă rămâne H.264 1080p, Opus,
   ICE RTT ~32 ms, packet loss 0.
-- Ultimul first frame GTA: 177,2 s; cleanup 100,59 s.
-- Proba headless a raportat 24 cadre abandonate cumulat; nu este validare
-  reprezentativă pentru Mac/WAN.
+- Ultimul first frame GTA pe Enterprise a fost 177,2 s; cleanup-ul măsurat
+  înainte de optimizările curente a fost 89–90 s.
 
 ## Următoarele acțiuni, în ordine
 
 1. Confirmă și obține licența Windows 11 Pro potrivită pentru VM-uri comerciale.
-2. Continuă buildul Pro din `runtime/win11pro-golden-20261205` sau recreează
-   workspace-ul curat; nu porni de pe discul parțial de 194 KB.
-3. Finalizează `FirstBoot.ps1`, verifică ediția `Professional`, statusul
-   licenței separat de sănătatea tehnică și QGA.
-4. Instalează NVIDIA pe imaginea Pro folosind GPU-ul dedicat și validează
-   NVENC, display, input și audio.
-5. Rulează o singură VM canary și apoi propagă imaginea golden pe celelalte
-   hosturi, păstrând bibliotecile/profilurile existente.
-6. După licențiere și Pro, reia testele WAN/TURN/input-to-display, A→B→A,
-   startup/cleanup și toate cele 19 sloturi.
+2. Pregătește golden-ul ca seat canary pentru worker, păstrând rollback-ul și
+   bibliotecile/profilurile existente; validează QGA, catalogul și isolation.
+3. Rulează canary-ul Pro cu licența validă și remăsoară startup/cleanup,
+   NVENC, input/audio și first frame.
+4. Propagă numai după canary pe celelalte hosturi, un slot pe rând, apoi
+   validează toate cele 19.
+5. Reia WAN/TURN forced-relay, input-to-display și A→B→A pe Pro.
+6. Menține backup-ul extern verificat după fiecare schimbare de infrastructură
+   și finalizează blocajele comerciale/juridice.
 
 ## Referințe
 

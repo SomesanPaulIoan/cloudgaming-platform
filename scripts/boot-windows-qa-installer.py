@@ -89,7 +89,8 @@ def qa_uplink(*, client_build=False):
 
 def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=False,
         guest_devices=False, vfio_slot_01=False, seat_release=None, hyperv_clock=False, client_build=False,
-        readonly_library=None, vfio_bdf=None, windows_sha256=None, answer_image=None):
+        readonly_library=None, vfio_bdf=None, windows_sha256=None, answer_image=None,
+        unattend_image=None):
     if socket.gethostname().split(".")[0] != RIG or os.getuid() == 0:
         raise RuntimeError("Use the unprivileged development account on Rig 2")
     if vfio_bdf is not None:
@@ -115,6 +116,13 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
         if (not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.getuid()
                 or metadata.st_mode & 0o077):
             raise ValueError("Expected a private FAT answer image")
+    unattend = None
+    if unattend_image is not None:
+        unattend = Path(unattend_image).resolve(strict=True)
+        metadata = unattend.lstat()
+        if (not stat.S_ISREG(metadata.st_mode) or metadata.st_uid != os.getuid()
+                or metadata.st_mode & 0o077):
+            raise ValueError("Expected a private unattend floppy image")
     if not resume:
         workspace.mkdir(mode=0o700)
     workspace = workspace.resolve(strict=True)
@@ -255,6 +263,12 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
                     "-drive", f"if=none,id=answer,format=raw,readonly=on,file={answer}",
                     "-device", "usb-storage,id=answer-disk,drive=answer,bus=pcg-usb.0,serial=PCGBUILD",
                 ]
+            if unattend is not None:
+                devices += [
+                    "-drive", f"if=none,id=unattend,format=raw,readonly=on,file={unattend}",
+                    "-device", "isa-fdc,id=fdc",
+                    "-device", "floppy,drive=unattend,bus=fdc.0,unit=0",
+                ]
             launcher = ["sudo", "-n", "-u", PASSWORDLESS_QEMU_USER, "-g", "kvm"]
             if vfio_slot_01:
                 launcher = ["prlimit", "--memlock=19327352832:19327352832", "--",
@@ -336,6 +350,7 @@ if __name__ == "__main__":
     cli.add_argument("--readonly-library", type=Path)
     cli.add_argument("--windows-sha256")
     cli.add_argument("--answer-image", type=Path)
+    cli.add_argument("--unattend-image", type=Path)
     cli.add_argument("--seat-release", nargs=4, metavar=("ROOT", "SESSION", "WINDOWS", "GAMES"))
     signal.signal(signal.SIGTERM,interrupted)
     raise SystemExit(run(**vars(cli.parse_args())))

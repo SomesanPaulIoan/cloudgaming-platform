@@ -83,6 +83,11 @@
         <AcceptEula>true</AcceptEula>
         <FullName>CloudGaming</FullName>
         <Organization>CloudGaming.ro</Organization>
+        <!-- Public generic setup key. It selects Windows 11 Pro and does not activate it. -->
+        <ProductKey>
+          <Key>VK7JG-NPHTM-C97JM-9MPGT-3V66T</Key>
+          <WillShowUI>Never</WillShowUI>
+        </ProductKey>
       </UserData>
     </component>
   </settings>

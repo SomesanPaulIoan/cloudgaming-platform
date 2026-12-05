@@ -1,33 +1,37 @@
 # CloudGaming.ro — Implementation Progress
 
-Ultima actualizare: **2026-12-05 09:08 UTC**
+Ultima actualizare: **2026-12-05 10:30 UTC**
 
 ## Etapa curentă
 
-**Phase 7 — production qualification.** Primul cadru video extern a fost
-dovedit pe Rig 2 cu browser Chrome verificat pe Hostinger. Verdictul rămâne
-**NO-GO** până la testarea A→B→A, backup off-host, aplicarea release-ului pe
-toate hosturile și validarea juridică/licențele.
+**Phase 7 — production qualification.** Golden-ul Windows 11 Pro este construit
+și calificat hardware. Verdictul rămâne **NO-GO** până la licențiere, integrarea
+canary în worker, testarea A→B→A/TURN/WAN și validarea juridică/comercială.
 
-## Tentativa Windows 11 Pro — oprită înainte de instalare
+## Golden Windows 11 Pro — construit și verificat
 
-Fondatorul a oprit explicit execuția în timpul primei porniri a builderului
-Windows 11 Pro. Nu s-a instalat niciun sistem de operare în imaginea nouă și
-nicio VM nu a fost migrată.
+Instalarea a fost reluată și finalizată pe un workspace izolat, fără GPU în
+faza de setup. Answer disk-ul a fost corectat la FAT32 într-o partiție MBR;
+`Autounattend.xml` este livrat pe floppy pentru ca WinPE să îl vadă înainte de
+enumerarea USB.
 
-Starea sigură restaurată:
+Rezultate:
 
-- builderul QEMU, swtpm și procesele auxiliare au fost oprite;
-- `warm01` rulează din nou pe imaginea golden Enterprise existentă;
-- toate cele 19 heartbeat-uri sunt proaspete;
-- toate cele 19 sloturi rămân `fault` numai din cauza licenței Evaluation;
-- fereastra globală de mentenanță a fost închisă;
-- nu există sesiuni active;
-- backupurile golden Enterprise au fost păstrate pe toate cele patru riguri.
+- ediție `Professional`, build `26300.9457`, limbă `ro-RO`;
+- licență `RETAIL`, `LicenseStatus=5`, `GracePeriodRemaining=0`, deci
+  neeligibil comercial până la activare;
+- FirstBoot, Steam, Sunshine, GStreamer, VC++ și QGA verificate;
+- NVIDIA `621.40` instalat pe RTX 4090; NVENC 120 cadre 1080p în 8,97 s;
+- `webrtcsink=true`, D3D11/D3D12 inițializate, audio și input HID prezente;
+- QCOW2 96 GiB virtual / 36 GiB alocat, `qemu-img check` fără erori;
+- SHA-256:
+  `302a048cee63d85e751ff17bc858e80e7063f84107d0ed89d51a7895d92a889d`.
 
-ISO-ul oficial Microsoft Windows 11 Pro și suportul de instalare au fost
-pregătite și verificate, dar nu se consideră rezultat de migrare. Detaliile
-și pașii de continuare sunt în `NEXT_SESSION_HANDOFF.md`.
+Workspace: `runtime/win11pro-golden-20261205`. Answer media, fișierul host-side
+cu parola în clar și task-urile QA au fost eliminate; contul local `pcgbuild`
+rămâne până la pregătirea seat-ului comercial. Golden-ul nu este încă integrat
+în worker; toate cele 19 sloturi de producție rulează în continuare Enterprise
+Evaluation și rămân `fault` cu capacitate comercială `0/19`.
 
 ## Investigarea alertelor din noaptea 4–5 decembrie
 
@@ -182,6 +186,19 @@ eșec, dar rămâne peste obiectivul de 60 s. Defalcarea ultimei probe:
 | Rețea | 0,18 s |
 | Total | 89,04 s |
 
+După această măsurare, cleanup-ul a primit trei optimizări fără a slăbi
+checkpoint-ul:
+
+- închiderea grațioasă GTA așteaptă 4 s, nu 12 s; salvarea activă se face
+  înainte de force-close;
+- detach-ul bibliotecii prin QMP rulează în paralel cu schimbarea consolei prin
+  QGA, ambele cu join garantat;
+- relay-ul QGA recuperează un writer închis în loc să blocheze următoarele
+  probe.
+
+Suitele țintite trec, dar noul total cleanup trebuie remăsurat pe Pro după
+licențiere și integrarea canary.
+
 Testele de stabilitate nu se repetă artificial. VM-urile rămân pornite și
 monitorizarea continuă.
 
@@ -265,6 +282,10 @@ automat niciun cont necunoscut. Cele 5 aprobări istorice au fost păstrate.
 |---|---|
 | Control plane, bază PostgreSQL nouă | **125 teste OK, 15 omise** |
 | Windows catalog/player targeted suite | **29 teste OK, 1 omis** |
+| Windows cleanup/QEMU/storage/licență/warm seat | **36 teste OK** |
+| Relay QGA cu reconectare | **1 test OK** |
+| Golden Windows 11 Pro, `qemu-img check` | **PASS**, fără erori |
+| NVIDIA NVENC 1080p, 120 cadre | **PASS**, 8,97 s, `webrtcsink=true` |
 | Profile replication | **1 test OK** |
 | VFIORecoveryTests pe worktree-ul de producție | **3 teste OK** |
 | Compensare pentru 5 utilizatori | **PASS**, 5 claim-uri × 3600 secunde |
@@ -424,12 +445,11 @@ incidente după lansare.
 
 ## Următoarele acțiuni
 
-1. Restabilește accesul SSH către Rig 1, 3 şi 4 şi aplică pachetul `2205Z`
-   după verificarea SHA-256 pe fiecare host.
-2. Restabilește Rig 4 şi confirmă revenirea automată a celor cinci sloturi şi
-   trimiterea notificării de rezolvare.
-3. Rulează A→B→A pe același rig și pe alt rig.
-4. Configurează storage off-host criptat și testează restore.
-5. Rezolvă incidentele sintetice şi păstrează dashboard-ul operațional curat.
-6. Finalizează validarea juridică şi licențele.
-7. Repetă scorecard-ul numai pe dovezi noi.
+1. Obține și activează licențele Windows 11 Pro pentru hosting comercial.
+2. Pregătește golden-ul ca seat canary pentru worker și validează-l pe un
+   singur slot, păstrând rollback-ul și profilurile/bibliotecile.
+3. Remăsoară startup/cleanup, NVENC, audio, input și first frame pe Pro.
+4. Propagă Pro pe celelalte 18 sloturi numai după canary.
+5. Validează WAN forced-relay, latența input-to-display și A→B→A.
+6. Menține backup-ul extern verificat și finalizează blocajele juridice,
+   comerciale și de licențiere.

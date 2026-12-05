@@ -1,4 +1,5 @@
 """Bind a catalog lease to an already-running Windows seat and its network."""
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from datetime import datetime, timezone
 import json
@@ -371,16 +372,29 @@ class WindowsWarmLease:
                 self.session, self.account, self.username, self.setup, self.app_id) is not True:
             return False
         guest_closed = monotonic()
-        if self.library_attached:
-            self.library.detach()
-            self.library_attached = False
-        library_detached = monotonic()
-        if self.console_switch_started:
-            self.volume.switch_console(self.username, host.idle_username, portable_target=False)
-            if self.steam_selected:
-                self.volume.set_portable_steam(enabled=False, username=self.username)
+        # QMP library detach and QGA console release are independent. The
+        # executor is joined even on failure, so neither path leaks a thread.
+        with ThreadPoolExecutor(max_workers=2) as parallel:
+            detach = (parallel.submit(self.library.detach)
+                      if self.library_attached else None)
+
+            def switch_and_release():
+                if self.console_switch_started:
+                    self.volume.switch_console(self.username, host.idle_username,
+                                               portable_target=False)
+                    if self.steam_selected:
+                        self.volume.set_portable_steam(enabled=False, username=self.username)
+
+            switch = (parallel.submit(switch_and_release)
+                      if self.console_switch_started else None)
+            if detach is not None:
+                detach.result()
+                self.library_attached = False
+            if switch is not None:
+                switch.result()
                 self.steam_selected = False
-            self.console_switch_started = False
+                self.console_switch_started = False
+        library_detached = monotonic()
         console_switched = monotonic()
         if self.profile_bound:
             self.volume.bind_user_profile(self.username, bind=False)

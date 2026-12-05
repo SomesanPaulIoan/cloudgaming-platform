@@ -73,7 +73,7 @@ def main():
     owner = pwd.getpwuid(ROOT.stat().st_uid).pw_name
     argv = sys.argv[1:]
     slot = "01"
-    if argv[:1] == ["--gpu-slot"] and len(argv) >= 3:
+    if argv[:1] == ["--gpu-slot"] and len(argv) >= 2:
         slot, argv = argv[1], argv[2:]
     bdf = f"0000:{slot}:00.0"
     selected = RIG_SLOTS["rig2"].get(bdf)

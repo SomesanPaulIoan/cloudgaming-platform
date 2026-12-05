@@ -35,6 +35,6 @@ if ($ForceClose) {
 } else {
     $null = $game.CloseMainWindow()
 }
-if (!$game.WaitForExit(12000)) {
+if (!$game.WaitForExit(4000)) {
     exit 42
 }

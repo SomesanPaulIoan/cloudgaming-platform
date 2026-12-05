@@ -45,6 +45,15 @@ def main():
     (args.output.parent / "FirstBoot.ps1").write_bytes(
         (ROOT / "scripts/win11pro/FirstBoot.ps1").read_bytes())
     (args.output.parent / "FirstBoot.ps1").chmod(0o600)
+    unattend_floppy = args.output.with_suffix(".floppy")
+    with unattend_floppy.open("wb") as target:
+        target.truncate(1440 * 1024)
+    subprocess.run(["mkfs.vfat", "-F", "12", "-n", "PCGUNATT",
+                    str(unattend_floppy), "1440"],
+                   check=True, stdout=subprocess.DEVNULL)
+    subprocess.run(["mcopy", "-i", str(unattend_floppy),
+                    str(args.output.parent / "Autounattend.xml"), "::/"], check=True)
+    unattend_floppy.chmod(0o600)
 
     manifest = ROOT / "runtime/windows-packages/packages.json"
     firstboot_path = args.output.parent / "FirstBoot.ps1"
@@ -57,22 +66,30 @@ def main():
         args.output.unlink()
     with args.output.open("wb") as target:
         target.truncate(4 * 1024**3)
-    subprocess.run(["mkfs.vfat", "-F", "32", "-n", "PCGBUILD", str(args.output)],
+    # WinPE enumerates a partitioned USB disk reliably; a bare FAT superfloppy
+    # is visible as a disk but receives no volume letter.
+    subprocess.run(["sfdisk", str(args.output)], check=True, text=True, input=(
+        "label: dos\n"
+        "start=2048, type=c, bootable\n"
+    ))
+    subprocess.run(["mkfs.vfat", "-F", "32", "-n", "PCGBUILD",
+                    "--offset=2048", str(args.output)],
                    check=True, stdout=subprocess.DEVNULL)
+    partition = f"{args.output}@@1M"
     for directory in ("guest", "guest/windows", "packages"):
-        subprocess.run(["mmd", "-i", str(args.output), f"::/{directory}"], check=True)
-    subprocess.run(["mcopy", "-i", str(args.output),
+        subprocess.run(["mmd", "-i", partition, f"::/{directory}"], check=True)
+    subprocess.run(["mcopy", "-i", partition,
                     str(args.output.parent / "Autounattend.xml"), "::/"], check=True)
-    subprocess.run(["mcopy", "-i", str(args.output),
+    subprocess.run(["mcopy", "-i", partition,
                     str(firstboot_path), "::/"], check=True)
     args.output.chmod(0o600)
     for source in sorted((ROOT / "guest/windows").iterdir()):
         if source.is_file():
-            subprocess.run(["mcopy", "-i", str(args.output), str(source),
+            subprocess.run(["mcopy", "-i", partition, str(source),
                             "::/guest/windows/"], check=True)
     for source in sorted((ROOT / "runtime/windows-packages").iterdir()):
         if source.is_file():
-            subprocess.run(["mcopy", "-i", str(args.output), str(source),
+            subprocess.run(["mcopy", "-i", partition, str(source),
                             "::/packages/"], check=True)
     print(args.output)
     print(password_file)
