@@ -91,7 +91,7 @@ def sender_url(session, *, now=None):
     digest = hmac.new(settings.secret, usercombo.encode("ascii"), sha1).digest()
     credential = b64encode(digest).decode("ascii")
     return (
-        f"turn://{expires}:{quote(str(session), safe='')}:{quote(credential, safe='')}"
+        f"turn://{expires}%3A{quote(str(session), safe='')}:{quote(credential, safe='')}"
         f"@{settings.host}:{settings.listening_port}"
     )
 

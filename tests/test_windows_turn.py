@@ -68,7 +68,7 @@ a=candidate:3 1 udp 100 1.1.1.1 50002 typ host
         expected = b64encode(hmac.new(SECRET, username.encode("ascii"), sha1).digest()).decode()
         self.assertEqual(
             uri,
-            "turn://1800000600:11111111-2222-3333-4444-555555555555:"
+            "turn://1800000600%3A11111111-2222-3333-4444-555555555555:"
             + expected.replace("+", "%2B").replace("/", "%2F").replace("=", "%3D")
             + "@31.97.46.227:27050",
         )

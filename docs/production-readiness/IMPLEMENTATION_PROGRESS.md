@@ -100,6 +100,13 @@ a fost declarată reușită. Ulterior s-a descoperit că workerii primeau
 fost repornit; proba finală rămâne obligatorie înainte de închiderea
 fallback-ului.
 
+Ulterior, `gst-inspect-1.0 webrtcbin` a confirmat cerința ca separatorul din
+username-ul REST `timestamp:session` să fie escapate. URI-ul senderului folosea
+`:` literal și GStreamer interpreta greșit credentialele. Formatul a fost
+corectat la `timestamp%3Asession:credential`; testele componentei trec.
+Validarea reală forced-relay rămâne imposibilă până la instalarea unei licențe
+Windows valide.
+
 ## Startup și cleanup măsurate pe canary
 
 GTA, `warm01`, Steam autentificat:
