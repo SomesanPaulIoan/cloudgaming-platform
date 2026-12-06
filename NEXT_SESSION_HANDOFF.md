@@ -32,14 +32,21 @@ The Warframe delta remains SHA-256
 `af4efeb86ded345271b46440aac002199fe36ad209f57a2e71d3c21cc2a0e954`.
 
 The current Windows host runtime is
-`/opt/cloudgaming-windows-all-20261206T1647Z`, verified on Rig 1, Rig 2,
+`/opt/cloudgaming-windows-all-20261206T1750Z`, verified on Rig 1, Rig 2,
 Rig 3 and Rig 4 through
 `/opt/cloudgaming-windows-all-current`. Its `SHA256SUMS` SHA-256 is
-`12705b2a97f57da9b3919709f7a17179ddcb842c5d0acb5d6adc390298aa2f84`.
+`9fa5a561431ce8f000ff32459288c549c90173ebb4217974c377fc456f9dbe08`.
 This was a code-only update; the 771 GB game-library image was not retransmitted.
 It pins the BattlEye service start immediately before Steam dispatch and adds
 a signed Jun2010 CAB fallback for the two `d3dx9_43.dll` files. UAC remains
 enabled and customer accounts remain non-administrative.
+
+The runtime also arms the enrolled idle account through the LSA secret when
+Windows returns `session-N-token-error-1008`, reboots the permanent guest once,
+and verifies the resulting console token before allowing the slot to become
+idle. Rig 1 `b3` was recovered from the original `session-1-token-error-1008`
+state to `session-1-verified`; the profile was `C:\Users\pcg-idle`, loaded, with
+`Registry::HKEY_USERS\<idle SID>` present.
 
 A fresh War Thunder launch on Rig 3 then showed `BEService.exe` running as
 LocalSystem, plus `beac_wt_mlauncher.exe` and `aces_BE.exe` in the limited
