@@ -81,6 +81,29 @@ combined image and obsolete `windows-client-26100.qcow2` were removed after
 configuration and open-handle checks. Their SHA sidecars were retained.
 Canonical and rollback images were not touched.
 
+Final audit at `2026-12-06 13:02 UTC`:
+
+- `windows_catalog_slots` contains 19 rows; all are `idle`. Rig 1, Rig 2 and
+  Rig 3 are 4/4, 5/5 and 5/5 fresh. Rig 4 is 0/5 fresh and unreachable.
+- Seven online slots are already rolled to the 11-AppID runtime; the remaining
+  online slots have fresh six-AppID heartbeats and need the same rolling
+  restart. No fleet-wide restart was performed.
+- Rig 1 service state is 4/4 active, Rig 2 5/5 active, Rig 3 5/5 active.
+  `/opt/cloudgaming-windows-all-current` on all three points to
+  `20261206T1249Z`; `SHA256SUMS` is
+  `c53197bfef35acb57f857ade69b9af01999ab7e29dd302c6224f439c8c8fdac2`.
+- Free space is 401 GiB on Rig 2, 635 GiB on Rig 1 and 555 GiB on Rig 3.
+  Host GPU temperatures cannot be sampled with host `nvidia-smi` while the
+  GPUs are bound to VFIO; the active Rig 2 guest reported about 70.9 °C under
+  mining.
+- The public catalog code exposes 11 titles. The five new titles remain
+  unpublished as READY because only Dota passed a real gameplay run, and that
+  run was on Rig 2 only.
+- Targeted Windows suites passed 43 tests with one environment skip. The full
+  mixed suite had unrelated host-capacity/permission failures (root-owned
+  marker, insufficient test free space) and one pre-existing VFIO assertion;
+  no five-game launch suite is being reported as green.
+
 ## Starea esențială
 
 - Toate cele **19/19 VM-uri** rulează golden-ul `Windows 11 Pro`, build

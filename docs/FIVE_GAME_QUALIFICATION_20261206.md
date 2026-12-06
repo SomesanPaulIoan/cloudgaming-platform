@@ -82,3 +82,26 @@ surface so update/EULA/PLAY remains visible to the customer.
 Overwatch 2, PUBG, War Thunder and Warframe are installed and their manifests,
 payloads and executable hashes are verified. They are not READY until the same
 real gameplay, input, media, cleanup and mining-recovery gates pass.
+
+### Warframe observed blocker
+
+The no-UAC path was verified end to end through the signed Warframe launcher:
+the eight firewall rules existed before the customer start, EULA was no
+longer requested, the launcher showed `WARFRAME IS UP TO DATE!`, and PLAY
+started `Warframe.x64.exe` in the limited customer session.
+
+The first PLAY pass ran the launcher's silent content update. A second PLAY
+then launched the real client, but the updater had changed
+`Warframe.x64.exe` inside the session overlay:
+
+- approved canonical hash:
+  `728d0f44c80aca3d43262a84223168f389bc7ca9e5c5c9abbc5f8bcdfad126ad`
+- updated overlay hash:
+  `dae100202115919c89440c9ef320f691113ee8dcaf01205cbd180072c35aabdb`
+
+The process observer correctly rejected the changed executable. This is not a
+launch-governance bug; it means the canonical Warframe install is not actually
+up to date. The next build must run Warframe's signed updater against the
+download VM, wait for completion, commit that game overlay into the canonical
+image, replace the build/executable metadata, and redistribute the corrected
+library. Warframe remains blocked until then.
