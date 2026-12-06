@@ -3,6 +3,7 @@ from argparse import ArgumentParser
 from contextlib import ExitStack, contextmanager, nullcontext
 import fcntl
 import grp
+import hashlib
 from ipaddress import IPv4Network
 import json
 import logging
@@ -35,10 +36,12 @@ from windows_display import prepare_display
 from windows_profile_volume import WindowsPortableProfiles
 from windows_profile_sync import ReplicatedPortableProfiles
 from windows_qemu import WindowsQemuLauncher, WindowsResources, windows_worker
+from windows_save_qga import WindowsSaveQga, powershell, ready_agent
 from windows_sender import WindowsSender
 from windows_warm_bootstrap import (
     WindowsWarmBootstrap,
     install_idle_miner,
+    install_steam_client_service,
     install_windows_prerequisites,
 )
 from windows_warm_guest import WindowsWarmGuest
@@ -104,6 +107,55 @@ def trusted_catalog_asset(path, expected_sha256):
             or info.get("snapshots") or specific.get("corrupt")):
         raise RuntimeError("Expected a standalone immutable catalog QCOW2")
     return info
+
+
+def install_game_only_capture(runtime, spec):
+    """Install the reviewed WGC plugin into the permanent system overlay."""
+    source = trusted_file(spec["plugin"])
+    compiler_source = trusted_file(spec["compiler_source"])
+    expected = spec["sha256"].lower()
+    content = source.read_bytes()
+    compiler_content = compiler_source.read_bytes()
+    compiler_hash = hashlib.sha256(compiler_content).hexdigest()
+    if hashlib.sha256(content).hexdigest() != expected:
+        raise RuntimeError("The reviewed Game-Only capture plugin digest changed")
+    root = r"C:\Program Files\CloudGaming Game-Only Capture"
+    with ready_agent(runtime.sockets / "agent.sock", timeout=60) as send:
+        powershell(send, [
+            "-NoProfile", "-NonInteractive", "-Command",
+            f"$null=[IO.Directory]::CreateDirectory('{root}')",
+        ], timeout=30)
+        WindowsSaveQga._write(send, root + r"\gstd3d11.dll", content)
+        WindowsSaveQga._write(
+            send, root + r"\gstd3d11.sha256",
+            (expected + "\n").encode("ascii"),
+        )
+        customer = r"C:\Program Files\CloudGaming\Customer"
+        compiler_path = customer + r"\PilotGst.cs"
+        assembly_path = customer + rf"\PilotGst-{compiler_hash}.dll"
+        powershell(send, [
+            "-NoProfile", "-NonInteractive", "-Command",
+            f"$null=[IO.Directory]::CreateDirectory('{customer}')",
+        ], timeout=30)
+        WindowsSaveQga._write(send, compiler_path, compiler_content)
+        compiled = powershell(send, [
+            "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
+            "-Command",
+            f"$assembly='{assembly_path}'; "
+            f"if (!(Test-Path -LiteralPath $assembly -PathType Leaf)) {{ "
+            f"Add-Type -Path '{compiler_path}' -OutputAssembly $assembly -OutputType Library "
+            f"}}; if (!(Test-Path -LiteralPath $assembly -PathType Leaf)) {{ "
+            f"throw 'Assembly missing' }}; 'CAPTURE_ASSEMBLY_READY'",
+        ], timeout=300)
+        actual = powershell(send, [
+            "-NoProfile", "-NonInteractive", "-Command",
+            f"(Get-FileHash -LiteralPath '{root}\\gstd3d11.dll' "
+            "-Algorithm SHA256).Hash",
+        ], timeout=30).strip().lower()
+    if actual != expected:
+        raise RuntimeError("Windows did not install the reviewed Game-Only capture plugin")
+    if compiled != "CAPTURE_ASSEMBLY_READY":
+        raise RuntimeError("Windows did not compile the Game-Only capture assembly")
 
 
 def qemu_owns_workspace(workspace):
@@ -209,6 +261,8 @@ def run(configuration):
     slot_name = bdf[5:7]
     readonly_library = cfg.get("readonly_library") is True
     permanent = cfg.get("permanent")
+    steam_local_vdf = cfg.get("steam_local_vdf")
+    game_only_capture = cfg.get("game_only_capture")
     cs2 = cfg.get("cs2")
     additional_games = cfg.get("additional_games", {})
     if cs2 is not None and (
@@ -226,6 +280,21 @@ def run(configuration):
             or set(permanent) != {"machine", "idle_user", "miner_binary", "miner_config"}
             or not readonly_library or cfg.get("host_mining_between_leases") is not True):
         raise RuntimeError("Permanent Windows requires an explicit machine identity and rollback to host mining")
+    if steam_local_vdf is not None:
+        steam_local_vdf = trusted_file(steam_local_vdf, secret=True)
+        if not 1 <= steam_local_vdf.stat().st_size <= 64 * 1024:
+            raise RuntimeError("The Steam local state file has an invalid size")
+    if game_only_capture is not None:
+        if (not isinstance(game_only_capture, dict)
+                or set(game_only_capture) != {"plugin", "sha256", "compiler_source"}
+                or not isinstance(game_only_capture["sha256"], str)
+                or not re.fullmatch(r"[a-fA-F0-9]{64}", game_only_capture["sha256"])):
+            raise RuntimeError("The Game-Only capture plugin specification is invalid")
+        game_only_capture = {
+            "plugin": trusted_file(game_only_capture["plugin"]),
+            "sha256": game_only_capture["sha256"].lower(),
+            "compiler_source": trusted_file(game_only_capture["compiler_source"]),
+        }
     if slot_name != "01" and (cfg.get("qualified") is not True or not readonly_library):
         raise RuntimeError("Additional Windows slots require a qualified read-only library")
     gpu = PilotGPU(bdf, rig=rig, approved_boot=cfg.get("allow_boot_gpu") is True)
@@ -394,6 +463,7 @@ foreach ($setting in @('standby-timeout-ac', 'standby-timeout-dc',
                 if power != "C2_POWER_READY":
                     raise RuntimeError("The permanent Windows power policy was not confirmed")
                 install_windows_prerequisites(runtime)
+                install_steam_client_service(runtime)
                 if cfg.get("evaluation_required") is True:
                     license_state = sender.invoke(r"""
 function Get-TrialLicense {
@@ -415,6 +485,10 @@ if ($active.Count -ne 1) {
                         raise RuntimeError("The permanent Windows evaluation is unverified")
                     logging.info("Permanent Windows evaluation verified on %s (%s minutes remaining)",
                                  bdf, license_state.rsplit(":", 1)[1])
+                if game_only_capture is not None:
+                    install_game_only_capture(runtime, game_only_capture)
+                    logging.info(
+                        "Permanent Windows Game-Only capture plugin verified on %s", bdf)
                 prepare_display(runtime, cfg["display_assets"])
                 install_idle_miner(runtime, idle_user, miner_binary, miner_config)
                 logging.info("Permanent Windows display and Pearl configured on %s", bdf)
@@ -430,7 +504,10 @@ if ($active.Count -ne 1) {
                                           games=games, qemu_uid=identity.pw_uid,
                                           qemu_gid=qemu_gid, verify_owner=verify_owner,
                                           idle_username=idle_user, username=username,
-                                          ice_port_range=WEBRTC_UDP_PORT_RANGES[rig])
+                                          ice_port_range=WEBRTC_UDP_PORT_RANGES[rig],
+                                          portable_login_reboot=cfg.get("portable_login_reboot") is True,
+                                          repair_portable_profile=cfg.get("repair_portable_profile") is True,
+                                          steam_local_vdf=steam_local_vdf)
                 mining.start_idle(machine, 1)
                 return warm
 

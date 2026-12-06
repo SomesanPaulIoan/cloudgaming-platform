@@ -107,7 +107,7 @@ class WindowsProfileVolume:
         if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", username):
             raise ValueError("Expected a limited Windows profile account")
         self.verify_owner()
-        with ready_agent(self.agent_path, timeout=15) as send:
+        with ready_agent(self.agent_path, timeout=60) as send:
             result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
 $ErrorActionPreference='Stop'
 $user = Get-LocalUser -Name '{username}'
@@ -185,12 +185,30 @@ Set-Acl -LiteralPath $path -AclObject $acl
         action = "Bind" if bind else "Unbind"
         source = Path(__file__).with_name("guest") / "windows" / "Set-PortableSeatProfile.ps1"
         target = PureWindowsPath(r"C:\Program Files\CloudGaming\Customer") / source.name
-        with ready_agent(self.agent_path, timeout=15) as send:
+        with ready_agent(self.agent_path, timeout=30) as send:
             WindowsSaveQga._write(send, target, source.read_bytes())
             result = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
                 "-File", str(target), "-Action", action, "-SeatUser", username], timeout=30)
         if result != ("PORTABLE_PROFILE_BOUND" if bind else "PORTABLE_PROFILE_UNBOUND"):
             raise RuntimeError("Windows did not confirm the requested profile binding")
+
+    def repair_portable_profile(self, username):
+        """Re-seed an unusable portable profile from the initialized native one."""
+        if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", username):
+            raise ValueError("Invalid portable Windows profile user")
+        self.verify_owner()
+        assets = Path(__file__).with_name("guest") / "windows"
+        root = PureWindowsPath(r"C:\Program Files\CloudGaming\Customer")
+        script = root / "Repair-PortableSeatProfile.ps1"
+        with ready_agent(self.agent_path, timeout=60) as send:
+            for name in ("CustomerConsole.cs", script.name):
+                WindowsSaveQga._write(send, root / name, (assets / name).read_bytes())
+            result = powershell(send, [
+                "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
+                "-File", str(script), "-SeatUser", username,
+            ], timeout=600)
+        if result != "PORTABLE_PROFILE_RESEEDED":
+            raise RuntimeError("Windows did not reseed the portable profile")
 
     def verify_user_profile(self, username, *, portable=True):
         if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", username):
@@ -198,7 +216,7 @@ Set-Acl -LiteralPath $path -AclObject $acl
         profile_path = r"P:\Profile\Windows" if portable else (
             str(PureWindowsPath(r"C:\Users") / username))
         self.verify_owner()
-        with ready_agent(self.agent_path, timeout=15) as send:
+        with ready_agent(self.agent_path, timeout=30) as send:
             result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
 $ErrorActionPreference='Stop'
 $user = Get-LocalUser -Name '{username}'
@@ -213,18 +231,22 @@ if (!$profile.Loaded -or $profile.LocalPath -ne '{profile_path}' -or
         if result != "PORTABLE_PROFILE_LOADED":
             raise RuntimeError("The Windows profile is not active on the attached volume")
 
-    def switch_console(self, source_user, target_user, *, portable_target):
+    def switch_console(self, source_user, target_user, *, portable_target, reboot=False):
         """Switch between two pre-enrolled local accounts without exporting their passwords."""
         if (source_user == target_user or type(portable_target) is not bool
+                or type(reboot) is not bool
                 or any(not re.fullmatch(r"pcg-[a-z0-9]{1,16}", name)
                        for name in (source_user, target_user))):
             raise ValueError("Invalid Windows console switch")
+        if reboot:
+            return self._switch_console_reboot(
+                source_user, target_user, portable_target=portable_target)
         self.verify_owner()
         assets = Path(__file__).with_name("guest") / "windows"
         root = PureWindowsPath(r"C:\Program Files\CloudGaming\Customer")
         enroll = root / "Enable-QAPilotAutologon.ps1"
         switch = root / "Switch-PortableSeatConsole.ps1"
-        with ready_agent(self.agent_path, timeout=15) as send:
+        with ready_agent(self.agent_path, timeout=30) as send:
             for name in ("CustomerConsole.cs", enroll.name, switch.name):
                 WindowsSaveQga._write(send, root / name, (assets / name).read_bytes())
             result = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy",
@@ -261,6 +283,182 @@ try {{
         if result != "PORTABLE_CONSOLE_SWITCHED":
             raise RuntimeError("The target Windows user did not take ownership of the console")
 
+    def _switch_console_reboot(self, source_user, target_user, *, portable_target):
+        """Load the selected profile at boot instead of during an active session."""
+        self.verify_owner()
+        assets = Path(__file__).with_name("guest") / "windows"
+        root = PureWindowsPath(r"C:\Program Files\CloudGaming\Customer")
+        secret = PureWindowsPath(r"C:\ProgramData\CloudGamingV2\seat-password.tmp")
+        password = self.seat_password().encode("ascii") if target_user == "pcg-client" else None
+        profile_path = (
+            r"P:\Profile\Windows"
+            if portable_target
+            else rf"C:\Users\{target_user}"
+        )
+        with ready_agent(self.agent_path, timeout=60) as send:
+            powershell(send, ["-NoProfile", "-NonInteractive", "-Command",
+                rf"""
+$path = '{PureWindowsPath(r'C:\ProgramData\CloudGamingV2')}'
+$null = [IO.Directory]::CreateDirectory($path)
+$acl = [Security.AccessControl.DirectorySecurity]::new()
+$acl.SetAccessRuleProtection($true, $false)
+$acl.SetOwner([Security.Principal.SecurityIdentifier]::new('S-1-5-18'))
+foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {{
+    $rule = [Security.AccessControl.FileSystemAccessRule]::new(
+        [Security.Principal.SecurityIdentifier]::new($sid),
+        'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+    $acl.AddAccessRule($rule)
+}}
+Set-Acl -LiteralPath $path -AclObject $acl
+"""])
+            for name in ("CustomerConsole.cs", "Enable-QAPilotAutologon.ps1",
+                         "Switch-PortableSeatConsoleReboot.ps1"):
+                WindowsSaveQga._write(send, root / name, (assets / name).read_bytes())
+            if password is not None:
+                WindowsSaveQga._write(send, secret, password)
+            result = powershell(send, [
+                "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
+                "-File", str(root / "Switch-PortableSeatConsoleReboot.ps1"),
+                "-SourceUser", source_user, "-TargetUser", target_user,
+                *(["-PortableTarget"] if portable_target else []),
+                *(["-PortablePasswordFile", str(secret)] if password is not None else []),
+            ], timeout=90)
+            if result != "REBOOT_LOGON_ARMED":
+                raise RuntimeError("Windows did not arm the requested boot logon")
+            try:
+                send("guest-exec", {
+                    "path": r"C:\Windows\System32\shutdown.exe",
+                    "arg": ["/r", "/f", "/t", "0"],
+                    "capture-output": False,
+                })
+            except (OSError, RuntimeError):
+                pass
+        sleep(15)
+        with ready_agent(self.agent_path, timeout=300) as send:
+            result = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                "RemoteSigned", "-Command", rf"""
+$ErrorActionPreference='Stop'
+Add-Type -Path '{root / 'CustomerConsole.cs'}'
+$source = Get-LocalUser -Name '{source_user}'
+$target = Get-LocalUser -Name '{target_user}'
+$profilePath = '{profile_path}'
+for ($attempt = 0; $attempt -lt 180; ++$attempt) {{
+    $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($target.SID.Value)'" `
+        -ErrorAction SilentlyContinue
+    if ([CustomerConsole]::IsOwnedBy($target.SID.Value) -and
+            !(Test-Path "Registry::HKEY_USERS\$($source.SID.Value)") -and
+            (Test-Path "Registry::HKEY_USERS\$($target.SID.Value)") -and
+            $profile.Loaded -and $profile.LocalPath -eq $profilePath -and
+            !($profile.Status -band 1)) {{
+        'BOOT_CONSOLE_SWITCHED'
+        return
+    }}
+    Start-Sleep -Seconds 1
+}}
+$diagnostics = 'P:\Profile\CloudGamingDiagnostics'
+if (Test-Path -LiteralPath 'P:\Profile') {{
+    $null = [IO.Directory]::CreateDirectory($diagnostics)
+    $console = [CustomerConsole]::DescribeConsole($target.SID.Value)
+    $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($target.SID.Value)'" `
+        -ErrorAction SilentlyContinue
+    $startup = @(Get-Process -Name winlogon,logonui,userinit,explorer `
+        -ErrorAction SilentlyContinue | ForEach-Object {{
+            "$($_.ProcessName):$($_.SessionId)"
+        }}) -join ','
+    $profileEvents = @(Get-WinEvent -FilterHashtable @{{
+        LogName='Microsoft-Windows-User Profile Service/Operational'
+        StartTime=(Get-Date).AddMinutes(-8)
+    }} -ErrorAction SilentlyContinue | Select-Object -First 80 |
+        ForEach-Object {{
+            [pscustomobject]@{{
+                time=$_.TimeCreated.ToUniversalTime().ToString('o')
+                id=$_.Id
+                level=$_.LevelDisplayName
+                message=$_.Message
+            }}
+        }})
+    $winlogonEvents = @(Get-WinEvent -FilterHashtable @{{
+        LogName='Microsoft-Windows-Winlogon/Operational'
+        StartTime=(Get-Date).AddMinutes(-8)
+    }} -ErrorAction SilentlyContinue | Select-Object -First 80 |
+        ForEach-Object {{
+            [pscustomobject]@{{
+                time=$_.TimeCreated.ToUniversalTime().ToString('o')
+                id=$_.Id
+                level=$_.LevelDisplayName
+                message=$_.Message
+            }}
+        }})
+    $groupPolicyEvents = @(Get-WinEvent -FilterHashtable @{{
+        LogName='Microsoft-Windows-GroupPolicy/Operational'
+        StartTime=(Get-Date).AddMinutes(-8)
+    }} -ErrorAction SilentlyContinue | Select-Object -First 80 |
+        ForEach-Object {{
+            [pscustomobject]@{{
+                time=$_.TimeCreated.ToUniversalTime().ToString('o')
+                id=$_.Id
+                level=$_.LevelDisplayName
+                message=$_.Message
+            }}
+        }})
+    $applicationErrors = @(Get-WinEvent -FilterHashtable @{{
+        LogName='Application'; StartTime=(Get-Date).AddMinutes(-8); Level=1,2,3
+    }} -ErrorAction SilentlyContinue | Select-Object -First 50 |
+        ForEach-Object {{
+            [pscustomobject]@{{
+                time=$_.TimeCreated.ToUniversalTime().ToString('o')
+                id=$_.Id
+                provider=$_.ProviderName
+                message=$_.Message
+            }}
+        }})
+    $securityEvents = @()
+    try {{
+        $securityEvents = @(Get-WinEvent -FilterHashtable @{{
+            LogName='Security'; StartTime=(Get-Date).AddMinutes(-8)
+            Id=4624,4625,4634,4647,7001,7002
+        }} -ErrorAction Stop | Select-Object -First 80 |
+            ForEach-Object {{
+                [pscustomobject]@{{
+                    time=$_.TimeCreated.ToUniversalTime().ToString('o')
+                    id=$_.Id
+                    message=$_.Message
+                }}
+            }})
+    }} catch {{
+        $securityEvents = @([pscustomobject]@{{error=$_.Exception.Message}})
+    }}
+    $profileList = Get-ItemProperty `
+        -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$($target.SID.Value)" `
+        -ErrorAction SilentlyContinue | Select-Object * -ExcludeProperty PS*
+    $winlogonSettings = Get-ItemProperty `
+        -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' |
+        Select-Object AutoAdminLogon,DefaultUserName,DefaultDomainName,
+            ForceAutoLogon,Shell,Userinit
+    $diagnostic = [ordered]@{{
+        console = $console
+        startup = $startup
+        target_loaded = [bool]$profile.Loaded
+        target_path = [string]$profile.LocalPath
+        target_status = [int]$profile.Status
+        profile_list = $profileList
+        profile_events = $profileEvents
+        winlogon_events = $winlogonEvents
+        group_policy_events = $groupPolicyEvents
+        application_errors = $applicationErrors
+        security_events = $securityEvents
+        winlogon = $winlogonSettings
+    }}
+    [IO.File]::WriteAllText(
+        (Join-Path $diagnostics 'console-reboot-error.json'),
+        ($diagnostic | ConvertTo-Json -Depth 6),
+        [Text.UTF8Encoding]::new($false))
+}}
+'BOOT_CONSOLE_ERROR'
+"""], timeout=230)
+        if result != "BOOT_CONSOLE_SWITCHED":
+            raise RuntimeError("The target Windows user did not own the console after reboot")
+
     def set_portable_steam(self, *, enabled, username):
         """Select the per-volume Steam installation from a trusted controller."""
         if (type(enabled) is not bool
@@ -271,7 +469,7 @@ try {{
         assets = Path(__file__).with_name("guest") / "windows"
         root = PureWindowsPath(r"C:\Program Files\CloudGaming\Customer")
         resolver = root / "Get-CustomerSteamRoot.ps1"
-        with ready_agent(self.agent_path, timeout=15) as send:
+        with ready_agent(self.agent_path, timeout=30) as send:
             WindowsSaveQga._write(send, resolver, (assets / resolver.name).read_bytes())
             result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
 $ErrorActionPreference='Stop'
@@ -334,7 +532,7 @@ if ({'$true' if enabled else '$false'}) {{
         assets = Path(__file__).with_name("guest") / "windows"
         root = PureWindowsPath(r"C:\Program Files\CloudGaming\Customer")
         script = root / "Close-PortableSeatSession.ps1"
-        with ready_agent(self.agent_path, timeout=15) as send:
+        with ready_agent(self.agent_path, timeout=30) as send:
             for name in ("CustomerConsole.cs", script.name):
                 WindowsSaveQga._write(send, root / name, (assets / name).read_bytes())
             result = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
@@ -345,7 +543,7 @@ if ({'$true' if enabled else '$false'}) {{
     def detach(self):
         """Take the disk offline after the caller has saved and logged off the user."""
         self.verify_owner()
-        with ready_agent(self.agent_path, timeout=15) as send:
+        with ready_agent(self.agent_path, timeout=60) as send:
             result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
 $ErrorActionPreference='Stop'
 $disks = @(Get-Disk | Where-Object {{

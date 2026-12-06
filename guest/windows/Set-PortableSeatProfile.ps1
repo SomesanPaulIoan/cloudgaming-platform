@@ -104,28 +104,36 @@ if ($Action -eq 'Bind') {
         }
         foreach ($keyName in @('User Shell Folders', 'Shell Folders')) {
             $path = $repair + '\Software\Microsoft\Windows\CurrentVersion\Explorer\' + $keyName
-            $key = [Microsoft.Win32.Registry]::Users.OpenSubKey($path, $true)
+            $registryKey = [Microsoft.Win32.Registry]::Users.OpenSubKey($path, $true)
             try {
-                if (!$key) { throw "Missing portable profile registry key $keyName" }
+                if (!$registryKey) { throw "Missing portable profile registry key $keyName" }
                 foreach ($name in $folders.Keys) {
-                    $key.SetValue($name, $folders[$name],
+                    $registryKey.SetValue($name, $folders[$name],
                         [Microsoft.Win32.RegistryValueKind]::ExpandString)
                 }
             }
             finally {
-                if ($key) { $key.Dispose() }
+                if ($registryKey) { $registryKey.Dispose() }
             }
         }
-        $check = [Microsoft.Win32.Registry]::Users.OpenSubKey(
-            $repair + '\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders')
+        # The portable account must inherit the reviewed machine shell. A
+        # user-level Winlogon Shell value is ignored or applied inconsistently
+        # on Windows 11 Pro logon.
+        $winlogonPath = $repair + '\Software\Microsoft\Windows NT\CurrentVersion\Winlogon'
+        $winlogonKey = [Microsoft.Win32.Registry]::Users.OpenSubKey($winlogonPath, $true)
         try {
-            if (!$check -or
-                    $check.GetValue('Local AppData') -ne '%USERPROFILE%\AppData\Local') {
-                throw 'The portable profile shell folders were not repaired'
-            }
+            if ($winlogonKey) { $winlogonKey.DeleteValue('Shell', $false) }
         }
         finally {
-            if ($check) { $check.Dispose() }
+            if ($winlogonKey) { $winlogonKey.Dispose() }
+        }
+        # Read the raw REG_EXPAND_SZ value. RegistryKey.GetValue expands the
+        # environment string, which made the previous comparison invalid.
+        $query = & "$env:SystemRoot\System32\reg.exe" query (
+            $repairRoot + '\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders')
+        if ($LASTEXITCODE -ne 0 -or
+                ($query -join "`n") -notmatch 'Local AppData\s+REG_EXPAND_SZ\s+%USERPROFILE%\\AppData\\Local') {
+            throw 'The portable profile shell folders were not repaired'
         }
     }
     finally {

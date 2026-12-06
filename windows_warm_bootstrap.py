@@ -12,6 +12,8 @@ from windows_save_qga import WindowsSaveQga, powershell, ready_agent
 
 PEARL_SHA256 = "cb28b6da97fc762aa62c54ea876217e136dcd2f3278157a6ebf02f4dc7ecf086"
 WINDOWS_REDIST_SHA256 = {
+    "vcredist_2010_x86.exe": "67313b3d1bc86e83091e8de22981f14968f1a7fb12eb7ad467754c40cd94cc3d",
+    "vcredist_2010_x64.exe": "cc7ec044218c72a9a15fca2363baed8fc51095ee3b2a7593476771f9eba3d223",
     "VC_redist.x86.exe": "0c09f2611660441084ce0df425c51c11e147e6447963c3690f97e0b25c55ed64",
     "VC_redist.x64.exe": "cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b",
     "directx_Jun2010_redist.exe": "053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b",
@@ -74,6 +76,56 @@ try {{
             raise RuntimeError(output or "Windows did not install the signed Steam prerequisites")
 
 
+def install_steam_client_service(runtime):
+    """Install Steam Client Service once as SYSTEM before customer consoles exist."""
+    with ready_agent(runtime.sockets / "agent.sock") as send:
+        output = powershell(send, ["-NoProfile", "-NonInteractive",
+            "-ExecutionPolicy", "RemoteSigned", "-Command", r"""
+$ErrorActionPreference = 'Stop'
+$source = 'C:\Program Files (x86)\Steam\bin\steamservice.exe'
+if (!(Test-Path -LiteralPath $source -PathType Leaf)) {
+    $key = 'HKLM:\SOFTWARE\WOW6432Node\Valve\Steam'
+    $root = (Get-ItemProperty -LiteralPath $key -Name InstallPath -ErrorAction Stop).InstallPath
+    if (!$root -or !(Test-Path -LiteralPath $root -PathType Container)) {
+        throw 'Steam InstallPath is missing.'
+    }
+    $source = Join-Path $root 'bin\steamservice.exe'
+}
+$signature = Get-AuthenticodeSignature -LiteralPath $source
+if ($signature.Status -ne 'Valid' -or
+        $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)(?:CN|O)=Valve\b') {
+    throw 'Steam Client Service source is not signed by Valve.'
+}
+$serviceName = 'Steam Client Service'
+$service = Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
+$installed = 'C:\Program Files (x86)\Common Files\Steam\steamservice.exe'
+if (!$service -or $service.PathName -notmatch [regex]::Escape($installed)) {
+    $process = Start-Process -FilePath $source -ArgumentList '/install' `
+        -PassThru -WindowStyle Hidden
+    if (!$process.WaitForExit(60000)) {
+        Stop-Process -InputObject $process -Force
+        throw 'Steam Client Service installation timed out.'
+    }
+    if ($process.ExitCode -ne 0) {
+        throw "Steam Client Service installation failed with $($process.ExitCode)."
+    }
+    $service = Get-CimInstance Win32_Service -Filter "Name='$serviceName'"
+}
+if (!$service -or $service.PathName -notmatch [regex]::Escape($installed)) {
+    throw 'Steam Client Service was not installed system-wide.'
+}
+$serviceSignature = Get-AuthenticodeSignature -LiteralPath $installed
+if ($serviceSignature.Status -ne 'Valid' -or
+        $serviceSignature.SignerCertificate.Subject -notmatch '(?:^|,\s*)(?:CN|O)=Valve\b') {
+    throw 'Installed Steam Client Service is not signed by Valve.'
+}
+Set-Service -Name $serviceName -StartupType Manual
+'STEAM_CLIENT_SERVICE_READY'
+"""], timeout=120)
+    if output != "STEAM_CLIENT_SERVICE_READY":
+        raise RuntimeError(output or "Steam Client Service did not initialize")
+
+
 def install_idle_miner(runtime, idle_user, binary, configuration):
     """Provision the reviewed miner in the isolated permanent system overlay."""
     if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", idle_user):
@@ -103,6 +155,16 @@ if ((Get-StorageSetting).NewDiskPolicy -ne 'OnlineAll') {{
     throw 'The permanent seat did not enable online hotplug storage.'
 }}
 Add-Type -Path '{SCRIPTS / 'CustomerConsole.cs'}'
+# Windows Defender can quarantine the publisher's mining binary after a
+# definition update. Keep the operator-approved, SHA-256-verified executable
+# readable without weakening Defender globally.
+$minerExclusion = 'C:\ProgramData\CloudGamingV2\Pearl\miner.exe'
+if ($minerExclusion -notin @((Get-MpPreference).ExclusionPath)) {{
+    Add-MpPreference -ExclusionPath $minerExclusion
+}}
+if ($minerExclusion -notin @((Get-MpPreference).ExclusionProcess)) {{
+    Add-MpPreference -ExclusionProcess $minerExclusion
+}}
 $idle = Get-LocalUser -Name '{idle_user}' -ErrorAction SilentlyContinue
 if (!$idle) {{
     $initial = [guid]::NewGuid().ToString('N') + 'Aa9!'

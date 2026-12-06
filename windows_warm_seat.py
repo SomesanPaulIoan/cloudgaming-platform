@@ -64,7 +64,7 @@ $ErrorActionPreference='Stop'
                 # beyond the in-guest 45 second process wait. Keep this above
                 # the observed cold-start tail so a successfully started miner
                 # is not reported as a failed handoff.
-                output = launch_receipt(send, command, timeout=180)
+                output = launch_receipt(send, command, timeout=240)
             else:
                 output = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy",
                     "RemoteSigned", "-Command", command], timeout=110)

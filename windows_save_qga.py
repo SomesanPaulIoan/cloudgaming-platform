@@ -23,7 +23,9 @@ SAVE_SCRIPT = Path(__file__).with_name("guest") / "windows" / "Sync-GtaStorySave
 @contextmanager
 def agent(console):
     with socket.socket(socket.AF_UNIX) as connection:
-        connection.settimeout(6)
+        # Guest profile switches and first-boot servicing can starve the QGA
+        # for several seconds while Windows is rebooting.
+        connection.settimeout(30)
         connection.connect(str(console))
         with connection.makefile("rwb", buffering=0) as wire:
             nonce = uuid4().int % (2**53)
@@ -58,9 +60,21 @@ def powershell(send, args, *, timeout=30):
     while monotonic() < deadline:
         record = send("guest-exec-status", {"pid": process["pid"]})
         if record.get("exited"):
+            stdout = base64.b64decode(
+                record.get("out-data", ""), validate=True
+            ).decode("utf-8", "replace")
+            stderr = base64.b64decode(
+                record.get("err-data", ""), validate=True
+            ).decode("utf-8", "replace")
             if record.get("exitcode") != 0 or record.get("out-truncated"):
-                raise RuntimeError("Windows save action did not produce a valid receipt")
-            return base64.b64decode(record.get("out-data", ""), validate=True).decode().strip()
+                detail = (stderr or stdout).strip().replace("\0", "")
+                if len(detail) > 1200:
+                    detail = detail[-1200:]
+                suffix = f": {detail}" if detail else ""
+                raise RuntimeError(
+                    f"Windows save action did not produce a valid receipt{suffix}"
+                )
+            return stdout.strip()
         sleep(0.2)
     raise TimeoutError("Windows save action timed out")
 

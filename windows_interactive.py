@@ -15,7 +15,7 @@ SCRIPTS = PureWindowsPath(r"C:\Program Files\CloudGaming\Customer")
 GAME = PureWindowsPath(r"G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe")
 
 
-def launch_receipt(send, command, *, timeout=55, defer_read=False):
+def launch_receipt(send, command, *, timeout=55, defer_read=False, capture_output=False):
     # Steam can keep the QGA output pipe open after the System launcher exits.
     # Dispatch without captured handles and read a receipt from the protected
     # installation directory through a separate guest-agent execution.
@@ -32,10 +32,35 @@ try {{
     exit 1
 }}
 """
-    process = send("guest-exec", {"path": POWERSHELL, "arg": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned", "-Command", wrapper],
-                                 "capture-output": False})
+    process = send("guest-exec", {
+        "path": POWERSHELL,
+        "arg": ["-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                "RemoteSigned", "-Command", wrapper],
+        "capture-output": capture_output,
+    })
     deadline = monotonic() + timeout
     while monotonic() < deadline:
+        if defer_read:
+            try:
+                handle = send("guest-file-open", {"path": str(receipt), "mode": "rb"})
+            except RuntimeError:
+                handle = None
+            if handle is not None:
+                try:
+                    record = send("guest-file-read", {"handle": handle, "count": 4096})
+                finally:
+                    with suppress(Exception):
+                        send("guest-file-close", {"handle": handle})
+                value = b64decode(
+                    record.get("buf-b64", ""), validate=True
+                ).decode("utf-8", "replace")
+                if value.startswith("ERROR\n"):
+                    raise RuntimeError(
+                        f"Unexpected Windows launch receipt: {value[:1000]}")
+                if value.startswith("OK\n"):
+                    return receipt
+            sleep(0.25)
+            continue
         status = send("guest-exec-status", {"pid": process["pid"]})
         if status.get("exited"):
             if status.get("exitcode") != 0:
@@ -44,6 +69,13 @@ try {{
                         f"[IO.File]::ReadAllText('{receipt}')"], timeout=10)
                 except (OSError, RuntimeError, TimeoutError):
                     detail = ""
+                if not detail and capture_output:
+                    detail = (
+                        b64decode(status.get("err-data", ""), validate=True)
+                        .decode("utf-8", "replace")
+                        + b64decode(status.get("out-data", ""), validate=True)
+                        .decode("utf-8", "replace")
+                    ).strip()
                 raise RuntimeError(
                     "The Windows launch controller did not complete" +
                     (f": {detail[:1000]}" if detail else "")

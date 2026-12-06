@@ -78,9 +78,20 @@ Steam conectat · <a href="https://steamcommunity.com/profiles/{{ steam.steam_id
 <img class="cover" src="/static/art/library-990080.jpg" alt="" loading="lazy">
 {% elif game.app_id == 1091500 %}
 <img class="cover" src="/static/art/library-1091500.jpg" alt="" loading="lazy">
+{% elif game.app_id == 570 %}
+<img class="cover" src="/static/art/library-570.jpg" alt="" loading="lazy">
+{% elif game.app_id == 2357570 %}
+<img class="cover" src="/static/art/library-2357570.jpg" alt="" loading="lazy">
+{% elif game.app_id == 578080 %}
+<img class="cover" src="/static/art/library-578080.jpg" alt="" loading="lazy">
+{% elif game.app_id == 236390 %}
+<img class="cover" src="/static/art/library-236390.jpg" alt="" loading="lazy">
+{% elif game.app_id == 230410 %}
+<img class="cover" src="/static/art/library-230410.jpg" alt="" loading="lazy">
 {% endif %}
 <div class="game-copy">
 <h3>{{ game.title }}</h3><p>{{ game.description }}</p>
+{% if game.free_to_play %}<p class="game-free"><strong>Gratuit</strong> · nu necesită achiziția jocului</p>{% endif %}
 {% if game.owned %}<p>În biblioteca ta Steam</p>{% endif %}
 <p>{{ game.genre }} · {{ 'Steam și Rockstar Games' if game.launcher == 'steam-rockstar' else 'Steam' }}</p>
 <p>{{ {'AVAILABLE':'Validat în catalog', 'LICENSE_PENDING':'Drepturi comerciale în curs de verificare', 'TESTING':'În pregătire', 'INSTALLING':'În instalare', 'UPDATING':'În actualizare', 'MAINTENANCE':'În mentenanță', 'UNSUPPORTED':'Incompatibil'}[game.state] }}</p>

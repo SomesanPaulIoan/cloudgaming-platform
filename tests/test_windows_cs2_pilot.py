@@ -1,4 +1,5 @@
 import os
+import base64
 from ipaddress import IPv4Network
 from unittest import TestCase
 from unittest.mock import Mock, patch
@@ -46,6 +47,26 @@ class WindowsCS2PilotTests(TestCase):
         wrapper = send.call_args_list[0].args[1]["arg"][-1]
         self.assertIn('"OK`n"', wrapper)
         self.assertNotIn("'OK`n'", wrapper)
+
+    def test_deferred_launch_receipt_does_not_wait_for_a_live_sender(self):
+        from windows_interactive import launch_receipt
+
+        send = Mock(side_effect=[
+            {"pid": 7},
+            {"handle": 9},
+            {"count": 5, "buf-b64": base64.b64encode(b"OK\n42:99").decode()},
+            {},
+        ])
+        with patch("windows_interactive.monotonic", side_effect=[0, 1]):
+            result = launch_receipt(
+                send, "'receipt'", timeout=10, defer_read=True,
+                capture_output=True,
+            )
+        self.assertTrue(str(result).endswith(".receipt"))
+        self.assertFalse(any(
+            call.args[0] == "guest-exec-status"
+            for call in send.call_args_list if call.args
+        ))
 
     def test_cs2_quality_profile_is_bounded_and_defaults_to_baseline(self):
         with patch.dict(os.environ, {}, clear=True):
@@ -217,7 +238,11 @@ class WindowsCS2PilotTests(TestCase):
         self.assertIn("@('/install', '/quiet', '/norestart')", setup)
         self.assertIn("@('/silent')", setup)
         self.assertIn("Microsoft Corporation", setup)
-        self.assertIn("CommonRedist\\vcredist\\2019", setup)
+        self.assertIn("CommonRedist\\vcredist\\2010", setup)
+        self.assertIn("CommonRedist\\vcredist\\2022", setup)
+        self.assertIn("vcredist_x86.exe", setup)
+        self.assertIn("vcredist_x64.exe", setup)
+        self.assertIn("14.51.36247.0", setup)
         self.assertIn("CommonRedist\\DirectX\\Jun2010", setup)
         self.assertIn("libraryfolders.vdf", setup)
         self.assertIn("directx_Jun2010_redist.exe", setup)

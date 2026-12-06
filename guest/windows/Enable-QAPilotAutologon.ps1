@@ -140,7 +140,7 @@ if ($UseStoredSeatPassword) {
     if (![QAPilotLogon]::Matches($SeatUser, $password)) {
         Set-LocalUser -Name $SeatUser -Password (ConvertTo-SecureString -String $password -AsPlainText -Force)
     }
-    [QAPilotLogon]::Configure($SeatUser, $password, $true, $true)
+    [QAPilotLogon]::Configure($SeatUser, $password, $true, $EnrollmentOnly.IsPresent)
     $portablePasswordConfigured = $true
 } elseif ($GenerateCustomerPassword) {
     if ($SeatUser -notmatch '^pcg-') { throw 'Password creation is reserved for a dedicated customer seat.' }

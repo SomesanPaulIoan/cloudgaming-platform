@@ -30,7 +30,11 @@ def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("workspace", type=Path)
     parser.add_argument("--vnc-display", type=int, default=5)
+    parser.add_argument("--gib", type=int, default=512)
+    parser.add_argument("--library-base", type=Path)
     args = parser.parse_args()
+    if not 64 <= args.gib <= 4096:
+        parser.error("--gib must be between 64 and 4096")
     workspace = args.workspace.resolve()
     if workspace.exists():
         raise RuntimeError("Temporary download VM workspace already exists")
@@ -43,7 +47,18 @@ def main():
     data = workspace / "library.qcow2"
     subprocess.run(["qemu-img", "create", "-f", "qcow2", "-F", "qcow2",
                     "-b", str(GOLDEN), str(overlay)], check=True)
-    subprocess.run(["qemu-img", "create", "-f", "qcow2", str(data), "512G"], check=True)
+    if args.library_base is None:
+        subprocess.run(["qemu-img", "create", "-f", "qcow2", str(data),
+                        f"{args.gib}G"], check=True)
+    else:
+        library_base = args.library_base.resolve(strict=True)
+        if not library_base.is_file() or library_base.is_symlink():
+            raise RuntimeError("Expected a regular library base image")
+        subprocess.run(
+            ["qemu-img", "create", "-f", "qcow2", "-F", "qcow2",
+             "-b", str(library_base), str(data), f"{args.gib}G"],
+            check=True)
+        (workspace / "library-base.txt").write_text(str(library_base) + "\n")
     tpm_socket = workspace / "tpm.sock"
     qmp = workspace / "qmp.sock"
     libraries = TPM / "usr/lib/x86_64-linux-gnu"
@@ -91,7 +106,9 @@ def main():
         (workspace / "qemu.pid").write_text(str(qemu.pid) + "\n")
         print(json.dumps({"workspace": str(workspace), "pid": qemu.pid,
                           "tpm_pid": tpm.pid, "vnc_display": args.vnc_display,
-                          "qmp": str(qmp)}))
+                          "qmp": str(qmp), "library": str(data),
+                          "library_base": str(args.library_base.resolve())
+                          if args.library_base is not None else None}))
     except BaseException:
         if qemu is not None and qemu.poll() is None:
             qemu.terminate()

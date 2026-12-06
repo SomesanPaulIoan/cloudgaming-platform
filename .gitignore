@@ -3,6 +3,8 @@ __pycache__/
 .env
 .env.*
 runtime/
+windows-redist/
+handle64.exe
 *.dump
 *.backup
 *.qcow2

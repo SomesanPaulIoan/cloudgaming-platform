@@ -3,7 +3,7 @@ import json
 from hashlib import sha256
 import logging
 from pathlib import Path
-from time import monotonic
+from time import monotonic, sleep
 from uuid import UUID, uuid4
 
 from windows_interactive import SCRIPTS, WindowsInteractiveSeat
@@ -165,6 +165,9 @@ class _CustomerLease:
         started = monotonic()
         self.sender.install_capture_scripts(story_mode=True)
         capture_scripts_ready = monotonic()
+        self.sender.synchronize_clock()
+        if not self.sender.configure():
+            raise RuntimeError("The Windows login session did not configure its egress")
         register = "Register-CustomerGtaTasks.ps1"
         source = Path(__file__).with_name("guest") / "windows" / register
         task_sources = (
@@ -319,7 +322,25 @@ if ($running.Count) {{
     [CustomerConsole]::Run($principal.SID.Value, $steam, '-shutdown', 0) | Out-Null
     $until = [DateTime]::UtcNow.AddSeconds(35)
     while (Get-Process -Name steam,steamwebhelper -ErrorAction SilentlyContinue) {{
-        if ([DateTime]::UtcNow -gt $until) {{ throw 'Steam did not exit.' }}
+        if ([DateTime]::UtcNow -gt $until) {{
+            $remaining = @(Get-CimInstance Win32_Process -Filter (
+                "Name = 'steam.exe' OR Name = 'steamwebhelper.exe'"))
+            foreach ($process in $remaining) {{
+                $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid
+                if ($owner.ReturnValue -ne 0 -or $owner.Sid -ne $principal.SID.Value) {{
+                    throw ('Unexpected Steam process owner for PID ' + $process.ProcessId + '.')
+                }}
+                & taskkill.exe /F /T /PID $process.ProcessId 2>$null | Out-Null
+            }}
+            $forceUntil = [DateTime]::UtcNow.AddSeconds(10)
+            while (Get-Process -Name steam,steamwebhelper -ErrorAction SilentlyContinue) {{
+                if ([DateTime]::UtcNow -gt $forceUntil) {{
+                    throw 'Steam did not exit after forced cleanup.'
+                }}
+                Start-Sleep -Milliseconds 250
+            }}
+            break
+        }}
         Start-Sleep -Milliseconds 500
     }}
 }}
@@ -368,10 +389,27 @@ class _StandardCustomerLease:
         spec = self.host.games[self.app_id]
         self.sender.install_capture_scripts()
         scripts_ready = monotonic()
-        if not self.sender.mount_standard_library(
-                spec["build"], spec["executable_sha256"]):
+        self.sender.synchronize_clock()
+        if not self.sender.configure():
+            raise RuntimeError("The Windows login session did not configure its egress")
+        mounted = False
+        for attempt in range(3):
+            try:
+                mounted = self.sender.mount_standard_library(
+                    spec["build"], spec["executable_sha256"])
+                break
+            except RuntimeError as error:
+                # The Windows storage service can briefly reject a freshly
+                # hot-added NVMe partition. The disk identity is revalidated
+                # on every attempt, so retrying is safe.
+                if "Not Supported" not in str(error) or attempt == 2:
+                    raise
+                LOG.warning("Catalog library storage was not ready; retrying")
+                sleep(2)
+        if not mounted:
             raise RuntimeError("The standard catalog library did not mount")
         library_ready = monotonic()
+        self.sender.ensure_steam_client_service()
         result = self.interactive.start_steam(self.host.runtime)
         LOG.info(
             "Standard game lease %s timings: capture-scripts=%.2fs library=%.2fs steam=%.2fs",
@@ -456,7 +494,25 @@ if ($running.Count) {{
     [CustomerConsole]::Run($principal.SID.Value, $steam, '-shutdown', 0) | Out-Null
     $until = [DateTime]::UtcNow.AddSeconds(35)
     while (Get-Process -Name steam,steamwebhelper -ErrorAction SilentlyContinue) {{
-        if ([DateTime]::UtcNow -gt $until) {{ throw 'Steam did not exit.' }}
+        if ([DateTime]::UtcNow -gt $until) {{
+            $remaining = @(Get-CimInstance Win32_Process -Filter (
+                "Name = 'steam.exe' OR Name = 'steamwebhelper.exe'"))
+            foreach ($process in $remaining) {{
+                $owner = Invoke-CimMethod -InputObject $process -MethodName GetOwnerSid
+                if ($owner.ReturnValue -ne 0 -or $owner.Sid -ne $principal.SID.Value) {{
+                    throw ('Unexpected Steam process owner for PID ' + $process.ProcessId + '.')
+                }}
+                & taskkill.exe /F /T /PID $process.ProcessId 2>$null | Out-Null
+            }}
+            $forceUntil = [DateTime]::UtcNow.AddSeconds(10)
+            while (Get-Process -Name steam,steamwebhelper -ErrorAction SilentlyContinue) {{
+                if ([DateTime]::UtcNow -gt $forceUntil) {{
+                    throw 'Steam did not exit after forced cleanup.'
+                }}
+                Start-Sleep -Milliseconds 250
+            }}
+            break
+        }}
         Start-Sleep -Milliseconds 500
     }}
 }}

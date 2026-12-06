@@ -1,7 +1,7 @@
 # Run only as the unprivileged user on the isolated interactive guest.
 [CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet(271590,3240220)][int]$AppId,
+    [Parameter(Mandatory)][ValidateSet(1091500,1174180,990080,271590,3240220,730,570,2357570,578080,236390,230410)][int]$AppId,
     [ValidateRange(15,900)][int]$TimeoutSeconds = 300,
     [string]$ApprovedGameExecutable,
     [string]$PrivateWebRTCGStreamerBin,
@@ -30,7 +30,32 @@ $signature = Get-AuthenticodeSignature -LiteralPath $steam.FullName
 if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch '(CN|O)=Valve') {
     throw 'The installed Steam executable did not pass Valve signature verification.'
 }
-$gameNames = @{ 271590 = 'GTA5'; 3240220 = 'GTA5_Enhanced' }
+$gameNames = @{
+    1091500 = 'Cyberpunk2077'
+    1174180 = 'RDR2'
+    990080 = 'HogwartsLegacy'
+    271590 = 'GTA5'
+    3240220 = 'GTA5_Enhanced'
+    730 = 'cs2'
+    570 = 'dota2'
+    2357570 = 'Overwatch'
+    578080 = 'TslGame'
+    236390 = 'aces'
+    230410 = 'Warframe.x64'
+}
+$publishers = @{
+    1091500 = '(?:^|,\s*)(?:CN|O)="?CD PROJEKT'
+    1174180 = '(?:^|,\s*)(?:CN|O)="?(?:Rockstar Games|Take-Two)'
+    990080 = '(?:^|,\s*)(?:CN|O)="?(?:Warner Bros|WB Games)'
+    271590 = '(?:^|,\s*)(?:CN|O)="?(?:Rockstar Games|Take-Two)'
+    3240220 = '(?:^|,\s*)(?:CN|O)="?(?:Rockstar Games|Take-Two)'
+    730 = '(?:^|,\s*)(?:CN|O)=Valve\b'
+    570 = '(?:^|,\s*)(?:CN|O)=Valve\b'
+    2357570 = '(?:^|,\s*)(?:CN|O)="?(?:Blizzard Entertainment|Blizzard)'
+    578080 = '(?:^|,\s*)(?:CN|O)="?(?:KRAFTON|PUBG Corporation)'
+    236390 = '(?:^|,\s*)(?:CN|O)="?Gaijin'
+    230410 = '(?:^|,\s*)(?:CN|O)="?Digital Extremes'
+}
 $approved = $null
 if ($ApprovedGameExecutable) {
     . (Join-Path $PSScriptRoot 'Get-QAGameImage.ps1')
@@ -41,7 +66,8 @@ if ($ApprovedGameExecutable) {
         throw 'The approved executable does not match this AppID.'
     }
     $gameSignature = Get-AuthenticodeSignature -LiteralPath $approved
-    if ($gameSignature.Status -ne 'Valid' -or $gameSignature.SignerCertificate.Subject -notmatch 'Rockstar|Take-Two') {
+    if ($gameSignature.Status -ne 'Valid' -or
+            $gameSignature.SignerCertificate.Subject -notmatch $publishers[$AppId]) {
         throw 'Unexpected game executable signature.'
     }
 }

@@ -3,6 +3,84 @@
 Data: `2026-12-05 12:40 UTC`. Scop: serviciu comercial de cloud gaming în
 browser, Windows 11 Pro pe KVM/VFIO, fără pilot/beta. Nu există încă aprobare GO.
 
+## Update `2026-12-06 12:50 UTC` — five-game rollout
+
+The canonical image is
+`/var/lib/pcg-windows-catalog/assets/steam-library-20261206-9games.qcow2`
+with SHA-256
+`59d668d8e959feed3f931f49a0e5a761f28df8b822488f68902f0a2f1fdf9b80`.
+It is physically 771,660,709,888 bytes, passes `qemu-img check`, and the same
+hash plus sidecar has been verified on Rig 1 and Rig 3. Rig 2 is the canonical
+source. Rig 4 remains offline; its LAN address answers ICMP but SSH is refused,
+and Tailscale has been offline since 10:50 UTC.
+
+The runtime candidate is
+`/opt/cloudgaming-windows-all-20261206T1249Z`; its `SHA256SUMS` hash is
+`c53197bfef35acb57f857ade69b9af01999ab7e29dd302c6224f439c8c8fdac2`.
+It is present and verified on Rig 1, Rig 2 and Rig 3. Running workers are moved
+to it one slot per host at a time; do not interpret a fresh heartbeat with six
+apps as an updated slot. An updated slot advertises all 11 AppIDs.
+
+The five installs, builds, file counts and executable hashes remain the values
+in `docs/LIBRARY_METADATA_20261205.json` (SHA-256
+`bba93841179e77e9eef437e0c4b13e95cb6159223be324d98cfa40bd25088eca`).
+All online slot configurations now reference the canonical image; backups from
+before this change are under
+`/var/lib/pcg-windows-catalog/rollback/20261206-pre-9games/`.
+
+Steam UAC is fixed at the common redistributable layer. The exact trigger was
+`SteamService.exe /installscript ...\Steamworks Shared\runasadmin.vdf 570`.
+The provisioning now installs signed VC++ 2010 and 2015–2022 plus DirectX
+Jun2010 as SYSTEM, verifies the real DLLs, and records the exact 2010/2022
+markers in both registry views. The customer never receives administrator
+rights and UAC is not disabled.
+
+Warframe exposed a second, independent elevation trigger from
+`Warframe\Tools\Launcher.exe`: its first run adds eight Windows Firewall
+rules. The official signed launcher was run once as SYSTEM and created the
+eight reviewed `Warframe Steam ...` rules. `Prepare-GameFirewall.ps1` now owns
+this idempotent provisioning. The launcher itself is a pinned SHA-verified
+auth surface so EULA, content update and PLAY remain visible to the customer.
+
+PUBG and War Thunder use the publisher-supplied signed BattlEye installers.
+`Prepare-GameAntiCheat.ps1` invokes them as SYSTEM after the game image is
+mounted and validates the LocalSystem `BEService`. No anti-cheat mechanism is
+modified or bypassed.
+
+Dota 2 completed a real qualification on Rig 2: it entered a live 5v5 match,
+was captured over external WebRTC at 1920×1080, decoded 18,399 frames in the
+final telemetry sample, delivered Opus audio at 2 ms jitter with zero packet
+loss, accepted mouse navigation and a right-click movement input, completed
+cleanup in 42.47 seconds, and confirmed `MINER_SHARE_ACCEPTED`. Evidence and
+the exact metrics are in `docs/FIVE_GAME_QUALIFICATION_20261206.md` and
+`docs/evidence/`. It is qualified on Rig 2 only and must not be marked
+fleet-wide READY.
+
+Overwatch 2 launched `Overwatch.exe` under Steam but produced no approved game
+window within the worker deadline; it is not READY. Warframe reached the
+signed launcher, passed the firewall setup, started
+`Warframe.x64.exe` in its silent content-preprocessor mode, but the worker
+deadline expired before the final game window; it is not READY. PUBG and War
+Thunder still require real online-match qualification without anti-cheat
+changes. None of the five new titles is currently published as READY.
+
+The `session-4-token-error-1008` blocker remains a real risk for fresh
+portable-profile console logon. The canary demonstrated successful limited
+console logon and a real Dota session, but it does not prove the original
+session-4 failure path is fixed. Keep this as an explicit qualification gate.
+
+Windows Defender briefly quarantined the reviewed Pearl executable after a
+definition update. The exact file is now excluded by path and process only
+after the host verifies SHA-256
+`cb28b6da97fc762aa62c54ea876217e136dcd2f3278157a6ebf02f4dc7ecf086`; Defender
+realtime protection remains enabled. Rig 2 `warmc2` subsequently returned
+`MINER_SHARE_ACCEPTED`.
+
+On Rig 1 and Rig 3, unreferenced per-game images duplicated by the canonical
+combined image and obsolete `windows-client-26100.qcow2` were removed after
+configuration and open-handle checks. Their SHA sidecars were retained.
+Canonical and rollback images were not touched.
+
 ## Starea esențială
 
 - Toate cele **19/19 VM-uri** rulează golden-ul `Windows 11 Pro`, build

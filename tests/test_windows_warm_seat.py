@@ -98,7 +98,7 @@ class WarmSeatTests(TestCase):
                       return_value='{"revision":2,"outcome":"MINER_PROCESS_OBSERVED"}') as launch:
             receipt = self.seat._miner_receipt("Resume", self.lease, 2)
         self.assertEqual(receipt["outcome"], "MINER_PROCESS_OBSERVED")
-        self.assertEqual(launch.call_args.kwargs["timeout"], 180)
+        self.assertEqual(launch.call_args.kwargs["timeout"], 240)
 
     @patch("windows_warm_seat.sleep")
     def test_quiesce_retries_same_fence_once_before_attaching_profile(self, _sleep):
@@ -312,7 +312,7 @@ class WarmMultiGameTests(TestCase):
         library.attach.assert_called_once_with()
         volume.bind_user_profile.assert_called_once_with("pcg-client", bind=True)
         volume.switch_console.assert_called_once_with(
-            "pcg-idle", "pcg-client", portable_target=True)
+            "pcg-idle", "pcg-client", portable_target=True, reboot=False)
         volume.verify_user_profile.assert_called_with("pcg-client", portable=True)
         guest.prepare.assert_called_once_with(
             lease.session, 1, "pcg-client", False, 730)
@@ -320,7 +320,7 @@ class WarmMultiGameTests(TestCase):
         self.assertTrue(lease.cleanup())
         library.detach.assert_called_once_with()
         volume.switch_console.assert_called_with(
-            "pcg-client", "pcg-idle", portable_target=False)
+            "pcg-client", "pcg-idle", portable_target=False, reboot=False)
         volume.bind_user_profile.assert_called_with("pcg-client", bind=False)
         guest.cleanup.assert_called_once_with(
             lease.session, 1, "pcg-client", False, 730)
@@ -377,3 +377,30 @@ class WarmMultiGameTests(TestCase):
         sender.mount_standard_library.assert_called_once_with(
             "13773296", "b" * 64)
         self.assertTrue(lease.launch_game())
+
+    @patch("windows_warm_guest.sleep")
+    def test_standard_catalog_retries_a_transient_storage_error(self, _sleep):
+        runtime = Mock()
+        sender = Mock()
+        sender.mount_standard_library.side_effect = [
+            RuntimeError("CATALOG_LIBRARY_ERROR: Not Supported"),
+            True,
+        ]
+        sender.launch_authenticated_game.return_value = "STEAM_LAUNCH_DISPATCHED"
+        interactive = Mock()
+        interactive.start_steam.return_value = True
+        game = {
+            "library": Path("/game/rdr2.qcow2"),
+            "build": "13773296",
+            "executable_sha256": "b" * 64,
+            "writable": True,
+        }
+        host = SimpleNamespace(
+            runtime=runtime, egress=IPv4Network("172.31.22.0/30"), games={1174180: game})
+        lease = _CS2CustomerLease(
+            host, uuid4(), 1, "pcg-client", False, app_id=1174180)
+        lease.sender = sender
+        lease.interactive = interactive
+
+        self.assertTrue(lease.prepare())
+        self.assertEqual(sender.mount_standard_library.call_count, 2)

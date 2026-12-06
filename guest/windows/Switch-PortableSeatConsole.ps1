@@ -64,6 +64,139 @@ try {
             $line = (($_.Message -split "`r?`n")[0] -replace '[^\x20-\x7e]', '?')
             "$($_.Id):$line"
         }) -join '|'
+    # Keep a bounded diagnostic receipt on the portable volume. The profile
+    # volume is detached after a failed switch, so this is the only durable
+    # place to retain the Windows logon evidence.
+    try {
+        $diagnostics = 'P:\Profile\CloudGamingDiagnostics'
+        $null = [IO.Directory]::CreateDirectory($diagnostics)
+        $window = (Get-Date).AddMinutes(-8)
+        $events = foreach ($log in @(
+                'Microsoft-Windows-User Profile Service/Operational',
+                'Microsoft-Windows-Winlogon/Operational',
+                'Microsoft-Windows-GroupPolicy/Operational',
+                'Microsoft-Windows-Shell-Core/Operational',
+                'Microsoft-Windows-AppLocker/EXE and DLL',
+                'Microsoft-Windows-AppModel-Runtime/Admin',
+                'System',
+                'Application')) {
+            try {
+                Get-WinEvent -FilterHashtable @{LogName=$log; StartTime=$window} `
+                    -ErrorAction Stop | Select-Object -First 120 | ForEach-Object {
+                        [pscustomobject]@{
+                            log = $log
+                            time = $_.TimeCreated.ToUniversalTime().ToString('o')
+                            id = $_.Id
+                            level = $_.LevelDisplayName
+                            provider = $_.ProviderName
+                            message = $_.Message
+                        }
+                    }
+            } catch {
+                [pscustomobject]@{
+                    log = $log
+                    error = $_.Exception.Message
+                }
+            }
+        }
+        $security = @()
+        try {
+            $security = @(Get-WinEvent -FilterHashtable @{
+                    LogName='Security'; StartTime=$window; Id=4624,4625,4634,4647,4672,7001,7002
+                } -ErrorAction Stop | Select-Object -First 120 | ForEach-Object {
+                    [pscustomobject]@{
+                        time = $_.TimeCreated.ToUniversalTime().ToString('o')
+                        id = $_.Id
+                        level = $_.LevelDisplayName
+                        message = $_.Message
+                    }
+                })
+        } catch {
+            $security = @([pscustomobject]@{error=$_.Exception.Message})
+        }
+        $targetSid = $target.SID.Value
+        $targetKey = "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$targetSid"
+        $diagnostic = [ordered]@{
+            captured_at = (Get-Date).ToUniversalTime().ToString('o')
+            source_user = $SourceUser
+            target_user = $TargetUser
+            portable_target = $PortableTarget.IsPresent
+            console = $console
+            target_console = $owned
+            target_hive = $targetLoaded
+            source_hive = $sourceLoaded
+            startup = $startup
+            gpsvc = $gpsvc
+            winlogon = $w
+            system_policy = Get-ItemProperty `
+                -LiteralPath 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System' `
+                -ErrorAction SilentlyContinue
+            profile_list = Get-ItemProperty -LiteralPath $targetKey -ErrorAction SilentlyContinue
+            user_profiles = @(Get-CimInstance Win32_UserProfile |
+                Select-Object SID,LocalPath,Loaded,Special,Status,HealthStatus,RefCount,LastUseTime)
+            processes = @(Get-CimInstance Win32_Process | ForEach-Object {
+                $ownedBy = $null
+                try {
+                    $owner = Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid -ErrorAction Stop
+                    if ($owner.ReturnValue -eq 0) { $ownedBy = $owner.Sid }
+                } catch {}
+                if ($_.SessionId -ne 0 -or $_.Name -in @(
+                        'winlogon.exe','LogonUI.exe','userinit.exe','dwm.exe',
+                        'SystemEventsBrokerClient.exe','FontCache.exe')) {
+                    [pscustomobject]@{
+                        name = $_.Name
+                        pid = $_.ProcessId
+                        ppid = $_.ParentProcessId
+                        session = $_.SessionId
+                        sid = $ownedBy
+                        path = $_.ExecutablePath
+                        command = $_.CommandLine
+                    }
+                }
+            })
+            events = @($events)
+            security = $security
+            sessions = @(& "$env:SystemRoot\System32\qwinsta.exe" |
+                ForEach-Object { [string]$_ })
+            wer = @(Get-ChildItem `
+                -LiteralPath 'C:\ProgramData\Microsoft\Windows\WER\ReportArchive' `
+                -Directory -ErrorAction SilentlyContinue |
+                Sort-Object LastWriteTime -Descending | Select-Object -First 20 |
+                Select-Object Name,LastWriteTime)
+        }
+        if (Test-Path "Registry::HKEY_USERS\$targetSid") {
+            $diagnostic.target_registry = [ordered]@{
+                winlogon = Get-ItemProperty `
+                    -LiteralPath "Registry::HKEY_USERS\$targetSid\Software\Microsoft\Windows NT\CurrentVersion\Winlogon" `
+                    -ErrorAction SilentlyContinue
+                user_shell_folders = Get-ItemProperty `
+                    -LiteralPath "Registry::HKEY_USERS\$targetSid\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders" `
+                    -ErrorAction SilentlyContinue
+                shell_folders = Get-ItemProperty `
+                    -LiteralPath "Registry::HKEY_USERS\$targetSid\Software\Microsoft\Windows\CurrentVersion\Explorer\Shell Folders" `
+                    -ErrorAction SilentlyContinue
+                environment = Get-ItemProperty `
+                    -LiteralPath "Registry::HKEY_USERS\$targetSid\Environment" `
+                    -ErrorAction SilentlyContinue
+                volatile_environment = Get-ItemProperty `
+                    -LiteralPath "Registry::HKEY_USERS\$targetSid\Volatile Environment" `
+                    -ErrorAction SilentlyContinue
+            }
+        }
+        [IO.File]::WriteAllText(
+            (Join-Path $diagnostics 'console-switch-error.json'),
+            ($diagnostic | ConvertTo-Json -Depth 8),
+            [Text.UTF8Encoding]::new($false))
+    } catch {
+        # Preserve the original switch failure even when diagnostics fail.
+        try {
+            $failurePath = 'P:\Profile\CloudGamingDiagnostics\console-switch-error.txt'
+            [IO.File]::WriteAllText(
+                $failurePath,
+                $_.Exception.ToString(),
+                [Text.UTF8Encoding]::new($false))
+        } catch {}
+    }
     throw "Console switch expired (target console: $owned, target hive: $targetLoaded, source hive: $sourceLoaded, console: $console, startup: $startup, gpsvc: $gpsvc, policy: $policy)"
 } finally {
     Set-ItemProperty -LiteralPath $winlogon -Name AutoAdminLogon -Value '0'

@@ -15,7 +15,7 @@ param(
     [Parameter(ParameterSetName='DataChannel')]
     [ValidateSet('auth','game')][string]$CustomerPhase,
     [Parameter(ParameterSetName='DataChannel')]
-    [ValidateSet(1091500,1174180,990080,271590,3240220,730)][int]$CustomerAppId = 3240220,
+    [ValidateSet(1091500,1174180,990080,271590,3240220,730,570,2357570,578080,236390,230410)][int]$CustomerAppId = 3240220,
     [Parameter(ParameterSetName='DataChannel')]
     [switch]$PilotLan,
     [Parameter(ParameterSetName='DataChannel')]

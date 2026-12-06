@@ -189,7 +189,15 @@ try {
             if (!$defender.RealTimeProtectionEnabled -or !$defender.AntivirusEnabled) {
                 throw 'Microsoft Defender must be active in the warm Windows guest.'
             }
-            if (Test-Path -LiteralPath $runDirectory) { throw 'A prior attempt already used this mining log.' }
+            if (Test-Path -LiteralPath $runDirectory) {
+                # The controller retries the same immutable fence after a lost
+                # receipt. If the prior launch exited before presenting a
+                # process, retain its diagnostics and retry under the same
+                # revision with a fresh immutable log directory.
+                $archive = $runDirectory + '.attempt-' +
+                    [DateTime]::UtcNow.ToString('yyyyMMddTHHmmssfffZ')
+                Move-Item -LiteralPath $runDirectory -Destination $archive
+            }
             New-Item -ItemType Directory -Path $runDirectory | Out-Null
             & icacls.exe $runDirectory '/grant' ('*'+$idle.SID.Value+':(OI)(CI)M') | Out-Null
             if ($LASTEXITCODE) { throw 'Unable to allow mining output to the dedicated log.' }
@@ -199,7 +207,9 @@ try {
             Start-ScheduledTask -TaskPath $taskPath -TaskName $taskName
         }
     }
-    for ($i = 0; $i -lt 45; $i++) {
+    # A profile-switch reboot can make the first interactive launch wait on
+    # Defender, the shell, and network initialization before the GPU appears.
+    for ($i = 0; $i -lt 180; $i++) {
         if (@(Get-OwnedMiner).Count -eq 1) {
             @{ outcome = 'MINER_PROCESS_OBSERVED'; revision = $Revision;
                elapsed_ms = $timer.ElapsedMilliseconds } | ConvertTo-Json -Compress

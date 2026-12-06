@@ -14,7 +14,7 @@ from uuid import UUID
 
 from staging_qemu import QemuLauncher
 from windows_lease_network import WindowsLeaseNetwork
-from windows_save_qga import powershell, ready_agent
+from windows_save_qga import WindowsSaveQga, powershell, ready_agent
 from windows_sender import WindowsSender
 from windows_games import CATALOG_APP_IDS
 
@@ -121,6 +121,17 @@ if ($disks.Count -eq 0) {{
     if (!($usb -or $nvme) -or $disk.IsBoot -or $disk.IsSystem) {{
         throw 'Unexpected warm game disk identity'
     }}
+    foreach ($partition in @(Get-Partition -DiskNumber $disk.Number)) {{
+        if ($partition.DriveLetter) {{
+            try {{
+                Remove-PartitionAccessPath -InputObject $partition `
+                    -DriveLetter $partition.DriveLetter -ErrorAction Stop
+            }} catch {{
+                & mountvol.exe ($partition.DriveLetter + ':') /P | Out-Null
+            }}
+        }}
+    }}
+    Update-HostStorageCache
     if (!$disk.IsOffline) {{
         try {{ Set-Disk -Number $disk.Number -IsOffline $true }}
         catch {{ }}
@@ -170,13 +181,18 @@ for ($attempt = 0; $attempt -lt 20; $attempt++) {{
 class WindowsWarmRuntime:
     def __init__(self, runtime, seat, profiles, guest, subnet, save_upstream, *,
                  profile_bus, library_bus, games, qemu_uid, qemu_gid, verify_owner,
-                 idle_username, username, ice_port_range=None):
+                 idle_username, username, ice_port_range=None,
+                 portable_login_reboot=False, repair_portable_profile=False,
+                 steam_local_vdf=None):
         self.runtime = runtime
         self.seat = seat
         self.profiles = profiles
         self.guest = guest
         self.idle_username = idle_username
         self.username = username
+        self.portable_login_reboot = portable_login_reboot
+        self.repair_portable_profile = repair_portable_profile
+        self.steam_local_vdf = steam_local_vdf
         self.ice_port_range = ice_port_range
         self.subnet = subnet
         self.save_upstream = save_upstream
@@ -320,6 +336,7 @@ class WindowsWarmLease:
         self.profile_bound = False
         self.console_switch_started = False
         self.steam_selected = False
+        self.sender = None
 
     def _owns_network(self, session):
         self.host.verify_owner()
@@ -348,11 +365,24 @@ class WindowsWarmLease:
             self.library.attach()
             self.library_attached = True
         library_ready = monotonic()
+        if getattr(host, "repair_portable_profile", False) and not self.setup:
+            self.volume.repair_portable_profile(self.username)
         self.volume.bind_user_profile(self.username, bind=True)
         self.profile_bound = True
         profile_ready = monotonic()
+        steam_local_vdf = getattr(host, "steam_local_vdf", None)
+        if steam_local_vdf is not None:
+            content = steam_local_vdf.read_bytes()
+            with ready_agent(host.runtime.sockets / "agent.sock", timeout=30) as send:
+                WindowsSaveQga._write(
+                    send,
+                    r"P:\Profile\Windows\AppData\Local\Steam\local.vdf",
+                    content,
+                )
         self.console_switch_started = True
-        self.volume.switch_console(host.idle_username, self.username, portable_target=True)
+        self.volume.switch_console(
+            host.idle_username, self.username, portable_target=True,
+            reboot=getattr(host, "portable_login_reboot", False))
         self.volume.verify_user_profile(self.username, portable=True)
         console_ready = monotonic()
         self.steam_selected = True
@@ -377,9 +407,10 @@ class WindowsWarmLease:
         ice_port_range = getattr(host, "ice_port_range", None)
         if not isinstance(ice_port_range, tuple):
             ice_port_range = None
-        return WindowsSender(
+        self.sender = WindowsSender(
             host.runtime, self.username, host.subnet, app_id=self.app_id,
-            ice_port_range=ice_port_range), network
+            ice_port_range=ice_port_range)
+        return self.sender, network
 
     def launch_game(self):
         if not self._owns_network(self.session):
@@ -404,8 +435,9 @@ class WindowsWarmLease:
 
             def switch_and_release():
                 if self.console_switch_started:
-                    self.volume.switch_console(self.username, host.idle_username,
-                                               portable_target=False)
+                    self.volume.switch_console(
+                        self.username, host.idle_username, portable_target=False,
+                        reboot=getattr(host, "portable_login_reboot", False))
                     if self.steam_selected:
                         self.volume.set_portable_steam(enabled=False, username=self.username)
 
@@ -418,6 +450,12 @@ class WindowsWarmLease:
                 switch.result()
                 self.steam_selected = False
                 self.console_switch_started = False
+                if (getattr(host, "portable_login_reboot", False)
+                        and self.sender is not None):
+                    self.sender.synchronize_clock()
+                    if not self.sender.configure():
+                        raise RuntimeError(
+                            "The Windows idle session did not restore its egress")
         library_detached = monotonic()
         console_switched = monotonic()
         if self.profile_bound:

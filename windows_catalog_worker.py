@@ -56,7 +56,13 @@ class WindowsCatalogWorker:
                 self.warm_runtime.verify_owner()
                 self.next_health_check = now + 15
             if not self.warm_runtime.seat.idle():
-                self.warm_runtime.seat.reconcile()
+                try:
+                    self.warm_runtime.seat.reconcile()
+                except Exception:
+                    # A post-lease miner restart is retryable. Keep the
+                    # permanent Windows VM and its GPU assignment alive
+                    # instead of forcing a full slot reboot.
+                    LOG.exception("Windows idle miner reconciliation will retry")
                 return False
             health = self.warm_runtime.health()
         pending = self.backend.request(self.gpu, "windows-pending", [], apps=applications,
@@ -201,6 +207,7 @@ class WindowsCatalogWorker:
         except Exception:
             # Checkout can fail while a profile is attached or a miner is
             # quiesced. Leave the slot fenced until its durable state is reconciled.
+            LOG.exception("Windows warm pipeline setup failed for %s", session)
             control("stop")
             try:
                 control("finalize", "FAILED")

@@ -107,7 +107,7 @@ function Test-CustomerRockstarBootstrap([int]$SessionId) {
 
 function Get-CustomerStreamWindow {
     param([Parameter(Mandatory)][ValidateSet('auth','game')][string]$Stage, [switch]$Focus,
-          [ValidateSet(1091500,1174180,990080,271590,3240220,730)][int]$AppId = 3240220)
+          [ValidateSet(1091500,1174180,990080,271590,3240220,730,570,2357570,578080,236390,230410)][int]$AppId = 3240220)
     $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
     $principal = [Security.Principal.WindowsPrincipal]::new($identity)
     $sessionId = (Get-Process -Id $PID).SessionId
@@ -126,6 +126,16 @@ function Get-CustomerStreamWindow {
             @{ HogwartsLegacy = 'G:\SteamLibrary\steamapps\common\Hogwarts Legacy\HogwartsLegacy.exe' }
         } elseif ($AppId -eq 1091500) {
             @{ Cyberpunk2077 = 'G:\SteamLibrary\steamapps\common\Cyberpunk 2077\bin\x64\Cyberpunk2077.exe' }
+        } elseif ($AppId -eq 570) {
+            @{ dota2 = 'G:\SteamLibrary\steamapps\common\dota 2 beta\game\bin\win64\dota2.exe' }
+        } elseif ($AppId -eq 2357570) {
+            @{ Overwatch = 'G:\SteamLibrary\steamapps\common\Overwatch\Overwatch.exe' }
+        } elseif ($AppId -eq 578080) {
+            @{ TslGame = 'G:\SteamLibrary\steamapps\common\PUBG\TslGame\Binaries\Win64\TslGame.exe' }
+        } elseif ($AppId -eq 236390) {
+            @{ aces = 'G:\SteamLibrary\steamapps\common\War Thunder\win64\aces.exe' }
+        } elseif ($AppId -eq 230410) {
+            @{ 'Warframe.x64' = 'G:\SteamLibrary\steamapps\common\Warframe\Warframe.x64.exe' }
         } else {
             @{ GTA5_Enhanced = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe' }
         }
@@ -133,6 +143,9 @@ function Get-CustomerStreamWindow {
         $authentication = @{
             steamwebhelper = (Join-Path (Get-CustomerSteamRoot) 'bin\cef\cef.win64\steamwebhelper.exe')
             steam = (Join-Path (Get-CustomerSteamRoot) 'steam.exe')
+        }
+        if ($AppId -eq 230410) {
+            $authentication.Launcher = 'G:\SteamLibrary\steamapps\common\Warframe\Tools\Launcher.exe'
         }
         if ($AppId -in @(271590,3240220,1174180)) {
             $authentication.SocialClubHelper = Join-Path $env:ProgramFiles 'Rockstar Games\Social Club\SocialClubHelper.exe'
@@ -147,7 +160,10 @@ function Get-CustomerStreamWindow {
         $path = $allowed[$process.ProcessName]
         if ([QAGameImage]::Path($process.Id) -ne $path) { continue }
         $entry = $manifest.PSObject.Properties[$process.ProcessName].Value
-        $handles = if ($Stage -eq 'auth') { [QAPilotInput]::VisibleWindows($process.Id) } else { $process.MainWindowHandle }
+        # A game can own helper dialogs in addition to its approved top-level
+        # window. MainWindowHandle is not stable in that case, so inspect every
+        # visible window and select only a reviewed process-path/title pair.
+        $handles = @([QAPilotInput]::VisibleWindows($process.Id))
         foreach ($handle in $handles) {
             if (![QAPilotInput]::WindowVisible($handle, $process.Id)) { continue }
             $title = [QAPilotInput]::WindowTitle($handle)
@@ -168,12 +184,20 @@ function Get-CustomerStreamWindow {
             $hash = $entry.sha256
             if ($hash -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $path).Hash -ne $hash) { continue }
             $signature = Get-AuthenticodeSignature -LiteralPath $path
-            $publisher = if ($process.ProcessName -in @('steam','steamwebhelper','cs2')) {
+            $publisher = if ($process.ProcessName -in @('steam','steamwebhelper','cs2','dota2')) {
                 '(?:^|,\s*)(?:CN|O)=Valve\b'
             } elseif ($AppId -eq 1091500) {
                 '(?:^|,\s*)(?:CN|O)="?CD PROJEKT'
             } elseif ($AppId -eq 990080) {
                 '(?:^|,\s*)(?:CN|O)="?(?:Warner Bros|WB Games)'
+            } elseif ($AppId -eq 2357570) {
+                '(?:^|,\s*)(?:CN|O)="?(?:Blizzard Entertainment|Blizzard)'
+            } elseif ($AppId -eq 578080) {
+                '(?:^|,\s*)(?:CN|O)="?(?:KRAFTON|PUBG Corporation)'
+            } elseif ($AppId -eq 236390) {
+                '(?:^|,\s*)(?:CN|O)="?Gaijin'
+            } elseif ($AppId -eq 230410) {
+                '(?:^|,\s*)(?:CN|O)="?Digital Extremes'
             } else {
                 '(?:^|,\s*)(?:CN|O)="?(?:Rockstar Games|Take-Two)'
             }

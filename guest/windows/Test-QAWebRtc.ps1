@@ -8,7 +8,7 @@ param(
     [switch]$Direct3DPattern,
     [switch]$GtaEnhanced,
     [ValidateSet('auth','game')][string]$CustomerPhase,
-    [ValidateSet(1091500,1174180,990080,271590,3240220,730)][int]$CustomerAppId = 3240220,
+    [ValidateSet(1091500,1174180,990080,271590,3240220,730,570,2357570,578080,236390,230410)][int]$CustomerAppId = 3240220,
     [switch]$UseWindowAdapter,
     [switch]$PilotStun,
     [switch]$PilotLan,
@@ -39,6 +39,24 @@ param(
     [ValidateRange(90,14700)][int]$DurationSeconds = 90
 )
 $ErrorActionPreference = 'Stop'
+$diagnosticDirectory = Join-Path $env:LOCALAPPDATA 'CloudGaming'
+$null = [IO.Directory]::CreateDirectory($diagnosticDirectory)
+$diagnosticPath = Join-Path $diagnosticDirectory 'catalog-sender.log'
+function Write-CatalogSenderLog([string]$Message) {
+    $safe = $Message -replace '/[a-zA-Z0-9_-]{32}/','/[probe]/'
+    Add-Content -LiteralPath $diagnosticPath -Value (
+        (Get-Date).ToUniversalTime().ToString('o') + ' ' + $safe)
+}
+Write-CatalogSenderLog "START phase=$CustomerPhase app=$CustomerAppId pid=$PID"
+trap {
+    Write-CatalogSenderLog ('ERROR ' + $_.Exception.ToString())
+    if ($GtaEnhanced) {
+        [IO.File]::WriteAllText(
+            (Join-Path $env:TEMP 'cloudgaming-gta-probe.failure'),
+            ($_.Exception.Message -replace '/[a-zA-Z0-9_-]{32}/','/[probe]/'))
+    }
+    exit 1
+}
 if (($IceMinPort -eq 0) -ne ($IceMaxPort -eq 0) -or
     ($IceMinPort -ne 0 -and ($IceMinPort -lt 1024 -or $IceMinPort -gt $IceMaxPort))) {
     throw 'Invalid WebRTC UDP port range.'
@@ -50,17 +68,11 @@ if (($PilotWidth -eq 1920 -and $PilotHeight -ne 1080) -or
 if ($CustomerAppId -ne 3240220 -and (!$CustomerPhase -or !$PilotGameOnly -or !$PilotDirectSender)) {
     throw 'Catalog games require an isolated customer window and the direct sender.'
 }
-trap {
-    if ($GtaEnhanced) {
-        ($_.Exception.Message -replace '/[a-zA-Z0-9_-]{32}/','/[probe]/') |
-            Set-Content -LiteralPath (Join-Path $env:TEMP 'cloudgaming-gta-probe.failure')
-    }
-    exit 1
-}
 $root = [Environment]::GetEnvironmentVariable('GSTREAMER_1_0_ROOT_MSVC_X86_64','Machine')
 if (-not $root) { $root = 'C:\gstreamer\1.0\msvc_x86_64' }
 $launch = Join-Path $root 'bin\gst-launch-1.0.exe'
 $probeLog = Join-Path $env:ProgramData 'CloudGamingV2\webrtc-probe.stderr'
+Write-CatalogSenderLog 'VALIDATED'
 if ($PilotDxgi -and (!$GtaEnhanced -or !$PilotLowDelay -or $UseWindowAdapter)) { throw 'DXGI requires the private GTA pilot.' }
 if ($PilotGameOnly -and (!$GtaEnhanced -or !$PilotDataChannel -or $PilotDxgi -or $PilotGcc1ms)) {
     throw 'Game-only requires GTA window capture and DataChannel input.'
@@ -173,11 +185,13 @@ public static class CustomerDisplayMode {
     } elseif (-not ($adapterInventory.Outputs | Where-Object {
         $_.Attached -and $_.Width -eq $PilotWidth -and $_.Height -eq $PilotHeight
     })) { throw "No active ${PilotWidth}x${PilotHeight} output is verified." }
+    Write-CatalogSenderLog 'GRAPHICS_READY'
     $game = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
     if ($CustomerPhase) {
         . (Join-Path $PSScriptRoot 'Get-CustomerStreamWindow.ps1')
         $target = Get-CustomerStreamWindow -Stage $CustomerPhase -Focus -AppId $CustomerAppId
         if (!$target) { throw 'No approved customer window in the foreground.' }
+        Write-CatalogSenderLog ('WINDOW_READY title=' + $target.Title)
         Trace-Startup 'authorized-window-ready'
         $window = @($target.Process)
         if ($CustomerAppId -ne 3240220 -and $CustomerPhase -eq 'game') {
@@ -192,12 +206,20 @@ public static class CustomerDisplayMode {
     $PatternWindowPid = $window[0].Id
     if ($CustomerPhase -ne 'auth') {
     $signature = Get-AuthenticodeSignature -LiteralPath $game
-    $publisher = if ($CustomerAppId -eq 730) {
+    $publisher = if ($CustomerAppId -in @(730,570)) {
         '(?:^|,\s*)(?:CN|O)=Valve\b'
     } elseif ($CustomerAppId -eq 1091500) {
         '(?:^|,\s*)(?:CN|O)="?CD PROJEKT'
     } elseif ($CustomerAppId -eq 990080) {
         '(?:^|,\s*)(?:CN|O)="?(?:Warner Bros|WB Games)'
+    } elseif ($CustomerAppId -eq 2357570) {
+        '(?:^|,\s*)(?:CN|O)="?(?:Blizzard Entertainment|Blizzard)'
+    } elseif ($CustomerAppId -eq 578080) {
+        '(?:^|,\s*)(?:CN|O)="?(?:KRAFTON|PUBG Corporation)'
+    } elseif ($CustomerAppId -eq 236390) {
+        '(?:^|,\s*)(?:CN|O)="?Gaijin'
+    } elseif ($CustomerAppId -eq 230410) {
+        '(?:^|,\s*)(?:CN|O)="?Digital Extremes'
     } else {
         'Rockstar|Take-Two'
     }
@@ -428,6 +450,7 @@ try {
         $env:PCG_WEBRTC_PORT_MAX = [string]$IceMaxPort
     }
     $proc = Start-Process -FilePath $program -ArgumentList $pipeline -NoNewWindow -PassThru -RedirectStandardError $probeLog -RedirectStandardOutput $stdout
+    Write-CatalogSenderLog ('PIPELINE_STARTED pid=' + $proc.Id)
     Trace-Startup 'sender-started'
 } finally {
     if (!$proc -and $stopRequested) { $stopRequested.Dispose() }

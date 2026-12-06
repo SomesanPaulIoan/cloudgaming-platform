@@ -1,0 +1,121 @@
+{
+  "result": "VERIFIED",
+  "verified_at": "2026-12-06T00:12:00.320982+00:00",
+  "games": [
+    {
+      "appid": 570,
+      "StateFlags": "4",
+      "buildid": "27160998",
+      "SizeOnDisk": 81282532302,
+      "BytesDownloaded": 38229152992,
+      "BytesToDownload": 38229152992,
+      "StagingSize": 0,
+      "UpdateResult": 0,
+      "install_dir": "dota 2 beta",
+      "file_count": 8682,
+      "payload_bytes": 81282532302,
+      "manifest_sha256": "58789d89b6275b39f455cffeaaad3ad2d17186bd6143371bb34427bae7abbbac",
+      "manifest_mtime_utc": "2026-12-05T23:49:23.0889974Z",
+      "executable": {
+        "path": "G:\\SteamLibrary\\steamapps\\common\\dota 2 beta\\game\\bin\\win64\\dota2.exe",
+        "length": 988312,
+        "sha256": "185d1b698e8b9a41b4c374a54ca485d469d695bce7968916d1d9d76f7daa8cfd",
+        "signature_status": "Valid",
+        "signer": "CN=Valve Corp., O=Valve Corp., L=Bellevue, S=Washington, C=US"
+      },
+      "verified_at": "2026-12-06T00:11:29.686035+00:00"
+    },
+    {
+      "appid": 2357570,
+      "StateFlags": "4",
+      "buildid": "26464179",
+      "SizeOnDisk": 84222583639,
+      "BytesDownloaded": 83116165728,
+      "BytesToDownload": 83116165728,
+      "StagingSize": 0,
+      "UpdateResult": 0,
+      "install_dir": "Overwatch",
+      "file_count": 100,
+      "payload_bytes": 84222583639,
+      "manifest_sha256": "36521ffa93ce76ba2057aa1e3e782792efa6bad7728ade06523678dab66704f4",
+      "manifest_mtime_utc": "2026-12-05T23:30:39.1716208Z",
+      "executable": {
+        "path": "G:\\SteamLibrary\\steamapps\\common\\Overwatch\\Overwatch.exe",
+        "length": 65921232,
+        "sha256": "5afa5dd173d6c5358c3da6de89b87036c05bc38e8fe9857bf82b40edd80cd096",
+        "signature_status": "Valid",
+        "signer": "CN=\"Blizzard Entertainment, Inc.\", O=\"Blizzard Entertainment, Inc.\", L=Irvine, S=California, C=US, SERIALNUMBER=3876899, OID.2.5.4.15=Private Organization, OID.1.3.6.1.4.1.311.60.2.1.2=Delaware, OID.1.3.6.1.4.1.311.60.2.1.3=US"
+      },
+      "verified_at": "2026-12-06T00:11:36.915007+00:00"
+    },
+    {
+      "appid": 578080,
+      "StateFlags": "4",
+      "buildid": "27062004",
+      "SizeOnDisk": 52966762977,
+      "BytesDownloaded": 50753679712,
+      "BytesToDownload": 50753679712,
+      "StagingSize": 0,
+      "UpdateResult": 0,
+      "install_dir": "PUBG",
+      "file_count": 615,
+      "payload_bytes": 52966762977,
+      "manifest_sha256": "73709d50ac19430b0148546dd0228c7103b4a0b83f0d5774b6aadd27afafed6f",
+      "manifest_mtime_utc": "2026-12-05T23:14:49.6371359Z",
+      "executable": {
+        "path": "G:\\SteamLibrary\\steamapps\\common\\PUBG\\TslGame\\Binaries\\Win64\\TslGame.exe",
+        "length": 252882304,
+        "sha256": "64dd64381b6d65ca15b3664c7974eb06406580013a4ccf4e589db71a84998867",
+        "signature_status": "Valid",
+        "signer": "CN=\"KRAFTON, Inc.\", O=\"KRAFTON, Inc.\", L=Gangnam-gu, S=Seoul, C=KR"
+      },
+      "verified_at": "2026-12-06T00:11:47.425768+00:00"
+    },
+    {
+      "appid": 236390,
+      "StateFlags": "4",
+      "buildid": "27137633",
+      "SizeOnDisk": 96270652997,
+      "BytesDownloaded": 93207658592,
+      "BytesToDownload": 93207658592,
+      "StagingSize": 0,
+      "UpdateResult": 0,
+      "install_dir": "War Thunder",
+      "file_count": 10244,
+      "payload_bytes": 96270652997,
+      "manifest_sha256": "80bef85c8f5309c3bbcc16ee5759ec1fa5541bba3b1bca48f71b81ddf13d8859",
+      "manifest_mtime_utc": "2026-12-05T23:01:17.9232871Z",
+      "executable": {
+        "path": "G:\\SteamLibrary\\steamapps\\common\\War Thunder\\win64\\aces.exe",
+        "length": 133170768,
+        "sha256": "f6252ec29d977227bc7b23330aae20b0bd8d06efe3c575f271088b37ef652455",
+        "signature_status": "Valid",
+        "signer": "CN=GAIJIN NETWORK LTD, O=GAIJIN NETWORK LTD, L=Nicosia, S=Nicosia District, C=CY, OID.1.3.6.1.4.1.311.60.2.1.3=CY, SERIALNUMBER=HE 312702, OID.2.5.4.15=Private Organization"
+      },
+      "verified_at": "2026-12-06T00:11:54.494968+00:00"
+    },
+    {
+      "appid": 230410,
+      "StateFlags": "4",
+      "buildid": "25757057",
+      "SizeOnDisk": 55734858184,
+      "BytesDownloaded": 54989155504,
+      "BytesToDownload": 54989155504,
+      "StagingSize": 0,
+      "UpdateResult": 2,
+      "install_dir": "Warframe",
+      "file_count": 259,
+      "payload_bytes": 55734858184,
+      "manifest_sha256": "24b4f45a6d51ddda6238c5e8a257d414f31f7771911648e900dc284dc28cd850",
+      "manifest_mtime_utc": "2026-12-06T00:09:25.1298098Z",
+      "executable": {
+        "path": "G:\\SteamLibrary\\steamapps\\common\\Warframe\\Warframe.x64.exe",
+        "length": 45522056,
+        "sha256": "728d0f44c80aca3d43262a84223168f389bc7ca9e5c5c9abbc5f8bcdfad126ad",
+        "signature_status": "Valid",
+        "signer": "CN=Digital Extremes Ltd., OU=IT, O=Digital Extremes Ltd., L=London, S=Ontario, C=CA"
+      },
+      "verified_at": "2026-12-06T00:12:00.320888+00:00"
+    }
+  ]
+}

@@ -23,6 +23,8 @@ CS2_AUDIO_KBPS = frozenset((64, 96, 128, 160, 192))
 CS2_AUDIO_FRAME_MS = frozenset((10, 20))
 CS2_PLAYOUT_MAX_MS = frozenset((0, 20, 30))
 WINDOWS_REDIST_ASSETS = {
+    "vcredist_2010_x86.exe": "67313b3d1bc86e83091e8de22981f14968f1a7fb12eb7ad467754c40cd94cc3d",
+    "vcredist_2010_x64.exe": "cc7ec044218c72a9a15fca2363baed8fc51095ee3b2a7593476771f9eba3d223",
     "VC_redist.x86.exe": "0c09f2611660441084ce0df425c51c11e147e6447963c3690f97e0b25c55ed64",
     "VC_redist.x64.exe": "cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b",
     "directx_Jun2010_redist.exe": "053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b",
@@ -129,6 +131,57 @@ if (Test-Path -LiteralPath '{target}' -PathType Leaf) {{
                 if current.strip() != WINDOWS_REDIST_ASSETS[name]:
                     WindowsSaveQga._write(send, target, content)
 
+    def ensure_steam_client_service(self):
+        """Keep the machine-wide Steam service in sync with the portable client."""
+        result = self.invoke(rf"""
+try {{
+    $ErrorActionPreference = 'Stop'
+    . '{SCRIPTS}\Get-CustomerSteamRoot.ps1'
+    $root = Get-CustomerSteamRoot
+    $source = Join-Path $root 'bin\steamservice.exe'
+    $installed = 'C:\Program Files (x86)\Common Files\Steam\SteamService.exe'
+    if (!(Test-Path -LiteralPath $source -PathType Leaf)) {{
+        throw 'Portable Steam service source is missing.'
+    }}
+    $sourceSignature = Get-AuthenticodeSignature -LiteralPath $source
+    if ($sourceSignature.Status -ne 'Valid' -or
+            $sourceSignature.SignerCertificate.Subject -notmatch '(?:^|,\s*)(?:CN|O)=Valve\b') {{
+        throw 'Portable Steam service is not signed by Valve.'
+    }}
+    $sourceHash = (Get-FileHash -LiteralPath $source -Algorithm SHA256).Hash.ToLowerInvariant()
+    $installedHash = if (Test-Path -LiteralPath $installed -PathType Leaf) {{
+        (Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash.ToLowerInvariant()
+    }} else {{ '' }}
+    if ($sourceHash -cne $installedHash) {{
+        $service = Get-Service -Name 'Steam Client Service' -ErrorAction SilentlyContinue
+        if ($service -and $service.Status -ne 'Stopped') {{
+            Stop-Service -Name 'Steam Client Service' -Force
+        }}
+        $process = Start-Process -FilePath $source -ArgumentList '/install' `
+            -PassThru -WindowStyle Hidden
+        if (!$process.WaitForExit(60000)) {{
+            Stop-Process -InputObject $process -Force
+            throw 'Steam Client Service update timed out.'
+        }}
+        if ($process.ExitCode -ne 0) {{
+            throw "Steam Client Service update failed with $($process.ExitCode)."
+        }}
+        $installedHash = (Get-FileHash -LiteralPath $installed -Algorithm SHA256).Hash.ToLowerInvariant()
+    }}
+    $service = Get-CimInstance Win32_Service -Filter "Name='Steam Client Service'"
+    if (!$service -or $sourceHash -cne $installedHash -or
+            $service.PathName -notmatch 'Common Files\\Steam\\steamservice\.exe') {{
+        throw 'Steam Client Service does not match the portable client.'
+    }}
+    'STEAM_CLIENT_SERVICE_READY:' + $sourceHash
+}} catch {{
+    'STEAM_CLIENT_SERVICE_ERROR: ' + $_.Exception.Message
+}}
+""", command_timeout=120)
+        if not result.startswith("STEAM_CLIENT_SERVICE_READY:"):
+            raise RuntimeError(result)
+        return True
+
     def synchronize_clock(self):
         tolerance_ns = 5_000_000_000
         with ready_agent(self.runtime.sockets / "agent.sock") as send:
@@ -217,7 +270,8 @@ Set-SeatNic '{egress_mac.replace(':', '-')}' '{self.egress.network_address + 2}'
 
     def install_capture_scripts(self, *, story_mode=False):
         names = ("Control-CustomerGta.ps1", "Get-CustomerStreamWindow.ps1", "QAPilotSendInput.cs",
-                 "PilotGst.cs", "Test-QAWebRtc.ps1", "Run-QAPilotInput.ps1", "Start-QAGame.ps1",
+                 "PilotGst.cs", "Test-GameCapture.ps1", "Test-QAWebRtc.ps1",
+                 "Run-QAPilotInput.ps1", "Start-QAGame.ps1",
                  "Get-CustomerSteamRoot.ps1", "Observe-CustomerWindow.ps1", "Start-CS2Gsi.ps1")
         if self.app_id != 3240220:
             # The on-demand golden predates these process and console owner checks.
@@ -660,6 +714,11 @@ $folders = @"
                 or not re.fullmatch(r"[a-fA-F0-9]{64}", executable_sha256)):
             raise ValueError("Expected the configured executable digest")
         spec = self.game
+        self._ensure_script_bundle((
+            "Get-CustomerSteamRoot.ps1", "Prepare-GameAntiCheat.ps1",
+            "Prepare-GameFirewall.ps1",
+            "Prepare-SteamCommonRedist.ps1"))
+        self._ensure_redistributables()
         result = self.invoke(rf'''
 try {{
 $ErrorActionPreference = 'Stop'
@@ -705,18 +764,41 @@ for ($attempt=0; $attempt -lt 15; ++$attempt) {{
 if (!$disk -or $disk.IsBoot -or $disk.IsSystem) {{
     throw 'Missing or ambiguous catalog game disk.'
 }}
+if ($disk.IsOffline) {{
+    Set-Disk -Number $disk.Number -IsOffline $false -ErrorAction Stop
+    for ($attempt=0; $attempt -lt 30; ++$attempt) {{
+        $disk = Get-Disk -Number $disk.Number
+        if (!$disk.IsOffline -and $disk.OperationalStatus -eq 'Online') {{ break }}
+        Start-Sleep -Milliseconds 500
+    }}
+    if (!$disk -or $disk.IsOffline -or $disk.OperationalStatus -ne 'Online') {{
+        throw 'The catalog game disk did not come online.'
+    }}
+}}
 $partition = @(Get-Partition -DiskNumber $disk.Number | Sort-Object Size -Descending | Select-Object -First 1)
 if ($partition.Count -ne 1) {{ throw 'The catalog game disk has no usable partition.' }}
-if (!$partition[0].DriveLetter) {{
+$driveReady = $partition[0].DriveLetter -eq 'G'
+$lastDriveError = $null
+for ($attempt=0; $attempt -lt 20 -and !$driveReady; ++$attempt) {{
     if (Get-Volume -DriveLetter G -ErrorAction SilentlyContinue) {{
         throw 'The game drive letter is occupied.'
     }}
-    Set-Partition -InputObject $partition[0] -NewDriveLetter G
-}} elseif ($partition[0].DriveLetter -ne 'G') {{
-    if (Get-Volume -DriveLetter G -ErrorAction SilentlyContinue) {{
-        throw 'The game drive letter is occupied.'
+    try {{
+        Update-HostStorageCache -ErrorAction Stop
+        $partition = @(Get-Partition -DiskNumber $disk.Number | Sort-Object Size -Descending | Select-Object -First 1)
+        if ($partition.Count -ne 1) {{ throw 'The catalog game disk has no usable partition.' }}
+        Set-Partition -InputObject $partition[0] -NewDriveLetter G -ErrorAction Stop
+        Start-Sleep -Seconds 1
+        $partition = @(Get-Partition -DiskNumber $disk.Number | Sort-Object Size -Descending | Select-Object -First 1)
+        $driveReady = $partition.Count -eq 1 -and $partition[0].DriveLetter -eq 'G'
+    }} catch {{
+        $lastDriveError = $_
+        if ($attempt -lt 19) {{ Start-Sleep -Seconds 1 }}
     }}
-    Set-Partition -InputObject $partition[0] -NewDriveLetter G
+}}
+if (!$driveReady) {{
+    if ($lastDriveError) {{ throw $lastDriveError }}
+    throw 'The catalog game drive could not be assigned letter G.'
 }}
 $manifest = 'G:\SteamLibrary\steamapps\{spec.manifest_name}'
 $game = '{spec.executable_path}'
@@ -740,6 +822,22 @@ $gameHash = (Get-FileHash -LiteralPath $game -Algorithm SHA256).Hash
 if ($gameHash -ne '{executable_sha256.upper()}') {{
     throw 'Catalog executable does not match the approved digest.'
 }}
+$prerequisites = & '{SCRIPTS}\Prepare-SteamCommonRedist.ps1' -SteamRoot $steam
+if ($prerequisites -cne 'STEAM_COMMON_REDIST_READY') {{
+    throw 'Steam common redistributables did not provision cleanly.'
+}}
+if ('{self.app_id}' -in @('578080', '236390')) {{
+    $antiCheat = & '{SCRIPTS}\Prepare-GameAntiCheat.ps1' -AppId {self.app_id}
+    if ($antiCheat -cne 'GAME_ANTICHEAT_READY') {{
+        throw 'The official game anti-cheat service did not provision cleanly.'
+    }}
+}}
+if ('{self.app_id}' -eq '230410') {{
+    $firewall = & '{SCRIPTS}\Prepare-GameFirewall.ps1' -AppId {self.app_id}
+    if ($firewall -cne 'GAME_FIREWALL_READY') {{
+        throw 'The official game firewall rules did not provision cleanly.'
+    }}
+}}
 $pins = Join-Path '{SCRIPTS}' 'capture-executables.json'
 $current = if (Test-Path -LiteralPath $pins) {{
     Get-Content -LiteralPath $pins -Raw | ConvertFrom-Json
@@ -756,6 +854,20 @@ if (Test-Path -LiteralPath $webhelper -PathType Leaf) {{
 $current | Add-Member -NotePropertyName '{spec.process_name}' -NotePropertyValue @{{
     sha256=$gameHash; titles=@('{spec.title}')
 }} -Force
+if ({self.app_id} -eq 230410) {{
+    $launcher = 'G:\SteamLibrary\steamapps\common\Warframe\Tools\Launcher.exe'
+    $launcherSignature = Get-AuthenticodeSignature -LiteralPath $launcher
+    if (!(Test-Path -LiteralPath $launcher -PathType Leaf) -or
+            $launcherSignature.Status -ne 'Valid' -or
+            $launcherSignature.SignerCertificate.Subject -notmatch
+            '(?:^|,\s*)(?:CN|O)="?Digital Extremes') {{
+        throw 'The Warframe launcher did not pass publisher validation.'
+    }}
+    $current | Add-Member -NotePropertyName Launcher -NotePropertyValue @{{
+        sha256=(Get-FileHash -LiteralPath $launcher -Algorithm SHA256).Hash
+        titles=@('Warframe')
+    }} -Force
+}}
 $pending = $pins + '.catalog-new'
 [IO.File]::WriteAllText($pending, ($current | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 if (Test-Path -LiteralPath $pins -PathType Leaf) {{
@@ -787,9 +899,11 @@ $folders = @"
 [IO.File]::WriteAllText((Join-Path $steamApps 'libraryfolders.vdf'), $folders, [Text.UTF8Encoding]::new($false))
 'CATALOG_LIBRARY_READY'
 }} catch {{
-    'CATALOG_LIBRARY_ERROR: ' + $_.Exception.Message
+    'CATALOG_LIBRARY_ERROR: ' + $_.Exception.Message +
+        ' | ' + ($_.InvocationInfo.PositionMessage -replace "`r?`n", ' ') +
+        ' | ' + $_.FullyQualifiedErrorId
 }}
-''', command_timeout=150)
+''', command_timeout=360)
         if result.startswith("CATALOG_LIBRARY_ERROR: "):
             raise RuntimeError(result)
         return result == "CATALOG_LIBRARY_READY"
@@ -827,7 +941,10 @@ $folders = @"
             if (not isinstance(sender_turn, str)
                     or not re.fullmatch(r"turn://[^'\"\s]+@[0-9a-fA-F.:\[\]]+:[0-9]{1,5}", sender_turn)):
                 raise ValueError("Invalid sender TURN route")
-            args += f" -PilotTurnUrl '{sender_turn}'"
+            # The reviewed TURN grammar excludes whitespace, so it can pass as
+            # one native argument without quotes. Single quotes are not native
+            # Windows shell quoting and break PowerShell -File binding.
+            args += f" -PilotTurnUrl {sender_turn}"
         command = f"""
 $principal = Get-LocalUser -Name '{self.username}'
 if (!$principal.Enabled -or $principal.SID -in @((Get-LocalGroupMember -SID 'S-1-5-32-544').SID)) {{
@@ -839,7 +956,11 @@ $media = Get-Process -Id $id -ErrorAction Stop
 [string]$id + ':' + $media.StartTime.ToFileTimeUtc()
 """
         with ready_agent(self.runtime.sockets / "agent.sock") as send:
-            result = launch_receipt(send, command, defer_read=self.app_id != 3240220)
+            result = launch_receipt(
+                send, command,
+                defer_read=self.app_id != 3240220,
+                capture_output=self.app_id != 3240220,
+            )
         if self.app_id != 3240220:
             result = read_launch_receipt(lambda: ready_agent(self.runtime.sockets / "agent.sock", timeout=12), result)
         if not re.fullmatch(r"[0-9]{1,10}:[0-9]{1,20}", result):
@@ -870,9 +991,16 @@ if ($owner -ne (Get-LocalUser -Name '{self.username}').SID.Value -or
     $image -ne '{POWERSHELL}') {{ 'OWNER_UNVERIFIED'; return }}
 {action}
 """, command_timeout=timeout)
-        if result not in ("ABSENT", "PRESENT"):
-            raise RuntimeError(f"Windows sender process verification failed: {result if result == 'OWNER_UNVERIFIED' else 'INVALID_RECEIPT'}")
-        return result == "PRESENT"
+        receipts = [
+            line.strip()
+            for line in result.splitlines()
+            if line.strip() in ("ABSENT", "PRESENT", "OWNER_UNVERIFIED")
+        ]
+        receipt = receipts[-1] if receipts else ""
+        if receipt not in ("ABSENT", "PRESENT"):
+            detail = receipt or ("INVALID_RECEIPT: " + result[-400:])
+            raise RuntimeError(f"Windows sender process verification failed: {detail}")
+        return receipt == "PRESENT"
 
     def alive(self):
         return self.process_check("'PRESENT'")
@@ -949,7 +1077,12 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                 raise RuntimeError("Unexpected game window during Steam setup")
             if target == "auth" and sender.auth_window not in auth_windows_seen:
                 auth_windows_seen.add(sender.auth_window)
-                deadline = max(deadline, monotonic() + 180)
+                # Warframe's publisher launcher first runs a silent content
+                # preprocessor without a game window, then relaunches the
+                # actual game. Its first-run update needs a bounded longer
+                # handoff than the Steam-only dialogs.
+                auth_grace = 600 if sender.app_id == 230410 else 180
+                deadline = max(deadline, monotonic() + auth_grace)
             if target == "auth" and monotonic() >= deadline:
                 raise TimeoutError("Official Windows authentication timed out")
             if not target:
@@ -994,12 +1127,26 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                 media_started = last_media = monotonic()
                 media_permitted_at = None
                 generation_ready = False
+                auth_game_ready = False
+                next_game_check = monotonic() + 2
                 sleep(1)
                 while not stopping():
                     # The verified CS2 sender and browser already report media
                     # activity. Keep polling them while Windows initializes CS2.
                     if not catalog_game and not sender.alive():
                         break
+                    if phase == "auth" and monotonic() >= next_game_check:
+                        # Steam can keep its store window focused after handing
+                        # off to the approved game. Do not hold the auth
+                        # generation until its full deadline when gameplay is
+                        # already visible.
+                        try:
+                            if sender.observe() == "game":
+                                auth_game_ready = True
+                                break
+                        except TimeoutError:
+                            pass
+                        next_game_check = monotonic() + 2
                     if setup and sender.steam_authenticated():
                         sleep(5)
                         return sender.steam_authenticated()
@@ -1048,6 +1195,8 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                 break
             if not sender.stop():
                 raise RuntimeError("Could not stop the previous Windows sender")
+            if phase == "auth" and auth_game_ready and not stopping():
+                continue
             if phase == "auth" and not stopping():
                 # Steam can hand off to another official dialog. Only the
                 # window observer may promote the session to game capture.

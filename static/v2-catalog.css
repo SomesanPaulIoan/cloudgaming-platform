@@ -64,6 +64,7 @@ article { background: var(--panel); border: 1px solid var(--line); border-radius
 article:target { border-color: var(--accent); }
 .cover { display: block; width: 100%; height: 11rem; object-fit: cover; }
 .game-copy { padding: 1.1rem; }
+.game-free { color: #d8ff7a; font-weight: 650; }
 button, input, select {
   font: inherit; padding: .55rem .7rem; max-width: 100%; border: 1px solid #697087;
   border-radius: .4rem; background: #202432; color: inherit;

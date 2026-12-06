@@ -3,7 +3,9 @@
 param(
     [Parameter(Mandatory)][ValidateRange(1,2147483647)][int]$GamePid,
     [Parameter(Mandatory)][string]$GStreamerBin,
-    [ValidateSet('GTA5','GTA5_Enhanced')][string]$ProcessName = 'GTA5_Enhanced',
+    [ValidateSet('Cyberpunk2077','RDR2','HogwartsLegacy','GTA5','GTA5_Enhanced',
+                 'cs2','dota2','Overwatch','TslGame','aces','Warframe.x64')]
+    [string]$ProcessName = 'GTA5_Enhanced',
     [switch]$PrivateWebRTC
 )
 $ErrorActionPreference = 'Stop'

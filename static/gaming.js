@@ -1031,12 +1031,12 @@ async function refreshStatus() {
   appliedStatusRequest = version;
   lastAppliedSessionStatus = performance.now();
   const previousStreamPlan = currentSession?.stream_benchmark;
-  currentSession = session;
+  currentSession = {...session, id: session.id || id};
   if (session.server_time && session.access_until) {
     deadlineSample = {at:performance.now(),milliseconds:Date.parse(session.access_until)-Date.parse(session.server_time)};
   } else deadlineSample = undefined;
-  render(session);
-  beginWindowsStream(session);
+  render(currentSession);
+  beginWindowsStream(currentSession);
   videoBufferOption.hidden = !session.stream_benchmark;
   videoBuffer.disabled = Boolean(session.stream_benchmark?.video_buffer);
   if (previousStreamPlan && !session.stream_benchmark && !viewport.hidden && streamOrigin === location.origin) {
