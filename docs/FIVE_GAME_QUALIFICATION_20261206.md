@@ -83,6 +83,28 @@ Overwatch 2, PUBG, War Thunder and Warframe are installed and their manifests,
 payloads and executable hashes are verified. They are not READY until the same
 real gameplay, input, media, cleanup and mining-recovery gates pass.
 
+## Browser authentication contract
+
+The customer-facing browser keeps the official publisher window visible during
+the `auth` phase. Pointer, keyboard, clicks and the publisher's MFA prompts
+travel through the same authenticated CloudGaming DataChannel already used for
+gameplay. The browser server never receives or stores the account password.
+The selected profile volume owns any publisher token or refresh cookie that the
+application itself retains.
+
+For Overwatch, the approved `Overwatch.exe` window is included in the auth
+surface; for Warframe, the signed launcher and the approved `Warframe.x64.exe`
+login window are included. The authentication grace period is ten minutes so
+an MFA response is not treated as a launch failure. The final session is still
+not READY until a real gameplay frame, input, media, cleanup and mining
+recovery are observed.
+
+The public catalogue is fail-closed. `catalog_titles` records
+`INSTALLED`, `AUTHENTICATION_REQUIRED`, `TESTING`, `READY` and `INCOMPATIBLE`;
+the landing page renders only rows that are both `READY` and commercially
+authorized. Free-to-play status is carried separately and displayed in the
+authenticated library and landing card.
+
 ### Warframe observed blocker
 
 The no-UAC path was verified end to end through the signed Warframe launcher:
