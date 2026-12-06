@@ -33,9 +33,12 @@ class ProfileReplicationTests(unittest.TestCase):
             seed = next(command for command in commands
                         if len(command) >= 6 and "reflink=auto" in command[-1])
             self.assertIn("cp -a --reflink=auto", seed[-1])
+            self.assertIn("! -name", seed[-1])
+            self.assertIn("profile-pre-repair-*.qcow2", seed[-1])
             source = Path(__file__).resolve().parents[1].joinpath(
                 "windows_profile_sync.py").read_text(encoding="utf-8")
             self.assertIn('"--inplace", "--sparse"', source)
+            self.assertIn('"--delete-excluded"', source)
             self.assertIn('"profile-pre-repair-*.qcow2"', source)
             self.assertEqual(calls[0][0], "rsync")
             self.assertIn(".incoming-rig1-7-", calls[0][2])
@@ -60,6 +63,43 @@ class ProfileReplicationTests(unittest.TestCase):
             with patch("windows_profile_sync.subprocess.run",
                        return_value=SimpleNamespace(returncode=0)):
                 self.assertTrue(instance._pull(7))
+
+    def test_pull_promotes_changed_profile_and_records_authority_revision(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "7"
+            target.mkdir()
+            (target / "profile.qcow2").write_bytes(b"old")
+            (target / "profile-pre-repair-old.qcow2").write_bytes(b"backup")
+            revision = "3ca6e2d8-2ff5-4eb9-968b-ff5d2df9aa9f"
+            instance = object.__new__(ReplicatedPortableProfiles)
+            instance.root = root
+            instance.authority = root / "authority"
+            instance.authority_host = "authority.example.test"
+            instance.authority_user = "operator"
+            instance.rig = "rig1"
+            instance._remote_revision = lambda account: revision
+            instance._remote_fingerprint = lambda account: "new:2"
+            instance._remote_profile = lambda account: instance.authority / str(account)
+            instance._ssh = lambda *args: ("ssh",)
+            instance._directory = lambda path: None
+            instance._write_remote_revision = lambda *args: self.fail(
+                "an authority revision must not be overwritten")
+
+            def rsync(source, destination, **kwargs):
+                self.assertFalse(
+                    (Path(destination) / "profile-pre-repair-old.qcow2").exists())
+                Path(destination, "profile.qcow2").write_bytes(b"new")
+
+            instance._rsync = rsync
+            with patch("windows_profile_sync.subprocess.run") as run:
+                run.side_effect = [
+                    SimpleNamespace(returncode=0),
+                    SimpleNamespace(returncode=0),
+                ]
+                self.assertTrue(instance._pull(7))
+            self.assertEqual((target / "profile.qcow2").read_bytes(), b"new")
+            self.assertEqual((root / ".revision-7").read_text().strip(), revision)
 
 
 if __name__ == "__main__":

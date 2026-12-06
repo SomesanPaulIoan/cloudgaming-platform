@@ -539,6 +539,9 @@ if ($active.Count -ne 1) {
                         "Permanent Windows Game-Only capture plugin verified on %s", bdf)
                 prepare_display(runtime, cfg["display_assets"])
                 install_idle_miner(runtime, idle_user, miner_binary, miner_config)
+                if not sender.configure():
+                    raise RuntimeError(
+                        "The permanent Windows network was lost during console recovery")
                 logging.info("Permanent Windows display and Pearl configured on %s", bdf)
                 state_dir = workspace / f"warm-{runtime.token}"
                 state_dir.mkdir(mode=0o700)

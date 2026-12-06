@@ -229,12 +229,11 @@ if (!$idle.Enabled -or $idle.SID -in @((Get-LocalGroupMember -SID 'S-1-5-32-544'
 $enroll = '{root / 'Enable-QAPilotAutologon.ps1'}'
 if ($created) {{
     $result = & $enroll -SeatUser '{idle_user}' -GenerateCustomerPassword `
-        -EnrollPortableSeat -EnrollmentOnly
-}} else {{
-    $result = & $enroll -SeatUser '{idle_user}' -UseStoredSeatPassword `
-        -EnrollPortableSeat -EnrollmentOnly
+        -EnrollPortableSeat
+    if ($result -ne 'CUSTOMER_AUTOLOGON_CONFIGURED') {{
+        throw 'Idle Windows autologon enrollment failed.'
+    }}
 }}
-if ($result -ne 'CUSTOMER_ACCOUNT_ENROLLED') {{ throw 'Idle Windows enrollment failed.' }}
 'IDLE_ACCOUNT_READY'
 """], timeout=90)
         if output != "IDLE_ACCOUNT_READY":

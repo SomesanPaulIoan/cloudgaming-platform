@@ -1,6 +1,7 @@
 """Replicate one portable Windows profile between catalog rigs safely."""
-from pathlib import Path
+from fnmatch import fnmatch
 import os
+from pathlib import Path
 import re
 import shlex
 import shutil
@@ -42,7 +43,8 @@ class ReplicatedPortableProfiles(WindowsPortableProfiles):
                 *arguments]
 
     def _rsync(self, source, destination, *, pull, rsync_path="rsync"):
-        command = ["rsync", "-a", "--numeric-ids", "--delete-delay", "--partial",
+        command = ["rsync", "-a", "--numeric-ids", "--delete-delay", "--delete-excluded",
+                   "--partial",
                    "--inplace", "--sparse",
                    "--exclude", "profile-pre-repair-*.qcow2",
                    "-e", " ".join(self._ssh()[:-1]),
@@ -100,12 +102,12 @@ class ReplicatedPortableProfiles(WindowsPortableProfiles):
         if not exists:
             return False
         target = self.root / str(account)
-        revision = self._remote_revision(account)
+        remote_revision = self._remote_revision(account)
         local_revision = self._revision_path(account)
-        if (revision and target.is_dir()
+        if (remote_revision and target.is_dir()
                 and (target / "profile.qcow2").is_file()
                 and local_revision.is_file()
-                and local_revision.read_text().strip() == revision):
+                and local_revision.read_text().strip() == remote_revision):
             return True
         local_fingerprint = self._fingerprint(target / "profile.qcow2") if target.is_dir() else None
         remote_fingerprint = self._remote_fingerprint(account)
@@ -117,10 +119,14 @@ class ReplicatedPortableProfiles(WindowsPortableProfiles):
         # only changed qcow2 blocks instead of copying multi-gigabyte data.
         if target.is_dir():
             temporary.mkdir(mode=0o700)
-            subprocess.run(
-                ["cp", "-a", "--reflink=auto", f"{target}/.", f"{temporary}/"],
-                check=True, timeout=120,
-            )
+            for item in target.iterdir():
+                if fnmatch(item.name, "profile-pre-repair-*.qcow2"):
+                    continue
+                subprocess.run(
+                    ["cp", "-a", "--reflink=auto", "--", str(item),
+                     f"{temporary}/"],
+                    check=True, timeout=120,
+                )
         self._rsync(
             f"{self.authority_user}@{self.authority_host}:{directory}/",
             f"{temporary}/", pull=True, rsync_path="sudo -n rsync",
@@ -136,7 +142,7 @@ class ReplicatedPortableProfiles(WindowsPortableProfiles):
             raise
         shutil.rmtree(previous, ignore_errors=True)
         self._directory(target)
-        revision = revision or str(uuid4())
+        revision = remote_revision or str(uuid4())
         self._revision_path(account).write_text(f"{revision}\n")
         self._revision_path(account).chmod(0o600)
         if remote_revision is None:
@@ -157,7 +163,10 @@ class ReplicatedPortableProfiles(WindowsPortableProfiles):
         existing = self.authority / str(account)
         seed = (
             "set -e; "
-            f"if test -d {existing}; then cp -a --reflink=auto {existing} {incoming}; "
+            f"if test -d {existing}; then mkdir -m 700 {incoming}; "
+            f"find {existing} -mindepth 1 -maxdepth 1 "
+            "! -name 'profile-pre-repair-*.qcow2' "
+            f"-exec cp -a --reflink=auto {{}} {incoming}/ \\;; "
             f"else mkdir -m 700 {incoming}; fi"
         )
         subprocess.run(
