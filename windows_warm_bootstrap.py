@@ -192,10 +192,51 @@ $idle = Get-LocalUser -Name '{idle_user}'
         raise RuntimeError(f"Idle console recovery failed: {result}")
 
 
+def ensure_idle_account(runtime, idle_user):
+    """Create and enroll the limited idle account before console recovery."""
+    if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", idle_user):
+        raise ValueError("Expected a limited idle Windows account")
+    assets = Path(__file__).with_name("guest") / "windows"
+    root = SCRIPTS
+    with ready_agent(runtime.sockets / "agent.sock", timeout=120) as send:
+        WindowsSaveQga._write(send, root / "Enable-QAPilotAutologon.ps1",
+                              (assets / "Enable-QAPilotAutologon.ps1").read_bytes())
+        output = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+            "RemoteSigned", "-Command", rf"""
+$ErrorActionPreference='Stop'
+$idle = Get-LocalUser -Name '{idle_user}' -ErrorAction SilentlyContinue
+$created = $false
+if (!$idle) {{
+    $initial = [guid]::NewGuid().ToString('N') + 'Aa9!'
+    $idle = New-LocalUser -Name '{idle_user}' -Description 'CloudGaming idle mining seat' `
+        -PasswordNeverExpires -Password (ConvertTo-SecureString $initial -AsPlainText -Force)
+    Remove-Variable initial
+    Add-LocalGroupMember -SID 'S-1-5-32-545' -Member $idle
+    $created = $true
+}}
+if (!$idle.Enabled -or $idle.SID -in @((Get-LocalGroupMember -SID 'S-1-5-32-544').SID)) {{
+    throw 'Expected an enabled limited idle account.'
+}}
+$enroll = '{root / 'Enable-QAPilotAutologon.ps1'}'
+if ($created) {{
+    $result = & $enroll -SeatUser '{idle_user}' -GenerateCustomerPassword `
+        -EnrollPortableSeat -EnrollmentOnly
+}} else {{
+    $result = & $enroll -SeatUser '{idle_user}' -UseStoredSeatPassword `
+        -EnrollPortableSeat -EnrollmentOnly
+}}
+if ($result -ne 'CUSTOMER_ACCOUNT_ENROLLED') {{ throw 'Idle Windows enrollment failed.' }}
+'IDLE_ACCOUNT_READY'
+"""], timeout=90)
+        if output != "IDLE_ACCOUNT_READY":
+            raise RuntimeError("Windows did not prepare the idle account")
+
+
 def install_idle_miner(runtime, idle_user, binary, configuration):
     """Provision the reviewed miner in the isolated permanent system overlay."""
     if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", idle_user):
         raise ValueError("Expected the dedicated idle account")
+    ensure_idle_account(runtime, idle_user)
     ensure_idle_console(runtime, idle_user)
     image = binary.read_bytes()
     if sha256(image).hexdigest() != PEARL_SHA256:
@@ -243,7 +284,7 @@ if (!$idle) {{
 if (!$idle.Enabled -or $idle.SID -in @((Get-LocalGroupMember -SID 'S-1-5-32-544').SID)) {{
     throw 'Expected an enabled limited idle account'
 }}
-$enrolled = & '{SCRIPTS / enroll}' -SeatUser '{idle_user}' -GenerateCustomerPassword -EnrollPortableSeat -EnrollmentOnly
+$enrolled = & '{SCRIPTS / enroll}' -SeatUser '{idle_user}' -UseStoredSeatPassword -EnrollPortableSeat -EnrollmentOnly
 if ($enrolled -ne 'CUSTOMER_ACCOUNT_ENROLLED') {{ throw 'The idle Windows secret was not enrolled.' }}
 if (![CustomerConsole]::IsOwnedBy($idle.SID.Value)) {{
     $source = @('pcg-client') | Where-Object {{

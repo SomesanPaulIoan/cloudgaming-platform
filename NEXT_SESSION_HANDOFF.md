@@ -32,10 +32,10 @@ The Warframe delta remains SHA-256
 `af4efeb86ded345271b46440aac002199fe36ad209f57a2e71d3c21cc2a0e954`.
 
 The current Windows host runtime is
-`/opt/cloudgaming-windows-all-20261206T1805Z`, verified on Rig 1, Rig 2,
+`/opt/cloudgaming-windows-all-20261206T1815Z`, verified on Rig 1, Rig 2,
 Rig 3 and Rig 4 through
 `/opt/cloudgaming-windows-all-current`. Its `SHA256SUMS` SHA-256 is
-`f890846aaef6b560ea55a13247a63825ae39c7cba65c749435c2c673125a082b`.
+`fa0251c4a1660d9b172dcb01d3fa6d7c3eba9a70a92572a8521a69caafc0bcbe`.
 This was a code-only update; the 771 GB game-library image was not retransmitted.
 It pins the BattlEye service start immediately before Steam dispatch and adds
 a signed Jun2010 CAB fallback for the two `d3dx9_43.dll` files. UAC remains

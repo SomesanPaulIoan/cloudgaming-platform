@@ -9,7 +9,7 @@ param(
     [string]$PortablePasswordFile
 )
 $ErrorActionPreference = 'Stop'
-if (($EnrollPortableSeat -and !$GenerateCustomerPassword -and !$PortablePasswordFile) -or
+if (($EnrollPortableSeat -and !$GenerateCustomerPassword -and !$UseStoredSeatPassword -and !$PortablePasswordFile) -or
         ($EnrollmentOnly -and !$EnrollPortableSeat) -or
         ($UseStoredSeatPassword -and $GenerateCustomerPassword) -or
         ($PortablePasswordFile -and (!$EnrollPortableSeat -or $GenerateCustomerPassword -or

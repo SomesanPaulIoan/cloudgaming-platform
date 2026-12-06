@@ -10,7 +10,7 @@ from unittest.mock import Mock, call, patch
 from uuid import uuid4
 
 from windows_catalog_worker import WindowsCatalogWorker
-from windows_warm_bootstrap import ensure_idle_console
+from windows_warm_bootstrap import ensure_idle_account, ensure_idle_console
 from windows_warm_seat import WindowsHandoffCancelled, WindowsWarmSeat
 from windows_warm_guest import _CS2CustomerLease, _CustomerLease
 from windows_profile_volume import WindowsProfileVolume
@@ -142,6 +142,14 @@ class WarmSeatTests(TestCase):
 
 
 class WarmCatalogHandoffTests(TestCase):
+    def test_idle_account_is_enrolled_before_console_recovery(self):
+        runtime = SimpleNamespace(sockets=Path("/runtime/sockets"))
+        with patch("windows_warm_bootstrap.ready_agent", return_value=nullcontext(Mock())), \
+                patch("windows_warm_bootstrap.WindowsSaveQga._write"), \
+                patch("windows_warm_bootstrap.powershell",
+                      return_value="IDLE_ACCOUNT_READY"):
+            ensure_idle_account(runtime, "pcg-idle")
+
     @patch("windows_warm_bootstrap.sleep")
     def test_idle_console_token_error_arms_one_reboot_and_verifies_recovery(self, _sleep):
         runtime = SimpleNamespace(sockets=Path("/runtime/sockets"))
