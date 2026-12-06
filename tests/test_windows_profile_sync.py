@@ -37,7 +37,8 @@ class ProfileReplicationTests(unittest.TestCase):
             self.assertIn("profile-pre-repair-*.qcow2", seed[-1])
             source = Path(__file__).resolve().parents[1].joinpath(
                 "windows_profile_sync.py").read_text(encoding="utf-8")
-            self.assertIn('"--inplace", "--sparse"', source)
+            self.assertIn('command.insert(command.index("--partial") + 1, "--inplace")',
+                          source)
             self.assertIn('"--delete-excluded"', source)
             self.assertIn('"profile-pre-repair-*.qcow2"', source)
             self.assertEqual(calls[0][0], "rsync")
@@ -97,7 +98,7 @@ class ProfileReplicationTests(unittest.TestCase):
             self.assertEqual((target / "profile.qcow2").read_bytes(), b"new")
             self.assertEqual((root / ".revision-7").read_text().strip(), revision)
 
-    def test_existing_profile_uses_snapshot_and_file_delta(self):
+    def test_existing_profile_uses_atomic_file_delta(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             image = root / "7" / "profile.qcow2"
@@ -109,23 +110,17 @@ class ProfileReplicationTests(unittest.TestCase):
             instance.authority_user = "operator"
             calls = []
             instance._rsync = lambda source, destination, **kwargs: calls.append(
-                (source, destination))
-            with patch("windows_profile_sync.subprocess.run",
-                       return_value=SimpleNamespace(stdout="[]")) as run:
-                instance._sync_existing_qcow(7, root / "7", root / "authority" / "7")
-            commands = [call.args[0] for call in run.call_args_list]
-            self.assertEqual(commands[0][:4],
-                             ["qemu-img", "info", "--output=json", str(image)])
-            self.assertEqual(commands[1][:3],
-                             ["qemu-img", "snapshot", "-c"])
-            self.assertEqual(commands[-1][:3],
-                             ["qemu-img", "snapshot", "-d"])
-            self.assertEqual(calls, [(
-                f"operator@authority.example.test:{root}/authority/7/profile.qcow2",
-                str(image),
-            )])
+                (source, destination, kwargs))
+            instance._sync_existing_qcow(7, root / "7", root / "authority" / "7")
+            source, destination, options = calls[0]
+            self.assertEqual(
+                source,
+                f"operator@authority.example.test:{root}/authority/7/profile.qcow2")
+            self.assertEqual(destination, str(image))
+            self.assertFalse(options["inplace"])
+            self.assertEqual(options["extra"], ("--ignore-times",))
 
-    def test_failed_profile_delta_rolls_back_before_raising(self):
+    def test_failed_profile_delta_leaves_the_existing_image_untouched(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             image = root / "7" / "profile.qcow2"
@@ -135,16 +130,10 @@ class ProfileReplicationTests(unittest.TestCase):
             instance.authority_host = "authority.example.test"
             instance.authority_user = "operator"
             instance._rsync = Mock(side_effect=RuntimeError("delta failed"))
-            with patch("windows_profile_sync.subprocess.run",
-                       return_value=SimpleNamespace(stdout="{}")) as run:
-                with self.assertRaisesRegex(RuntimeError, "delta failed"):
-                    instance._sync_existing_qcow(
-                        7, root / "7", root / "authority" / "7")
-            commands = [call.args[0] for call in run.call_args_list]
-            self.assertEqual(commands[-2][:3],
-                             ["qemu-img", "snapshot", "-a"])
-            self.assertEqual(commands[-1][:3],
-                             ["qemu-img", "snapshot", "-d"])
+            with self.assertRaisesRegex(RuntimeError, "delta failed"):
+                instance._sync_existing_qcow(
+                    7, root / "7", root / "authority" / "7")
+            self.assertEqual(image.read_bytes(), b"old")
 
 
 if __name__ == "__main__":

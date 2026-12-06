@@ -1,5 +1,4 @@
 """Replicate one portable Windows profile between catalog rigs safely."""
-import json
 import os
 from pathlib import Path
 import re
@@ -42,13 +41,16 @@ class ReplicatedPortableProfiles(WindowsPortableProfiles):
                 "-i", str(self.ssh_key), f"{self.authority_user}@{self.authority_host}",
                 *arguments]
 
-    def _rsync(self, source, destination, *, pull, rsync_path="rsync", extra=()):
+    def _rsync(self, source, destination, *, pull, rsync_path="rsync",
+               extra=(), inplace=True):
         command = ["rsync", "-a", "--numeric-ids", "--delete-delay", "--delete-excluded",
                    "--partial",
-                   "--inplace", "--sparse",
+                   "--sparse",
                    "--exclude", "profile-pre-repair-*.qcow2",
                    "-e", " ".join(self._ssh()[:-1]),
                    "--rsync-path", rsync_path, *extra, source, destination]
+        if inplace:
+            command.insert(command.index("--partial") + 1, "--inplace")
         subprocess.run(command, check=True, timeout=600)
 
     def _remote_profile(self, account):
@@ -90,55 +92,16 @@ class ReplicatedPortableProfiles(WindowsPortableProfiles):
             check=True, timeout=20,
         )
 
-    def _restore_interrupted_sync(self, image):
-        listing = subprocess.run(
-            ["qemu-img", "info", "--output=json", str(image)],
-            check=True, capture_output=True, text=True, timeout=30,
-        )
-        metadata = json.loads(listing.stdout or "{}")
-        snapshots = (
-            [item["name"] for item in metadata.get("snapshots", [])
-             if item.get("name", "").startswith("pcg-sync-")]
-            if isinstance(metadata, dict) else []
-        )
-        for name in snapshots:
-            subprocess.run(
-                ["qemu-img", "snapshot", "-a", name, str(image)],
-                check=True, timeout=120,
-            )
-            subprocess.run(
-                ["qemu-img", "snapshot", "-d", name, str(image)],
-                check=True, timeout=30,
-            )
-
     def _sync_existing_qcow(self, account, target, remote_directory):
         image = target / "profile.qcow2"
-        self._restore_interrupted_sync(image)
-        snapshot = f"pcg-sync-{uuid4().hex}"
-        subprocess.run(
-            ["qemu-img", "snapshot", "-c", snapshot, str(image)],
-            check=True, timeout=30,
-        )
-        try:
-            self._rsync(
-                f"{self.authority_user}@{self.authority_host}:"
-                f"{remote_directory}/profile.qcow2",
-                str(image), pull=True, rsync_path="sudo -n rsync",
-                extra=("--ignore-times",),
-            )
-        except BaseException:
-            subprocess.run(
-                ["qemu-img", "snapshot", "-a", snapshot, str(image)],
-                check=True, timeout=120,
-            )
-            subprocess.run(
-                ["qemu-img", "snapshot", "-d", snapshot, str(image)],
-                check=True, timeout=30,
-            )
-            raise
-        subprocess.run(
-            ["qemu-img", "snapshot", "-d", snapshot, str(image)],
-            check=True, timeout=30,
+        # Without --inplace, rsync uses the existing qcow2 as its delta basis,
+        # writes the reconstructed image to a sibling temporary file, and
+        # atomically renames it only after the transfer succeeds.
+        self._rsync(
+            f"{self.authority_user}@{self.authority_host}:"
+            f"{remote_directory}/profile.qcow2",
+            str(image), pull=True, rsync_path="sudo -n rsync",
+            extra=("--ignore-times",), inplace=False,
         )
 
     def _pull(self, account):
@@ -165,9 +128,8 @@ class ReplicatedPortableProfiles(WindowsPortableProfiles):
         if local_fingerprint and local_fingerprint == remote_fingerprint:
             return True
         if target.is_dir() and (target / "profile.qcow2").is_file():
-            # The detached image is updated in place using rsync's block
-            # delta. An internal snapshot provides the rollback boundary and
-            # avoids copying the full multi-gigabyte qcow2 locally.
+            # The detached image is rsync's delta basis. Its updated temporary
+            # sibling is atomically promoted only after a successful transfer.
             self._sync_existing_qcow(account, target, directory)
         else:
             temporary = self.root / f".incoming-{account}-{uuid4().hex}"

@@ -19,6 +19,7 @@ const APP_API_ORIGIN = process.env.PCG_APP_API_ORIGIN || '';
 const APP_ID = Number(process.env.PCG_QA_APP_ID || 570);
 const VIDEO_TIMEOUT_MS = Number(process.env.PCG_QA_VIDEO_TIMEOUT_MS || 600000);
 const REQUIRED_PHASE = process.env.PCG_QA_REQUIRED_PHASE || 'game';
+const STREAM_TRANSPORT = process.env.PCG_QA_TRANSPORT || '';
 const EXISTING_SESSION = process.env.PCG_QA_SESSION_ID || '';
 const DISMISS_POINT = (process.env.PCG_QA_DISMISS_POINT || '')
   .split(',').map(Number);
@@ -186,6 +187,11 @@ async function main() {
       if (response.status() >= 400) {
         console.error(`browser:http:${response.status()}:${response.url()}`);
       }
+      if (process.env.PCG_QA_DEBUG === '1'
+          && /\/api\/sessions\/[0-9a-f-]+(?:\/windows-signal)?$/.test(
+            new URL(response.url()).pathname)) {
+        console.error(`browser:session-response:${response.status()}:${response.url()}`);
+      }
     });
     page.on('pageerror', error => console.error(`browser:error:${error.message}`));
     if (APP_ORIGIN) {
@@ -196,8 +202,7 @@ async function main() {
       await page.route('**/api/**', async route => {
         const method = route.request().method();
         const requestUrl = new URL(route.request().url());
-        const liveRead = method === 'GET'
-          && /^\/api\/sessions\/[0-9a-f-]+(?:\/windows-signal)?$/.test(requestUrl.pathname);
+        const liveRead = method === 'GET' && requestUrl.pathname.startsWith('/api/');
         if (liveRead || ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
           const target = APP_API_ORIGIN
             ? APP_API_ORIGIN + requestUrl.pathname + requestUrl.search
@@ -229,9 +234,25 @@ async function main() {
     } else {
       sessionId = await startSession(page);
     }
-    await page.goto(`${ORIGIN}/gaming/session/${sessionId}`, {
+    const sessionUrl = new URL(`${ORIGIN}/gaming/session/${sessionId}`);
+    if (STREAM_TRANSPORT === 'relay') sessionUrl.searchParams.set('transport', 'relay');
+    await page.goto(sessionUrl.toString(), {
       waitUntil: 'domcontentloaded', timeout: 30000,
     });
+    let debugTimer;
+    if (process.env.PCG_QA_DEBUG === '1') {
+      debugTimer = setInterval(async () => {
+        if (!page || page.isClosed()) return;
+        console.error(JSON.stringify(await page.evaluate(() => ({
+          status: document.querySelector('#status')?.textContent,
+          stage: document.querySelector('#stage-description')?.textContent,
+          phase: document.querySelector('.stream-viewport')?.dataset.windowsPhase,
+          hidden: document.querySelector('.stream-viewport')?.hidden,
+          videoWidth: document.querySelector('#windows-video')?.videoWidth,
+          peers: (window.__pc || []).map(peer => peer.connectionState),
+        })).catch(error => ({debugError: error.message}))));
+      }, 3000);
+    }
     try {
       await page.waitForFunction(requiredPhase => {
         const phase = document.querySelector('.stream-viewport')?.dataset.windowsPhase;
@@ -278,6 +299,7 @@ async function main() {
       })), null, 2));
       throw error;
     }
+    if (debugTimer) clearInterval(debugTimer);
     await page.locator('#windows-capture').click({ timeout: 15000 }).catch(() => {});
     await page.waitForTimeout(3000);
     await page.screenshot({ path: path.join(output, 'initial.png') });
