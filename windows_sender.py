@@ -838,11 +838,9 @@ if ('{self.app_id}' -in @('578080', '236390')) {{
         throw 'The official game anti-cheat service did not provision cleanly.'
     }}
 }}
-if ('{self.app_id}' -in @('570', '230410', '2357570')) {{
-    $firewall = & '{SCRIPTS}\Prepare-GameFirewall.ps1' -AppId {self.app_id}
-    if ($firewall -cne 'GAME_FIREWALL_READY') {{
-        throw 'The official game firewall rules did not provision cleanly.'
-    }}
+$firewall = & '{SCRIPTS}\Prepare-GameFirewall.ps1' -AppId {self.app_id}
+if ($firewall -cne 'GAME_FIREWALL_READY') {{
+    throw 'The official game firewall rules did not provision cleanly.'
 }}
 $pins = Join-Path '{SCRIPTS}' 'capture-executables.json'
 $current = if (Test-Path -LiteralPath $pins) {{

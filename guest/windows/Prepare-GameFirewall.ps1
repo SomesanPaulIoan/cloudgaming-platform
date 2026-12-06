@@ -1,8 +1,50 @@
-param([Parameter(Mandatory)][ValidateSet(570, 230410, 2357570)][int]$AppId)
+param([Parameter(Mandatory)][ValidateSet(1091500, 1174180, 990080, 271590, 3240220, 730, 570, 2357570, 578080, 236390, 230410)][int]$AppId)
 
 $ErrorActionPreference = 'Stop'
 if (![Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) {
     throw 'Game firewall provisioning requires the guest provisioning account.'
+}
+
+# QAPilot runs in the customer PowerShell host and opens only the reviewed ICE
+# port range. Without this explicit program/port rule Windows creates an
+# interactive PowerShell TCP/UDP prompt whose PickerHost can steal focus.
+$pilot = "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe"
+$pilotItem = Get-Item -LiteralPath $pilot -Force
+if ($pilotItem.PSIsContainer -or
+        ($pilotItem.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+    throw 'The reviewed QAPilot host path is invalid.'
+}
+foreach ($name in @(
+        'CloudGaming Pilot Streaming (TCP-In)',
+        'CloudGaming Pilot Streaming (UDP-In)')) {
+    Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue |
+        Remove-NetFirewallRule
+}
+New-NetFirewallRule -DisplayName 'CloudGaming Pilot Streaming (TCP-In)' `
+    -Direction Inbound -Action Allow -Program $pilot -Protocol TCP `
+    -LocalPort 50000-52999 -Profile Any | Out-Null
+New-NetFirewallRule -DisplayName 'CloudGaming Pilot Streaming (UDP-In)' `
+    -Direction Inbound -Action Allow -Program $pilot -Protocol UDP `
+    -LocalPort 50000-52999 -Profile Any | Out-Null
+
+# Replace prompt-generated PowerShell blocks with the reviewed rules above.
+Get-NetFirewallRule -Name 'TCP Query User*','UDP Query User*' `
+    -ErrorAction SilentlyContinue |
+    Where-Object {
+        $filter = Get-NetFirewallApplicationFilter -AssociatedNetFirewallRule $_
+        $_.DisplayName -eq 'Windows PowerShell' -and
+        $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block' -and
+        $filter.Program -eq $pilot
+    } |
+    Remove-NetFirewallRule
+Get-CimInstance Win32_Process -Filter "Name='PickerHost.exe'" `
+    -ErrorAction SilentlyContinue |
+    Where-Object { $_.CommandLine -match 'FirewallNotificationDialogServer' } |
+    ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+
+if ($AppId -notin @(570, 230410, 2357570)) {
+    'GAME_FIREWALL_READY'
+    return
 }
 
 if ($AppId -eq 570) {

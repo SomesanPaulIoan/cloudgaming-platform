@@ -175,7 +175,11 @@ class WindowsGameCatalogTests(TestCase):
         sender = (Path(__file__).resolve().parents[1] / "windows_sender.py").read_text(
             encoding="utf-8"
         )
-        self.assertIn("[ValidateSet(570, 230410, 2357570)]", setup)
+        self.assertIn(
+            "[ValidateSet(1091500, 1174180, 990080, 271590, 3240220, "
+            "730, 570, 2357570, 578080, 236390, 230410)]",
+            setup,
+        )
         self.assertIn("Warframe\\Tools\\Launcher.exe", setup)
         self.assertIn("Digital Extremes", setup)
         self.assertEqual(setup.count("Warframe Steam "), 8)
@@ -204,7 +208,7 @@ class WindowsGameCatalogTests(TestCase):
         self.assertIn("Battle.net", sender)
         self.assertIn("auth_grace = 600 if sender.app_id in (230410, 2357570)", sender)
         self.assertIn(
-            "if ('{self.app_id}' -in @('570', '230410', '2357570'))",
+            "$firewall = & '{SCRIPTS}\\Prepare-GameFirewall.ps1' -AppId {self.app_id}",
             sender,
         )
 
@@ -226,6 +230,11 @@ class WindowsGameCatalogTests(TestCase):
             )
         self.assertIn("-Program $launcher", setup)
         self.assertIn(
-            "if ('{self.app_id}' -in @('570', '230410', '2357570'))",
+            "$firewall = & '{SCRIPTS}\\Prepare-GameFirewall.ps1' -AppId {self.app_id}",
             sender,
         )
+        self.assertIn("CloudGaming Pilot Streaming (TCP-In)", setup)
+        self.assertIn("CloudGaming Pilot Streaming (UDP-In)", setup)
+        self.assertIn("-LocalPort 50000-52999", setup)
+        self.assertIn("PickerHost.exe", setup)
+        self.assertIn("FirewallNotificationDialogServer", setup)

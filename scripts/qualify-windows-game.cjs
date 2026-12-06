@@ -473,6 +473,9 @@ async function main() {
       } else if (command === 'reconnect') {
         await page.locator('#stage-enter').click();
         console.log('reconnect');
+      } else if (command === 'unlock') {
+        await page.evaluate(() => document.exitPointerLock?.());
+        console.log('unlock');
       } else if (command === 'dataclick') {
         const [x, y] = name.split(',').map(Number);
         if (![x, y].every(Number.isFinite) || x < 0 || x > 1 || y < 0 || y > 1) {
@@ -508,10 +511,139 @@ async function main() {
           }, {x, y});
           console.log(`dataclick ${x},${y} ${JSON.stringify(receipt)}`);
         }
+      } else if (command === 'datakey') {
+        const keys = name.split(',').map(Number);
+        if (!keys.length || keys.some(key => !Number.isInteger(key) || key < 1 || key > 255)) {
+          console.log('datakey expects comma-separated virtual-key codes');
+        } else {
+          const receipt = await page.evaluate(async keys => {
+            const channel = window.__channels['cg-pilot-control'];
+            const proof = window.__proof;
+            const proofAgeMs = window.__proofAt
+              ? Date.now() - window.__proofAt : null;
+            if (!channel || channel.readyState !== 'open' || !proof
+                || proofAgeMs === null || proofAgeMs > 2500) {
+              return {
+                queued: false,
+                proof: Boolean(proof),
+                proofAgeMs,
+                channel: channel?.readyState,
+              };
+            }
+            let sequence = Date.now() * 100;
+            const state = active => JSON.stringify({
+              keys: active ? keys : [], buttons: 0, dx: 0, dy: 0, wheel: 0,
+            });
+            channel.send(`${proof}:${++sequence}:${state(true)}`);
+            await new Promise(resolve => setTimeout(resolve, 120));
+            channel.send(`${proof}:${++sequence}:${state(false)}`);
+            return {
+              queued: true,
+              bufferedAmount: channel.bufferedAmount,
+              proofAgeMs,
+            };
+          }, keys);
+          console.log(`datakey ${keys.join(',')} ${JSON.stringify(receipt)}`);
+        }
+      } else if (command === 'datamove') {
+        const [dx, dy] = name.split(',').map(Number);
+        if (![dx, dy].every(Number.isInteger) || Math.abs(dx) > 2400
+            || Math.abs(dy) > 2400 || (!dx && !dy)) {
+          console.log('datamove expects integer dx,dy with |value| <= 2400');
+        } else {
+          const receipt = await page.evaluate(async ({dx, dy}) => {
+            const channel = window.__channels['cg-pilot-motion'];
+            const proof = window.__proof;
+            const proofAgeMs = window.__proofAt
+              ? Date.now() - window.__proofAt : null;
+            if (!channel || channel.readyState !== 'open' || !proof
+                || proofAgeMs === null || proofAgeMs > 300) {
+              return {
+                queued: false,
+                proof: Boolean(proof),
+                proofAgeMs,
+                channel: channel?.readyState,
+              };
+            }
+            let sequence = Date.now() * 100;
+            channel.send(`${proof}:${++sequence}:${JSON.stringify({
+              keys: [], buttons: 0, dx, dy,
+            })}`);
+            return {
+              queued: true,
+              bufferedAmount: channel.bufferedAmount,
+              proofAgeMs,
+            };
+          }, {dx, dy});
+          console.log(`datamove ${dx},${dy} ${JSON.stringify(receipt)}`);
+        }
+      } else if (command === 'databutton') {
+        const button = Number(name);
+        if (![1, 2, 4].includes(button)) {
+          console.log('databutton expects 1 (left), 2 (right) or 4 (middle)');
+        } else {
+          const receipt = await page.evaluate(async button => {
+            const channel = window.__channels['cg-pilot-control'];
+            const proof = window.__proof;
+            const proofAgeMs = window.__proofAt
+              ? Date.now() - window.__proofAt : null;
+            if (!channel || channel.readyState !== 'open' || !proof
+                || proofAgeMs === null || proofAgeMs > 2500) {
+              return {
+                queued: false,
+                proof: Boolean(proof),
+                proofAgeMs,
+                channel: channel?.readyState,
+              };
+            }
+            let sequence = Date.now() * 100;
+            const state = buttons => JSON.stringify({
+              keys: [], buttons, dx: 0, dy: 0, wheel: 0,
+            });
+            channel.send(`${proof}:${++sequence}:${state(button)}`);
+            await new Promise(resolve => setTimeout(resolve, 120));
+            channel.send(`${proof}:${++sequence}:${state(0)}`);
+            return {
+              queued: true,
+              bufferedAmount: channel.bufferedAmount,
+              proofAgeMs,
+            };
+          }, button);
+          console.log(`databutton ${button} ${JSON.stringify(receipt)}`);
+        }
+      } else if (command === 'stats') {
+        const media = await page.evaluate(async () => {
+          const video = document.querySelector('#windows-video');
+          const peer = (window.__pc || []).find(candidate => (
+            candidate.connectionState === 'connected'
+          ));
+          const report = peer ? await peer.getStats() : null;
+          const rows = report ? [...report.values()] : [];
+          return {
+            videoWidth: video?.videoWidth || 0,
+            videoHeight: video?.videoHeight || 0,
+            framesDecoded: rows.find(row => (
+              row.type === 'inbound-rtp' && row.kind === 'video'
+            ))?.framesDecoded ?? null,
+            framesDropped: rows.find(row => (
+              row.type === 'inbound-rtp' && row.kind === 'video'
+            ))?.framesDropped ?? null,
+            bytesReceived: rows.find(row => (
+              row.type === 'inbound-rtp' && row.kind === 'video'
+            ))?.bytesReceived ?? null,
+            packetsLost: rows.find(row => (
+              row.type === 'inbound-rtp' && row.kind === 'video'
+            ))?.packetsLost ?? null,
+            rttMs: rows.find(row => (
+              row.type === 'candidate-pair' && row.state === 'succeeded'
+            ))?.currentRoundTripTime * 1000 || null,
+          };
+        });
+        console.log(`stats ${JSON.stringify(media)}`);
       } else if (command === 'quit') {
         break;
       } else {
-        console.log('commands: shot NAME | click X,Y | key CODE | stop | quit');
+        console.log('commands: shot NAME | click X,Y | key NAME | dataclick X,Y | datakey VK,... | datamove DX,DY | databutton N | stats | stop | quit');
       }
     }
   } finally {
