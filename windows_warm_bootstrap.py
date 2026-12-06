@@ -228,6 +228,10 @@ if (!$idle.Enabled -or $idle.SID -in @((Get-LocalGroupMember -SID 'S-1-5-32-544'
 }}
 $enroll = '{root / 'Enable-QAPilotAutologon.ps1'}'
 if ($created) {{
+    $settings = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+    Set-ItemProperty -LiteralPath $settings -Name AutoAdminLogon -Value '0'
+    Set-ItemProperty -LiteralPath $settings -Name ForceAutoLogon -Value '0'
+    Remove-ItemProperty -LiteralPath $settings -Name DefaultPassword -ErrorAction SilentlyContinue
     $result = & $enroll -SeatUser '{idle_user}' -GenerateCustomerPassword `
         -EnrollPortableSeat
     if ($result -ne 'CUSTOMER_AUTOLOGON_CONFIGURED') {{

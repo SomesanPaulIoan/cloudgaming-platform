@@ -147,8 +147,13 @@ class WarmCatalogHandoffTests(TestCase):
         with patch("windows_warm_bootstrap.ready_agent", return_value=nullcontext(Mock())), \
                 patch("windows_warm_bootstrap.WindowsSaveQga._write"), \
                 patch("windows_warm_bootstrap.powershell",
-                      return_value="IDLE_ACCOUNT_READY"):
+                      return_value="IDLE_ACCOUNT_READY") as powershell:
             ensure_idle_account(runtime, "pcg-idle")
+        command = powershell.call_args.args[1][-1]
+        self.assertIn("Set-ItemProperty -LiteralPath $settings -Name AutoAdminLogon -Value '0'",
+                      command)
+        self.assertIn("Remove-ItemProperty -LiteralPath $settings -Name DefaultPassword",
+                      command)
 
     @patch("windows_warm_bootstrap.sleep")
     def test_idle_console_token_error_arms_one_reboot_and_verifies_recovery(self, _sleep):
