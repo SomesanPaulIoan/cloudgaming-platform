@@ -3,6 +3,41 @@
 Data: `2026-12-05 12:40 UTC`. Scop: serviciu comercial de cloud gaming în
 browser, Windows 11 Pro pe KVM/VFIO, fără pilot/beta. Nu există încă aprobare GO.
 
+## Update `2026-12-06 21:45 UTC` — Dota Rig 1 and input/firewall fixes
+
+Rig 1 `warm-rig1-17` completed a real Dota 2 qualification in session
+`e96eac4f-4d0e-498a-bc3d-700a9827a9dd`. The browser received a live 1920x1080
+capture, entered a 5v5 match, confirmed a moving gameplay clock through 4:33,
+and delivered a verified right-click movement command to the signed
+`dota2.exe`. Cleanup completed in 29.39 seconds; the session settled as
+`COMPLETED`, and the slot returned to `idle` and then `mining` with
+`MINER_SHARE_ACCEPTED` at revision 3.
+
+The failed menu clicks were not a window-focus failure. The Windows input
+client accepted absolute coordinates only in the authentication or CS2 paths,
+so every non-CS2 game-phase click discarded its coordinates. The current code
+accepts validated absolute coordinates for every reviewed catalog game while
+retaining foreground, process-path, owner-SID and signed-window checks.
+
+Dota now has permanent, program-scoped Windows firewall provisioning in
+`Prepare-GameFirewall.ps1`. It validates the Valve Authenticode signer and
+creates only the four TCP/UDP rules for the reviewed `dota2.exe`; it does not
+disable UAC or grant the customer administrator rights. The launcher invokes
+it as SYSTEM before a limited-user session.
+
+Portable-profile replication now retries rsync exit code 24 a bounded number
+of times. That exit is expected when the authority atomically promotes a new
+profile while another rig is pulling the previous revision. The previous
+behavior failed a valid Rig 3 Dota reservation because `profile.qcow2`
+vanished between rsync's scan and transfer. The 771 GB combined game image is
+not involved in this retry.
+
+The deployed code-only runtime remains
+`/opt/cloudgaming-windows-all-20261206T2035Z` with `SHA256SUMS` SHA-256
+`e54f5047dc3f27be3adf664fc1e8b81bb6977dc5b241d229222dc27d9dfc8817`.
+The input, Dota-firewall and profile retry changes above require a new
+code-only release and one-at-a-time worker rollout after this handoff update.
+
 ## Update `2026-12-06 17:05 UTC` — final runtime and War Thunder blocker
 
 Authentication is now handled as an official-window browser flow rather than
@@ -64,13 +99,15 @@ All 19 slot services are running. No game session is active. Free space is
 Rig 4. The fully bound GPUs cannot be sampled with host `nvidia-smi`; guest
 temperature sampling remains part of the final release audit.
 
-Later qualification traffic changed the current state. Rig 4 `warm-rig4-41`
-was restarted to test a fresh Overwatch account/profile and is still in
-provisioning recovery after the clean-profile boot: the dedicated
-`pcg-idle` account exists, but Windows remains on LogonUI with
-`session-1-token-error-1008`. The worker is fenced and no customer session is
-active. The other 18 slots are idle, fresh and advertise 11 apps. Do not mark
-Rig 4 41 READY until the profile initialization path completes.
+The fresh-profile recovery path was completed on Rig 4 `warm-rig4-41`.
+The exact Windows failure was interactive logon event 4625 with status
+`0xC000006D` and sub-status `0xC000006A` (wrong password): the idle account was
+created, but `EnrollmentOnly` stored only the portable secret and did not store
+the LSA `DefaultPassword` used by Winlogon. The runtime now stores that secret
+before arming autologon. After the controlled recovery reboot, Windows
+reported `session-1-verified`, `PCG-WIN11PRO\pcg-idle` owned the console and
+the profile `C:\Users\pcg-idle` was loaded with status 0. The slot returned to
+idle and began a fresh Pearl attempt.
 
 No UAC prompt or administrator customer session was observed. The unresolved
 qualification gates remain Battle.net association, Warframe account login,

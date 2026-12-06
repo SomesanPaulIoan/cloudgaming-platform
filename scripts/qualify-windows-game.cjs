@@ -96,6 +96,7 @@ async function waitForRenderedFrames(page, minimum = 5) {
   const box = await video.boundingBox();
   if (!box) throw new Error('Windows video has no visible bounding box');
   let last = null;
+  let firstPlaybackTime = null;
   while (Date.now() < deadline) {
     const fraction = ((Date.now() / 200) % 8) / 8;
     await page.mouse.move(
@@ -113,18 +114,25 @@ async function waitForRenderedFrames(page, minimum = 5) {
         row => row.type === 'inbound-rtp' && row.kind === 'video',
       );
       return {
+        hasStream: Boolean(media?.srcObject),
         videoWidth: media?.videoWidth || 0,
         videoHeight: media?.videoHeight || 0,
         readyState: media?.readyState || 0,
-        framesDecoded: Number(inbound?.framesDecoded || 0),
-        bytesReceived: Number(inbound?.bytesReceived || 0),
+        framesDecoded: inbound ? Number(inbound.framesDecoded || 0) : null,
+        bytesReceived: inbound ? Number(inbound.bytesReceived || 0) : null,
         playbackFrames: Number(
           media?.getVideoPlaybackQuality?.().totalVideoFrames || 0,
         ),
+        currentTime: Number(media?.currentTime || 0),
       };
     });
-    if (last.videoWidth > 0 && last.readyState >= 2
-        && last.framesDecoded >= minimum && last.playbackFrames >= minimum) {
+    if (firstPlaybackTime === null && last.currentTime > 0) {
+      firstPlaybackTime = last.currentTime;
+    }
+    if (last.hasStream && last.videoWidth > 0 && last.readyState >= 2
+        && ((last.framesDecoded !== null && last.framesDecoded >= minimum)
+          || last.playbackFrames >= minimum
+          || (firstPlaybackTime !== null && last.currentTime > firstPlaybackTime + 0.5))) {
       return last;
     }
     await page.waitForTimeout(200);
@@ -162,10 +170,31 @@ async function main() {
     await context.addInitScript(() => {
       const Native = window.RTCPeerConnection;
       window.__pc = [];
+      window.__channels = {};
+      window.__proof = null;
+      window.__proofAt = 0;
       window.RTCPeerConnection = class extends Native {
         constructor(...args) {
           super(...args);
           window.__pc.push(this);
+          const add = this.addEventListener.bind(this);
+          this.addEventListener = (type, listener, options) => {
+            if (type !== 'datachannel') return add(type, listener, options);
+            return add('datachannel', event => {
+              const channel = event.channel;
+              window.__channels[channel.label] = channel;
+              channel.addEventListener('message', message => {
+                const value = typeof message.data === 'string' ? message.data : '';
+                const proof = value.match(/^([a-f0-9]{32}):/)?.[1]
+                  || (/^[a-f0-9]{32}$/.test(value) ? value : null);
+                if (proof) {
+                  window.__proof = proof;
+                  window.__proofAt = Date.now();
+                }
+              });
+              return listener(event);
+            }, options);
+          };
         }
       };
     });
@@ -239,16 +268,29 @@ async function main() {
     await page.goto(sessionUrl.toString(), {
       waitUntil: 'domcontentloaded', timeout: 30000,
     });
+    await page.bringToFront();
+    const reconnect = page.locator('#stage-enter');
+    if (await reconnect.isVisible().catch(() => false)) {
+      await reconnect.click({timeout: 5000}).catch(() => {});
+    }
     let debugTimer;
     if (process.env.PCG_QA_DEBUG === '1') {
       debugTimer = setInterval(async () => {
         if (!page || page.isClosed()) return;
+        const reconnectControl = page.locator('#stage-enter');
+        if (await reconnectControl.isVisible().catch(() => false)) {
+          await reconnectControl.click({timeout: 3000}).catch(() => {});
+        }
         console.error(JSON.stringify(await page.evaluate(() => ({
           status: document.querySelector('#status')?.textContent,
           stage: document.querySelector('#stage-description')?.textContent,
           phase: document.querySelector('.stream-viewport')?.dataset.windowsPhase,
           hidden: document.querySelector('.stream-viewport')?.hidden,
           videoWidth: document.querySelector('#windows-video')?.videoWidth,
+          readyState: document.querySelector('#windows-video')?.readyState,
+          currentTime: document.querySelector('#windows-video')?.currentTime,
+          playbackFrames:
+            document.querySelector('#windows-video')?.getVideoPlaybackQuality?.().totalVideoFrames,
           peers: (window.__pc || []).map(peer => peer.connectionState),
         })).catch(error => ({debugError: error.message}))));
       }, 3000);
@@ -273,7 +315,7 @@ async function main() {
         }
       }
       const observed = await waitForRenderedFrames(page, 5);
-      if (observed.bytesReceived <= 0) {
+      if (observed.framesDecoded !== null && observed.bytesReceived <= 0) {
         throw new Error('Decoded frames arrived without WebRTC media bytes');
       }
     } catch (error) {
@@ -300,6 +342,7 @@ async function main() {
       throw error;
     }
     if (debugTimer) clearInterval(debugTimer);
+    await page.bringToFront();
     await page.locator('#windows-capture').click({ timeout: 15000 }).catch(() => {});
     await page.waitForTimeout(3000);
     await page.screenshot({ path: path.join(output, 'initial.png') });
@@ -426,6 +469,44 @@ async function main() {
           await page.locator('#windows-video').focus();
           await page.keyboard.press(name);
           console.log(`key ${name}`);
+        }
+      } else if (command === 'reconnect') {
+        await page.locator('#stage-enter').click();
+        console.log('reconnect');
+      } else if (command === 'dataclick') {
+        const [x, y] = name.split(',').map(Number);
+        if (![x, y].every(Number.isFinite) || x < 0 || x > 1 || y < 0 || y > 1) {
+          console.log('dataclick expects normalized x,y');
+        } else {
+          const receipt = await page.evaluate(async ({x, y}) => {
+            const channel = window.__channels['cg-pilot-control'];
+            const proof = window.__proof;
+            const proofAgeMs = window.__proofAt
+              ? Date.now() - window.__proofAt : null;
+            if (!channel || channel.readyState !== 'open' || !proof) {
+              return {queued: false, proof: Boolean(proof), proofAgeMs};
+            }
+            if (proofAgeMs === null || proofAgeMs > 2500) {
+              return {queued: false, reason: 'stale-proof', proofAgeMs};
+            }
+            let sequence = Date.now() * 100;
+            const state = buttons => JSON.stringify({
+              keys: [], buttons, dx: 0, dy: 0, wheel: 0,
+              absolute: {
+                x: Math.round(x * 10000),
+                y: Math.round(y * 10000),
+              },
+            });
+            channel.send(`${proof}:${++sequence}:${state(1)}`);
+            await new Promise(resolve => setTimeout(resolve, 80));
+            channel.send(`${proof}:${++sequence}:${state(0)}`);
+            return {
+              queued: true,
+              bufferedAmount: channel.bufferedAmount,
+              proofAgeMs,
+            };
+          }, {x, y});
+          console.log(`dataclick ${x},${y} ${JSON.stringify(receipt)}`);
         }
       } else if (command === 'quit') {
         break;

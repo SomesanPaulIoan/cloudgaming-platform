@@ -248,7 +248,7 @@ try {
                             $state.buttons = $data.buttons
                             $state.dx = $data.dx
                             $state.dy = $data.dy
-                            if (($CustomerPhase -eq 'auth' -or $cs2Controls) -and !$packet.Motion -and
+                            if ($CustomerPhase -and !$packet.Motion -and
                                 $data.absolute.x -is [int] -and $data.absolute.y -is [int] -and
                                 $data.absolute.x -ge 0 -and $data.absolute.x -le 10000 -and
                                 $data.absolute.y -ge 0 -and $data.absolute.y -le 10000) {

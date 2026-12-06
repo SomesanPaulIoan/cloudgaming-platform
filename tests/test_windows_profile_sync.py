@@ -8,6 +8,24 @@ from windows_profile_sync import ReplicatedPortableProfiles
 
 
 class ProfileReplicationTests(unittest.TestCase):
+    def test_rsync_retries_bounded_vanished_source(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            instance = object.__new__(ReplicatedPortableProfiles)
+            instance.ssh_key = root / "key"
+            instance.authority_user = "operator"
+            instance.authority_host = "authority.example.test"
+            results = [
+                SimpleNamespace(returncode=24, stdout="vanished", stderr=""),
+                SimpleNamespace(returncode=0, stdout="", stderr=""),
+            ]
+            with patch("windows_profile_sync.subprocess.run",
+                       side_effect=results) as run, patch(
+                           "windows_profile_sync.sleep") as pause:
+                instance._rsync("source", "destination", pull=False)
+            self.assertEqual(run.call_count, 2)
+            pause.assert_called_once_with(2)
+
     def test_push_presees_remote_profile_for_block_delta(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

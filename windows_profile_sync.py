@@ -5,6 +5,7 @@ import re
 import shlex
 import shutil
 import subprocess
+from time import sleep
 from uuid import uuid4
 
 from windows_profile_volume import WindowsPortableProfiles
@@ -51,7 +52,21 @@ class ReplicatedPortableProfiles(WindowsPortableProfiles):
                    "--rsync-path", rsync_path, *extra, source, destination]
         if inplace:
             command.insert(command.index("--partial") + 1, "--inplace")
-        subprocess.run(command, check=True, timeout=600)
+        # The authority can atomically replace profile.qcow2 while another rig
+        # is pulling it. rsync reports exit 24 when a source entry vanishes
+        # between the initial scan and transfer; retry against the promoted
+        # revision instead of failing the whole game lease.
+        for attempt in range(3):
+            result = subprocess.run(
+                command, check=False, timeout=600, capture_output=True, text=True
+            )
+            if result.returncode == 0:
+                return
+            if result.returncode != 24 or attempt == 2:
+                raise subprocess.CalledProcessError(
+                    result.returncode, command, result.stdout, result.stderr
+                )
+            sleep((2, 5)[attempt])
 
     def _remote_profile(self, account):
         return self.authority / str(account)

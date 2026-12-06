@@ -175,7 +175,7 @@ class WindowsGameCatalogTests(TestCase):
         sender = (Path(__file__).resolve().parents[1] / "windows_sender.py").read_text(
             encoding="utf-8"
         )
-        self.assertIn("[ValidateSet(230410, 2357570)]", setup)
+        self.assertIn("[ValidateSet(570, 230410, 2357570)]", setup)
         self.assertIn("Warframe\\Tools\\Launcher.exe", setup)
         self.assertIn("Digital Extremes", setup)
         self.assertEqual(setup.count("Warframe Steam "), 8)
@@ -204,6 +204,28 @@ class WindowsGameCatalogTests(TestCase):
         self.assertIn("Battle.net", sender)
         self.assertIn("auth_grace = 600 if sender.app_id in (230410, 2357570)", sender)
         self.assertIn(
-            "if ('{self.app_id}' -in @('230410', '2357570'))",
+            "if ('{self.app_id}' -in @('570', '230410', '2357570'))",
+            sender,
+        )
+
+    def test_dota_firewall_is_program_scoped_and_signed(self):
+        root = Path(__file__).resolve().parents[1]
+        setup = (root / "guest" / "windows" / "Prepare-GameFirewall.ps1").read_text(
+            encoding="utf-8"
+        )
+        sender = (root / "windows_sender.py").read_text(encoding="utf-8")
+        self.assertIn(
+            r"dota 2 beta\game\bin\win64\dota2.exe", setup
+        )
+        self.assertIn(r"(?:CN|O)=Valve\b", setup)
+        for name in (
+            "TCP-In", "TCP-Out", "UDP-In", "UDP-Out",
+        ):
+            self.assertIn(
+                f"CloudGaming Dota 2 ({name})", setup
+            )
+        self.assertIn("-Program $launcher", setup)
+        self.assertIn(
+            "if ('{self.app_id}' -in @('570', '230410', '2357570'))",
             sender,
         )

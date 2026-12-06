@@ -1,11 +1,20 @@
-param([Parameter(Mandatory)][ValidateSet(230410, 2357570)][int]$AppId)
+param([Parameter(Mandatory)][ValidateSet(570, 230410, 2357570)][int]$AppId)
 
 $ErrorActionPreference = 'Stop'
 if (![Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) {
     throw 'Game firewall provisioning requires the guest provisioning account.'
 }
 
-if ($AppId -eq 230410) {
+if ($AppId -eq 570) {
+    $launcher = 'G:\SteamLibrary\steamapps\common\dota 2 beta\game\bin\win64\dota2.exe'
+    $publisher = '(?:^|,\s*)(?:CN|O)=Valve\b'
+    $required = @(
+        'CloudGaming Dota 2 (TCP-In)',
+        'CloudGaming Dota 2 (TCP-Out)',
+        'CloudGaming Dota 2 (UDP-In)',
+        'CloudGaming Dota 2 (UDP-Out)'
+    )
+} elseif ($AppId -eq 230410) {
     $launcher = 'G:\SteamLibrary\steamapps\common\Warframe\Tools\Launcher.exe'
     $publisher = '(?:^|,\s*)(?:CN|O)=\s*"?Digital Extremes'
     $required = @(
@@ -41,7 +50,23 @@ if ($item.PSIsContainer -or
 $missing = @($required | Where-Object {
     !(Get-NetFirewallRule -DisplayName $_ -ErrorAction SilentlyContinue)
 })
-if ($missing.Count -and $AppId -eq 230410) {
+if ($missing.Count -and $AppId -eq 570) {
+    # Dota's first-run network prompt is raised by the signed game binary. The
+    # SYSTEM provisioning step creates program-scoped rules before the limited
+    # customer session can receive an interactive firewall or UAC prompt.
+    New-NetFirewallRule -DisplayName 'CloudGaming Dota 2 (TCP-In)' `
+        -Direction Inbound -Action Allow -Program $launcher -Protocol TCP `
+        -Profile Any | Out-Null
+    New-NetFirewallRule -DisplayName 'CloudGaming Dota 2 (UDP-In)' `
+        -Direction Inbound -Action Allow -Program $launcher -Protocol UDP `
+        -Profile Any | Out-Null
+    New-NetFirewallRule -DisplayName 'CloudGaming Dota 2 (TCP-Out)' `
+        -Direction Outbound -Action Allow -Program $launcher -Protocol TCP `
+        -Profile Any | Out-Null
+    New-NetFirewallRule -DisplayName 'CloudGaming Dota 2 (UDP-Out)' `
+        -Direction Outbound -Action Allow -Program $launcher -Protocol UDP `
+        -Profile Any | Out-Null
+} elseif ($missing.Count -and $AppId -eq 230410) {
     # The signed publisher launcher owns the reviewed rule definitions. Run
     # that setup once as SYSTEM so it never appears on the limited desktop.
     $process = Start-Process -FilePath $launcher `
