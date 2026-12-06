@@ -201,6 +201,36 @@ class WarmCatalogHandoffTests(TestCase):
             call(gpu, "finalize", [session, "FAILED"]),
         ])
 
+    def test_profile_push_starts_after_the_session_is_terminal(self):
+        gpu, session = str(uuid4()), str(uuid4())
+        order = []
+        backend = Mock()
+
+        def control(_gpu, action, _args):
+            if action == "state":
+                return "PREPARING_STREAM"
+            order.append(action)
+            return {}
+
+        backend.request.side_effect = control
+        lease = Mock()
+        lease.volume = Mock()
+        lease.username = "pcg-client"
+        lease.enroll = Mock()
+        lease.prepare.return_value = (Mock(), Mock())
+        warm = Mock()
+        warm.seat.checkout.return_value = nullcontext()
+        warm.lease.return_value = lease
+        warm.profiles.sync_push.side_effect = lambda _account: order.append("profile-sync")
+        worker = WindowsCatalogWorker(backend, Mock(), gpu, Mock(), "pcg-client",
+                                      stopping=lambda: False, warm_runtime=warm)
+        with patch("windows_catalog_worker.run_golden", return_value=True):
+            self.assertTrue(worker.run_warm_lease({
+                "id": session, "generation": 1, "account_id": 1,
+                "setup": False, "app_id": 570,
+            }))
+        self.assertEqual(order[-2:], ["finalize", "profile-sync"])
+
 
 class WarmGameCleanupTests(TestCase):
     def setUp(self):

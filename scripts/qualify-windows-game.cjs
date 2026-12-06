@@ -196,9 +196,9 @@ async function main() {
       await page.route('**/api/**', async route => {
         const method = route.request().method();
         const requestUrl = new URL(route.request().url());
-        const signal = method === 'GET'
-          && /^\/api\/sessions\/[0-9a-f-]+\/windows-signal$/.test(requestUrl.pathname);
-        if (signal || ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
+        const liveRead = method === 'GET'
+          && /^\/api\/sessions\/[0-9a-f-]+(?:\/windows-signal)?$/.test(requestUrl.pathname);
+        if (liveRead || ['POST', 'PUT', 'PATCH', 'DELETE'].includes(method)) {
           const target = APP_API_ORIGIN
             ? APP_API_ORIGIN + requestUrl.pathname + requestUrl.search
             : undefined;

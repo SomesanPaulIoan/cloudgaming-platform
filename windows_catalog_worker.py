@@ -188,8 +188,7 @@ class WindowsCatalogWorker:
 
         try:
             with warm.seat.checkout(session, lease.volume, lease.username, cleanup,
-                                    enroll=lease.enroll,
-                                    after_detach=sync_profile):
+                                    enroll=lease.enroll):
                 timing["seat_ready"] = monotonic() - pipeline_started
                 try:
                     if not stopping():
@@ -227,6 +226,11 @@ class WindowsCatalogWorker:
             raise
         LOG.info("Warm pipeline %s timings: %s", session, timing)
         finalize("COMPLETED" if ready else "FAILED")
+        # Publishing the terminal lease state must not wait for a large profile
+        # delta. The dirty marker remains authoritative if this process stops
+        # during the handoff, and this worker does not accept another lease
+        # until the push completes.
+        sync_profile()
         return True
 
 
