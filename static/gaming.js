@@ -660,6 +660,7 @@ let windowsConnecting = false;
 let windowsFrame = false;
 let windowsError = '';
 const windowsLobby = document.getElementById('windows-lobby-actions');
+const windowsAuthNote = document.getElementById('windows-auth-note');
 const windowsSignalTransport = new URLSearchParams(location.search).get('transport');
 const windowsPlayer = windowsVideo ? new window.CloudGamingWindowsPlayer(windowsVideo,
   '/api/sessions/' + id + '/windows-signal'
@@ -669,6 +670,7 @@ const windowsPlayer = windowsVideo ? new window.CloudGamingWindowsPlayer(windows
       if (phase !== 'game') fullscreenOwner()?.defaultView.navigator.keyboard?.unlock?.();
       windowsFrame = phase === 'auth' || phase === 'game';
       viewport.dataset.windowsPhase = phase || '';
+      if (windowsAuthNote) windowsAuthNote.hidden = phase !== 'auth';
       if (!windowsFrame) {
         viewport.hidden = true;
         stage.hidden = false;

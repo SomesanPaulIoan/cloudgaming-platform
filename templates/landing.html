@@ -114,8 +114,8 @@
       <div class="cg-games{% if games|length == 1 %} cg-games-single{% endif %}">
         {% for game in games %}
         <article class="cg-game">
-          <img src="/static/art/home-2027-catalog.webp" alt="" width="1000" height="562" loading="lazy">
-          <div><p class="cg-caption">{{ game.genre }} · {{ game.mode }}</p><h3>{{ game.title }}</h3><p>{{ game.description }}</p><p class="cg-caption">{{ game.account }} · Imagine ilustrativă</p><a class="cg-button cg-secondary" href="/conectare?next=jocuri" data-game-entry>Vezi în bibliotecă</a></div>
+          <img src="{{ game.cover_path | default('/static/art/home-2027-catalog.webp') }}" alt="" width="1000" height="562" loading="lazy">
+          <div><p class="cg-caption">{{ game.genre }} · {{ game.mode }}{% if game.free_to_play %} · Gratuit{% endif %}</p><h3>{{ game.title }}</h3><p>{{ game.description }}</p><p class="cg-caption">{{ game.account }} · {{ 'Gratuit' if game.free_to_play else 'Licență proprie' }}</p><a class="cg-button cg-secondary" href="/conectare?next=jocuri" data-game-entry>Vezi în bibliotecă</a></div>
         </article>
         {% else %}<p>Catalogul nu poate fi afișat momentan. Încearcă din nou mai târziu.</p>{% endfor %}
       </div>

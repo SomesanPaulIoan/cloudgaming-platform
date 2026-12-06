@@ -200,6 +200,10 @@
     {% if windows_stream %}
     <video id="windows-video"{% if game_title | default("") == "Counter-Strike 2" %} data-cs2-menu="1"{% endif %} aria-label="{{ game_title | default('GTA V Enhanced') }}" autoplay playsinline muted tabindex="-1"></video>
     <button class="button button-primary windows-capture" id="windows-capture" type="button" disabled>Intră în joc</button>
+    <p id="windows-auth-note" class="muted" role="status" hidden>
+      Autentifică-te direct în fereastra oficială a jocului. Datele și codul MFA
+      sunt introduse în această sesiune și nu sunt trimise către CloudGaming.
+    </p>
     {% endif %}
     <iframe name="gaming-player" title="{{ ('Player ' ~ (game_title | default('GTA V Enhanced'))) if customer_player else 'Desktop Ubuntu' }}" id="player"{% if windows_stream %} hidden{% endif %}
       allow="fullscreen; autoplay; gamepad{% if not customer_player %}; clipboard-read; clipboard-write{% endif %}"

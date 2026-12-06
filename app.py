@@ -167,10 +167,34 @@ def public_site_origin():
     return "https://31.97.46.227", False
 
 
-PUBLIC_GAMES = {
-    app_id: windows_games.public_game(app_id)
-    for app_id in windows_games.PUBLIC_GAME_IDS
-}
+def public_catalog(conn):
+    """Return only technically ready and commercially cleared titles."""
+    rows = conn.execute("""
+        SELECT app_id,state,commercial_authorized,free_to_play,cover_path
+        FROM catalog_titles
+        WHERE state='READY' AND commercial_authorized
+        ORDER BY app_id
+    """).fetchall()
+    games = []
+    for row in rows:
+        if row["app_id"] not in windows_games.GAMES:
+            continue
+        item = windows_games.public_game(row["app_id"])
+        item.update(catalog_state=row["state"],
+                    free_to_play=row["free_to_play"],
+                    cover_path=row["cover_path"])
+        games.append(item)
+    return games
+
+
+def catalog_statuses(conn):
+    return {
+        row["app_id"]: row
+        for row in conn.execute("""
+            SELECT app_id,state,commercial_authorized,free_to_play,cover_path
+            FROM catalog_titles
+        """).fetchall()
+    }
 
 
 @app.template_global("footer_registration_open")
@@ -197,7 +221,7 @@ def landing():
             for row in conn.execute(f"SELECT model, count(*) AS count FROM gpu_inventory i WHERE {scheduling.commercial_rig_sql('i')} GROUP BY model"):
                 model = row["model"].removeprefix("NVIDIA GeForce ").removesuffix(" SUPER").lower().replace(" ", "-")
                 model_counts[model] = model_counts.get(model, 0) + row["count"]
-            games = list(PUBLIC_GAMES.values())
+            games = public_catalog(conn)
             capacity = catalog_capacity(conn, {})
     except (psycopg.Error, KeyError):
         app.logger.warning("Landing catalog is temporarily unavailable")
@@ -1057,7 +1081,11 @@ def book():
 def game_library():
     games = []
     with db() as conn:
+        statuses = catalog_statuses(conn)
         for app_id, game in windows_games.GAMES.items():
+            status = statuses.get(app_id)
+            catalog_state = status["state"] if status else "INSTALLED"
+            free_to_play = bool(status and status["free_to_play"])
             build = windows_customer_stream.game_build(app_id, game.build)
             if build is None:
                 continue
@@ -1070,7 +1098,8 @@ def game_library():
             ]
             for rig in dict.fromkeys(rig for rig, _ in slots):
                 games.append({"rig": rig, "app_id": app_id, "build": build,
-                              "state": "READY",
+                              "state": catalog_state,
+                              "free_to_play": free_to_play,
                               "gpus": [gpu for slot_rig, gpu in slots if slot_rig == rig]})
     return jsonify(games)
 

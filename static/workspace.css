@@ -342,6 +342,21 @@
   box-shadow: 0 4px 18px #08090cb8;
 }
 
+#windows-auth-note {
+  position: absolute;
+  left: 1rem;
+  bottom: 1rem;
+  z-index: 4;
+  max-width: 42rem;
+  margin: 0;
+  padding: .65rem .85rem;
+  border: 1px solid var(--line);
+  border-radius: .6rem;
+  background: #11151ce6;
+  color: var(--text);
+  pointer-events: none;
+}
+
 .workspace .session-stage-enhanced {
   min-height: min(72vh, 44rem);
   background:

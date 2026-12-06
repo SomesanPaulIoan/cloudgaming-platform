@@ -155,6 +155,16 @@ CREATE TABLE IF NOT EXISTS game_library_builds (
  sha256 text NOT NULL, state text NOT NULL CHECK (state IN ('INSTALLED','READY')),
  PRIMARY KEY(rig,app_id,build)
 );
+
+CREATE TABLE IF NOT EXISTS catalog_titles (
+ app_id integer PRIMARY KEY,
+ state text NOT NULL CHECK (state IN
+   ('INSTALLED','AUTHENTICATION_REQUIRED','TESTING','READY','INCOMPATIBLE')),
+ commercial_authorized boolean NOT NULL DEFAULT false,
+ free_to_play boolean NOT NULL DEFAULT false,
+ cover_path text,
+ updated_at timestamptz NOT NULL DEFAULT clock_timestamp()
+);
 CREATE TABLE IF NOT EXISTS game_save_versions (
  id uuid PRIMARY KEY, account_id bigint NOT NULL REFERENCES accounts,
  app_id integer NOT NULL, session_id uuid REFERENCES sessions,

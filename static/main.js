@@ -74,6 +74,13 @@ const gameLoadingArt = {
   236390: '/static/art/library-236390.jpg',
   230410: '/static/art/library-230410.jpg',
 };
+const catalogStateLabels = {
+  INSTALLED: 'Instalat',
+  AUTHENTICATION_REQUIRED: 'Autentificare necesară',
+  TESTING: 'În testare',
+  READY: 'Pregătit',
+  INCOMPATIBLE: 'Indisponibil',
+};
 let pendingBooking;
 const pendingPackages = new Map();
 
@@ -739,6 +746,7 @@ function renderGameCards() {
   if (!ids.includes(selectedGame)) selectedGame = ids.find(id => id === 271590)
     || ids.find(id => id === 3240220) || ids[0];
   list.replaceChildren(...ids.map(id => {
+    const buildsForGame = gameBuilds.filter(build => build.app_id === id);
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'game-card';
@@ -758,7 +766,8 @@ function renderGameCards() {
     edition.append(title);
     const feature = document.createElement('small');
     feature.textContent = (gameFeatures[id] || 'Joc Steam')
-      + (freeGames.has(id) ? ' · Gratuit' : '');
+      + (freeGames.has(id) ? ' · Gratuit' : '')
+      + ' · ' + (catalogStateLabels[buildsForGame[0]?.state] || 'Instalat');
     edition.append(feature);
     card.append(edition);
     card.addEventListener('click', () => {
