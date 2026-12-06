@@ -1,5 +1,5 @@
 """Replicate one portable Windows profile between catalog rigs safely."""
-from fnmatch import fnmatch
+import json
 import os
 from pathlib import Path
 import re
@@ -42,13 +42,13 @@ class ReplicatedPortableProfiles(WindowsPortableProfiles):
                 "-i", str(self.ssh_key), f"{self.authority_user}@{self.authority_host}",
                 *arguments]
 
-    def _rsync(self, source, destination, *, pull, rsync_path="rsync"):
+    def _rsync(self, source, destination, *, pull, rsync_path="rsync", extra=()):
         command = ["rsync", "-a", "--numeric-ids", "--delete-delay", "--delete-excluded",
                    "--partial",
                    "--inplace", "--sparse",
                    "--exclude", "profile-pre-repair-*.qcow2",
                    "-e", " ".join(self._ssh()[:-1]),
-                   "--rsync-path", rsync_path, source, destination]
+                   "--rsync-path", rsync_path, *extra, source, destination]
         subprocess.run(command, check=True, timeout=600)
 
     def _remote_profile(self, account):
@@ -90,6 +90,57 @@ class ReplicatedPortableProfiles(WindowsPortableProfiles):
             check=True, timeout=20,
         )
 
+    def _restore_interrupted_sync(self, image):
+        listing = subprocess.run(
+            ["qemu-img", "info", "--output=json", str(image)],
+            check=True, capture_output=True, text=True, timeout=30,
+        )
+        metadata = json.loads(listing.stdout or "{}")
+        snapshots = (
+            [item["name"] for item in metadata.get("snapshots", [])
+             if item.get("name", "").startswith("pcg-sync-")]
+            if isinstance(metadata, dict) else []
+        )
+        for name in snapshots:
+            subprocess.run(
+                ["qemu-img", "snapshot", "-a", name, str(image)],
+                check=True, timeout=120,
+            )
+            subprocess.run(
+                ["qemu-img", "snapshot", "-d", name, str(image)],
+                check=True, timeout=30,
+            )
+
+    def _sync_existing_qcow(self, account, target, remote_directory):
+        image = target / "profile.qcow2"
+        self._restore_interrupted_sync(image)
+        snapshot = f"pcg-sync-{uuid4().hex}"
+        subprocess.run(
+            ["qemu-img", "snapshot", "-c", snapshot, str(image)],
+            check=True, timeout=30,
+        )
+        try:
+            self._rsync(
+                f"{self.authority_user}@{self.authority_host}:"
+                f"{remote_directory}/profile.qcow2",
+                str(image), pull=True, rsync_path="sudo -n rsync",
+                extra=("--ignore-times",),
+            )
+        except BaseException:
+            subprocess.run(
+                ["qemu-img", "snapshot", "-a", snapshot, str(image)],
+                check=True, timeout=120,
+            )
+            subprocess.run(
+                ["qemu-img", "snapshot", "-d", snapshot, str(image)],
+                check=True, timeout=30,
+            )
+            raise
+        subprocess.run(
+            ["qemu-img", "snapshot", "-d", snapshot, str(image)],
+            check=True, timeout=30,
+        )
+
     def _pull(self, account):
         dirty = self.root / f".dirty-{account}"
         if dirty.exists():
@@ -113,34 +164,28 @@ class ReplicatedPortableProfiles(WindowsPortableProfiles):
         remote_fingerprint = self._remote_fingerprint(account)
         if local_fingerprint and local_fingerprint == remote_fingerprint:
             return True
-        temporary = self.root / f".incoming-{account}-{uuid4().hex}"
-        previous = self.root / f".previous-{account}-{uuid4().hex}"
-        # Seed the temporary tree from the current profile so rsync transfers
-        # only changed qcow2 blocks instead of copying multi-gigabyte data.
-        if target.is_dir():
-            temporary.mkdir(mode=0o700)
-            for item in target.iterdir():
-                if fnmatch(item.name, "profile-pre-repair-*.qcow2"):
-                    continue
-                subprocess.run(
-                    ["cp", "-a", "--reflink=auto", "--", str(item),
-                     f"{temporary}/"],
-                    check=True, timeout=120,
-                )
-        self._rsync(
-            f"{self.authority_user}@{self.authority_host}:{directory}/",
-            f"{temporary}/", pull=True, rsync_path="sudo -n rsync",
-        )
-        try:
-            if target.exists():
-                target.rename(previous)
-            temporary.rename(target)
-        except BaseException:
-            if not target.exists() and previous.exists():
-                previous.rename(target)
-            shutil.rmtree(temporary, ignore_errors=True)
-            raise
-        shutil.rmtree(previous, ignore_errors=True)
+        if target.is_dir() and (target / "profile.qcow2").is_file():
+            # The detached image is updated in place using rsync's block
+            # delta. An internal snapshot provides the rollback boundary and
+            # avoids copying the full multi-gigabyte qcow2 locally.
+            self._sync_existing_qcow(account, target, directory)
+        else:
+            temporary = self.root / f".incoming-{account}-{uuid4().hex}"
+            previous = self.root / f".previous-{account}-{uuid4().hex}"
+            self._rsync(
+                f"{self.authority_user}@{self.authority_host}:{directory}/",
+                f"{temporary}/", pull=True, rsync_path="sudo -n rsync",
+            )
+            try:
+                if target.exists():
+                    target.rename(previous)
+                temporary.rename(target)
+            except BaseException:
+                if not target.exists() and previous.exists():
+                    previous.rename(target)
+                shutil.rmtree(temporary, ignore_errors=True)
+                raise
+            shutil.rmtree(previous, ignore_errors=True)
         self._directory(target)
         revision = remote_revision or str(uuid4())
         self._revision_path(account).write_text(f"{revision}\n")
