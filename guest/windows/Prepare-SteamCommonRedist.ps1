@@ -2,6 +2,12 @@ param([string]$SteamRoot)
 
 $ErrorActionPreference = 'Stop'
 if (![Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) {
+    $readyMarker = Join-Path $PSScriptRoot 'steam-common-redist.ready'
+    if ((Test-Path -LiteralPath $readyMarker -PathType Leaf) -and
+            [IO.File]::ReadAllText($readyMarker).Trim() -ceq 'STEAM_COMMON_REDIST_READY') {
+        'STEAM_COMMON_REDIST_READY'
+        return
+    }
     throw 'Steam common redistributable setup requires the guest provisioning account.'
 }
 
@@ -22,9 +28,15 @@ $registryViews = @([Microsoft.Win32.RegistryView]::Registry64,
 # Standard users must never receive an elevation prompt. Auto-deny preserves
 # UAC and administrator prompting while keeping customer sessions non-admin.
 $systemPolicy = 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Policies\System'
-New-Item -Path $systemPolicy -Force | Out-Null
-New-ItemProperty -Path $systemPolicy -Name ConsentPromptBehaviorUser `
-    -Value 0 -PropertyType DWord -Force | Out-Null
+$policy = Get-ItemProperty -LiteralPath $systemPolicy -ErrorAction SilentlyContinue
+if (!$policy -or $policy.ConsentPromptBehaviorUser -ne 0) {
+    if (![Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) {
+        throw 'Steam prerequisite policy requires guest provisioning.'
+    }
+    New-Item -Path $systemPolicy -Force | Out-Null
+    New-ItemProperty -Path $systemPolicy -Name ConsentPromptBehaviorUser `
+        -Value 0 -PropertyType DWord -Force | Out-Null
+}
 
 function Test-RunKey {
     param(
