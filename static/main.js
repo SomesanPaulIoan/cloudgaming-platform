@@ -28,6 +28,11 @@ const gameTitles = {
   1174180: 'Red Dead Redemption 2',
   990080: 'Hogwarts Legacy',
   1091500: 'Cyberpunk 2077',
+  570: 'Dota 2',
+  2357570: 'Overwatch 2',
+  578080: 'PUBG: BATTLEGROUNDS',
+  236390: 'War Thunder',
+  230410: 'Warframe',
 };
 const gameFeatures = {
   730: 'Shooter tactic · Steam',
@@ -36,6 +41,11 @@ const gameFeatures = {
   1174180: 'Acțiune · Single-player',
   990080: 'RPG · Single-player',
   1091500: 'RPG de acțiune · Single-player',
+  570: 'MOBA · Multiplayer',
+  2357570: 'Shooter · Multiplayer',
+  578080: 'Battle Royale · Multiplayer',
+  236390: 'Vehicule · Multiplayer',
+  230410: 'Action RPG · Multiplayer',
 };
 const gameCovers = {
   271590: '/static/art/gta-v-legacy.jpg',
@@ -43,8 +53,14 @@ const gameCovers = {
   1174180: '/static/art/library-1174180.jpg',
   990080: '/static/art/library-990080.jpg',
   1091500: '/static/art/library-1091500.jpg',
+  570: '/static/art/library-570.jpg',
+  2357570: '/static/art/library-2357570.jpg',
+  578080: '/static/art/library-578080.jpg',
+  236390: '/static/art/library-236390.jpg',
+  230410: '/static/art/library-230410.jpg',
 };
 const windowsCatalogGames = new Set(Object.keys(gameTitles).map(Number));
+const freeGames = new Set([570, 2357570, 578080, 236390, 230410]);
 const gameLoadingArt = {
   730: '/static/art/library-730.jpg',
   271590: '/static/art/library-271590.jpg',
@@ -52,6 +68,11 @@ const gameLoadingArt = {
   1174180: '/static/art/library-1174180.jpg',
   990080: '/static/art/library-990080.jpg',
   1091500: '/static/art/library-1091500.jpg',
+  570: '/static/art/library-570.jpg',
+  2357570: '/static/art/library-2357570.jpg',
+  578080: '/static/art/library-578080.jpg',
+  236390: '/static/art/library-236390.jpg',
+  230410: '/static/art/library-230410.jpg',
 };
 let pendingBooking;
 const pendingPackages = new Map();
@@ -736,7 +757,8 @@ function renderGameCards() {
     edition.className = 'game-card-caption';
     edition.append(title);
     const feature = document.createElement('small');
-    feature.textContent = gameFeatures[id] || 'Joc Steam';
+    feature.textContent = (gameFeatures[id] || 'Joc Steam')
+      + (freeGames.has(id) ? ' · Gratuit' : '');
     edition.append(feature);
     card.append(edition);
     card.addEventListener('click', () => {

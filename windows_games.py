@@ -52,6 +52,31 @@ _GAMES = (
         "RPG", "Single-player", "RPG de acțiune în Night City.",
     ),
     WindowsGame(
+        570, "27160998", "Dota 2", "dota 2 beta",
+        r"game\bin\win64\dota2.exe", "dota2", "Valve",
+        "MOBA", "Multiplayer", "Arena competitivă 5v5 cu eroi.",
+    ),
+    WindowsGame(
+        2357570, "26464179", "Overwatch 2", "Overwatch",
+        "Overwatch.exe", "Overwatch", "Blizzard",
+        "Shooter", "Multiplayer", "Shooter pe echipe cu eroi.",
+    ),
+    WindowsGame(
+        578080, "27062004", "PUBG: BATTLEGROUNDS", "PUBG",
+        r"TslGame\Binaries\Win64\TslGame.exe", "TslGame", "KRAFTON",
+        "Battle Royale", "Multiplayer", "Battle royale tactic cu meciuri mari.",
+    ),
+    WindowsGame(
+        236390, "27137633", "War Thunder", "War Thunder",
+        r"win64\aces.exe", "aces", "Gaijin",
+        "Vehicule", "Multiplayer", "Lupte cu avioane, tancuri și nave.",
+    ),
+    WindowsGame(
+        230410, "25757057", "Warframe", "Warframe",
+        "Warframe.x64.exe", "Warframe.x64", "Digital Extremes",
+        "Action RPG", "Multiplayer", "RPG de acțiune sci-fi cooperativ.",
+    ),
+    WindowsGame(
         730, "27045800", "Counter-Strike 2", "Counter-Strike Global Offensive",
         r"game\bin\win64\cs2.exe", "cs2", "Valve",
         "Shooter tactic", "Multiplayer", "Shooter competitiv pe echipe.",
@@ -60,7 +85,8 @@ _GAMES = (
 
 GAMES = {game.app_id: game for game in _GAMES}
 CATALOG_APP_IDS = frozenset(GAMES)
-PUBLIC_GAME_IDS = (271590, 3240220, 1174180, 990080, 1091500, 730)
+PUBLIC_GAME_IDS = (271590, 3240220, 1174180, 990080, 1091500, 730,
+                   570, 2357570, 578080, 236390, 230410)
 LEGACY_CONFIG_GAMES = frozenset((3240220, 730))
 STANDARD_CATALOG_APP_IDS = CATALOG_APP_IDS - {3240220}
 
