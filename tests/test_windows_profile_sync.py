@@ -36,6 +36,7 @@ class ProfileReplicationTests(unittest.TestCase):
             source = Path(__file__).resolve().parents[1].joinpath(
                 "windows_profile_sync.py").read_text(encoding="utf-8")
             self.assertIn('"--inplace", "--sparse"', source)
+            self.assertIn('"profile-pre-repair-*.qcow2"', source)
             self.assertEqual(calls[0][0], "rsync")
             self.assertIn(".incoming-rig1-7-", calls[0][2])
 

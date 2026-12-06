@@ -44,6 +44,7 @@ class ReplicatedPortableProfiles(WindowsPortableProfiles):
     def _rsync(self, source, destination, *, pull, rsync_path="rsync"):
         command = ["rsync", "-a", "--numeric-ids", "--delete-delay", "--partial",
                    "--inplace", "--sparse",
+                   "--exclude", "profile-pre-repair-*.qcow2",
                    "-e", " ".join(self._ssh()[:-1]),
                    "--rsync-path", rsync_path, source, destination]
         subprocess.run(command, check=True, timeout=600)
