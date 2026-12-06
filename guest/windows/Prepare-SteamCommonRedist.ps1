@@ -296,7 +296,7 @@ foreach ($architecture in @(
     $expanded = Join-Path $directXExtract "runtime-$($architecture.Name)"
     Remove-Item -LiteralPath $expanded -Recurse -Force -ErrorAction SilentlyContinue
     $null = [IO.Directory]::CreateDirectory($expanded)
-    & (Join-Path $env:SystemRoot 'System32\expand.exe') `
+    $null = & (Join-Path $env:SystemRoot 'System32\expand.exe') `
         '-F:d3dx9_43.dll' $cab[0].FullName $expanded
     if ($LASTEXITCODE -ne 0) {
         throw "The signed DirectX package could not expand D3DX9 $($architecture.Name)."

@@ -163,7 +163,6 @@ $idle = Get-LocalUser -Name '{idle_user}'
 if (!$idle.Enabled -or $idle.SID -in @((Get-LocalGroupMember -SID 'S-1-5-32-544').SID)) {{
     throw 'Expected an enabled limited idle account.'
 }}
-& '{root / 'Enable-QAPilotAutologon.ps1'}' -SeatUser '{idle_user}' -UseStoredSeatPassword | Out-Null
 $settings = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
 Set-ItemProperty -LiteralPath $settings -Name DefaultUserName -Value '{idle_user}'
 Set-ItemProperty -LiteralPath $settings -Name DefaultDomainName -Value $env:COMPUTERNAME
