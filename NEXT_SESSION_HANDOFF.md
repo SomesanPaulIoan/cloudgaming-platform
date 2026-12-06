@@ -3,6 +3,100 @@
 Data: `2026-12-05 12:40 UTC`. Scop: serviciu comercial de cloud gaming în
 browser, Windows 11 Pro pe KVM/VFIO, fără pilot/beta. Nu există încă aprobare GO.
 
+## Update `2026-12-06 17:05 UTC` — final runtime and War Thunder blocker
+
+Authentication is now handled as an official-window browser flow rather than
+as a backend credential flow. `Get-CustomerStreamWindow.ps1` exposes the
+signed Overwatch and Warframe client windows during the `auth` phase, and the
+player forwards pointer, keyboard and MFA input through its existing
+CloudGaming DataChannel. The flow never receives the user's password on the
+controller. The selected Windows profile volume retains the publisher session
+where the publisher permits persistence. Overwatch and Warframe remain
+`AUTHENTICATION_REQUIRED` until the user's real login is followed by a
+qualified gameplay session.
+
+The public catalogue now uses `catalog_titles` with the states `INSTALLED`,
+`AUTHENTICATION_REQUIRED`, `TESTING`, `READY` and `INCOMPATIBLE`. Landing-page
+availability is fail-closed: only `READY` rows with
+`commercial_authorized=true` are rendered. Internal authenticated library
+responses expose the state and free-to-play marker so the UI can guide the
+customer without claiming an unqualified title is ready. The migration is
+`private-cloud-gaming/migrations/catalog-titles.sql`.
+
+Rig 4 is fully recovered. All five slots now report `idle`, the complete
+11-AppID set and a fresh `MINER_SHARE_ACCEPTED`, including `warm-rig4-c1`.
+The canonical combined library remains
+`steam-library-20261206-9games.qcow2` with SHA-256
+`59d668d8e959feed3f931f49a0e5a761f28df8b822488f68902f0a2f1fdf9b80`.
+The Warframe delta remains SHA-256
+`af4efeb86ded345271b46440aac002199fe36ad209f57a2e71d3c21cc2a0e954`.
+
+The current Windows host runtime is
+`/opt/cloudgaming-windows-all-20261206T1647Z`, verified on Rig 1, Rig 2,
+Rig 3 and Rig 4 through
+`/opt/cloudgaming-windows-all-current`. Its `SHA256SUMS` SHA-256 is
+`12705b2a97f57da9b3919709f7a17179ddcb842c5d0acb5d6adc390298aa2f84`.
+This was a code-only update; the 771 GB game-library image was not retransmitted.
+It pins the BattlEye service start immediately before Steam dispatch and adds
+a signed Jun2010 CAB fallback for the two `d3dx9_43.dll` files. UAC remains
+enabled and customer accounts remain non-administrative.
+
+A fresh War Thunder launch on Rig 3 then showed `BEService.exe` running as
+LocalSystem, plus `beac_wt_mlauncher.exe` and `aces_BE.exe` in the limited
+session. The signed `win64\aces.exe` remained present and Authenticode-valid,
+but BattlEye never launched it; no game window or gameplay frame appeared
+after more than two minutes. This is not a READY result. The session was
+stopped and cleanup completed in 43.29 seconds. Profile synchronization then
+settled the session as `FAILED`; Rig 3 `warm-rig3-42` returned to `idle` with
+all 11 apps and `MINER_SHARE_ACCEPTED`.
+
+Final state at `2026-12-06 17:08 UTC`: all 19 catalog slots are `idle`, fresh,
+and advertise all 11 AppIDs (Rig 1 4/4, Rig 2 5/5, Rig 3 5/5, Rig 4 5/5).
+All 19 slot services are running. No game session is active. Free space is
+625.6 GiB on Rig 1, 378.6 GiB on Rig 2, 490.3 GiB on Rig 3 and 535.2 GiB on
+Rig 4. The fully bound GPUs cannot be sampled with host `nvidia-smi`; guest
+temperature sampling remains part of the final release audit.
+
+No UAC prompt or administrator customer session was observed. The unresolved
+qualification gates remain Battle.net association, Warframe account login,
+PUBG's standard-user BattlEye/admin block, War Thunder's stalled BattlEye
+handshake, `session-4-token-error-1008`, A→B→A isolation/persistence and
+Defender provenance review.
+
+## Update `2026-12-06 15:00 UTC` — Overwatch and Rig 4 recovery
+
+Overwatch's real failure was isolated to two controls. Host egress omitted
+Blizzard TCP authentication ports, leaving `35.234.166.48:1119` in `SynSent`,
+and Windows generated an app-wide inbound firewall prompt for `Overwatch.exe`.
+The evented runtime now allows Blizzard TCP 1119/3724/6113 inside the existing
+default-deny policy and provisions signed, program-scoped Windows firewall
+rules as SYSTEM. A real Steam launch then reached the Battle.net QR login
+screen without UAC or firewall prompts. The remaining Overwatch blocker is
+account authentication: the Steam persona has no associated Battle.net
+account. No gameplay frame was reached, so Overwatch is not READY.
+
+Rig 4 returned on Tailscale. Its `0000:42:00.0` GPU had fallen off the PCI bus
+after failed FLR attempts; worker restarts could not restore it. All five VM
+services were stopped, QEMU exited, the filesystem was synced, and the Tyan BMC
+performed a controlled power cycle. All five RTX 5080 devices returned to the
+host and were visible through `nvidia-smi`. The existing 738,270,859,264-byte
+combined-library `.partial` transfer was preserved and is being resumed with
+prefix verification rather than restarted from zero.
+
+The online runtime release is
+`/opt/cloudgaming-windows-all-20261206T1513Z`; its `SHA256SUMS` hash is
+`51cfc2ef170a0d0152eb2b4ae9a30531e64d182ed88e9646d695f5e4a56ddddb`.
+Rig 1, Rig 2, Rig 3 and Rig 4 have the same verified release directory. Rig 1,
+Rig 2 and Rig 3 are fully rolled to 11 advertised titles. Rig 4 workers remain
+temporarily stopped while the combined image is completed and its slot configs
+are switched away from duplicated per-game images.
+
+PUBG reached Steam's `RunningInstallScript` stage and caused `consent.exe`:
+the signed BattlEye service was installed but stopped (`ExitCode=1077`, never
+started). The latest runtime starts and validates `BEService` as SYSTEM before
+the limited Steam session. This is not an anti-cheat bypass. A fresh PUBG
+launch after the runtime rollout is still required.
+
 ## Update `2026-12-06 12:50 UTC` — five-game rollout
 
 The canonical image is

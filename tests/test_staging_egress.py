@@ -45,6 +45,18 @@ class SteamEgressTests(unittest.TestCase):
         self.assertIn("100.64.0.0/10", rules)
         self.assertIn("172.31.240.2", rules)
 
+    def test_windows_egress_allows_reviewed_blizzard_auth_ports(self):
+        plan = SteamEgress(
+            uuid4(), IPv4Network("172.31.240.0/30"), "eno2",
+            (IPv4Address("31.97.46.227"),), windows_media=True,
+        )
+        rules = plan.rules()
+        self.assertIn(
+            "tcp dport { 80, 443, 1119, 3724, 6113, 27015-27050 }",
+            rules,
+        )
+        self.assertIn(f'iifname "{plan.host_link}" counter drop', rules)
+
     def test_qa_webrtc_opening_matches_one_client_and_original_destination(self):
         client = IPv4Address("8.8.8.8")
         ingress = IPv4Address("192.168.1.137")

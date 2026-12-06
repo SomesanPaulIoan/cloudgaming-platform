@@ -146,6 +146,10 @@ function Get-CustomerStreamWindow {
         }
         if ($AppId -eq 230410) {
             $authentication.Launcher = 'G:\SteamLibrary\steamapps\common\Warframe\Tools\Launcher.exe'
+            $authentication.'Warframe.x64' = 'G:\SteamLibrary\steamapps\common\Warframe\Warframe.x64.exe'
+        }
+        if ($AppId -eq 2357570) {
+            $authentication.Overwatch = 'G:\SteamLibrary\steamapps\common\Overwatch\Overwatch.exe'
         }
         if ($AppId -in @(271590,3240220,1174180)) {
             $authentication.SocialClubHelper = Join-Path $env:ProgramFiles 'Rockstar Games\Social Club\SocialClubHelper.exe'

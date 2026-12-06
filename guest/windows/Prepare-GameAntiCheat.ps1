@@ -50,4 +50,14 @@ if ($serviceSignature.Status -ne 'Valid' -or
         '(?:^|,\s*)(?:CN|O)=\s*"?BattlEye Innovations') {
     throw 'The installed BattlEye service did not pass publisher validation.'
 }
+if ((Get-Service -Name 'BEService').Status -ne 'Running') {
+    Start-Service -Name 'BEService'
+}
+for ($attempt = 0; $attempt -lt 20; ++$attempt) {
+    if ((Get-Service -Name 'BEService').Status -eq 'Running') { break }
+    Start-Sleep -Milliseconds 500
+}
+if ((Get-Service -Name 'BEService').Status -ne 'Running') {
+    throw "The AppID $AppId BattlEye service did not start."
+}
 'GAME_ANTICHEAT_READY'

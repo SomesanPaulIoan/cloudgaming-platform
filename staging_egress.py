@@ -24,6 +24,7 @@ QA_PORTS_BY_INGRESS = {
     address: frozenset(session_media_port(rig, bdf[5:7]) for bdf in RIG_SLOTS[rig])
     for rig, (_, address, _) in QA_STREAM_TARGETS.items()
 }
+WINDOWS_TCP_PORTS = "80, 443, 1119, 3724, 6113, 27015-27050"
 
 
 @dataclass(frozen=True)
@@ -311,7 +312,7 @@ class SteamEgress:
         type filter hook forward priority filter - 15; policy accept;
 {media_forward}        iifname "{tap}" ip daddr @denied counter drop
         iifname "{tap}" ip daddr @admin counter drop
-        {from_guest} tcp dport {{ 80, 443, 27015-27050 }} counter accept
+        {from_guest} tcp dport {{ {WINDOWS_TCP_PORTS} }} counter accept
         {from_guest} udp dport 27015-27050 counter accept
         {from_guest} ip daddr {{ 1.1.1.1, 9.9.9.9 }} meta l4proto {{ tcp, udp }} th dport 53 counter accept
 {windows_reply}        iifname "{wan}" oifname "{tap}" ip daddr {src} ct direction reply ct state established ct status snat counter accept

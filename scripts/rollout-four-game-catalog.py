@@ -15,7 +15,10 @@ from psycopg.rows import dict_row
 from staging_topology import RIG_SLOTS
 
 
-EXPECTED_APPS = {730, 1091500, 1174180, 271590, 3240220, 990080}
+EXPECTED_APPS = {
+    730, 1091500, 1174180, 271590, 3240220, 990080,
+    570, 2357570, 578080, 236390, 230410,
+}
 HOSTS = {
     "rig1": "paul-ioan-somesan-rig-ai-1@100.121.132.6",
     "rig2": "paul-ioan-somesan-rig-ai-2",
@@ -250,6 +253,10 @@ def main():
             "handoff": evidence["handoff"],
             "mining": evidence["mining"]["outcome"],
         }, separators=(",", ":")), flush=True)
+
+    if requested:
+        print(json.dumps({"result": "REQUESTED_SLOTS_HEALTHY"}, separators=(",", ":")))
+        return
 
     with psycopg.connect(DSN, row_factory=dict_row) as conn:
         rows = conn.execute(

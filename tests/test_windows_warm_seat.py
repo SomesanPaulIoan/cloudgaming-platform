@@ -10,6 +10,7 @@ from unittest.mock import Mock, call, patch
 from uuid import uuid4
 
 from windows_catalog_worker import WindowsCatalogWorker
+from windows_warm_bootstrap import ensure_idle_console
 from windows_warm_seat import WindowsHandoffCancelled, WindowsWarmSeat
 from windows_warm_guest import _CS2CustomerLease, _CustomerLease
 from windows_profile_volume import WindowsProfileVolume
@@ -141,6 +142,24 @@ class WarmSeatTests(TestCase):
 
 
 class WarmCatalogHandoffTests(TestCase):
+    @patch("windows_warm_bootstrap.sleep")
+    def test_idle_console_token_error_arms_one_reboot_and_verifies_recovery(self, _sleep):
+        runtime = SimpleNamespace(sockets=Path("/runtime/sockets"))
+        send = Mock()
+        with patch("windows_warm_bootstrap.ready_agent",
+                   side_effect=[nullcontext(send), nullcontext(send)]), \
+                patch("windows_warm_bootstrap.WindowsSaveQga._write"), \
+                patch("windows_warm_bootstrap.powershell",
+                      side_effect=["session-1-token-error-1008",
+                                   "IDLE_CONSOLE_REBOOT_ARMED",
+                                   "session-1-verified"]):
+            ensure_idle_console(runtime, "pcg-idle")
+        send.assert_any_call("guest-exec", {
+            "path": r"C:\Windows\System32\shutdown.exe",
+            "arg": ["/r", "/f", "/t", "0"],
+            "capture-output": False,
+        })
+
     def test_non_idle_slot_reconciles_mining_before_accepting_work(self):
         backend = Mock()
         warm = Mock()
@@ -286,6 +305,63 @@ class WarmMultiGameTests(TestCase):
             self.assertEqual((controller["driver"], controller["bus"]),
                              ("nvme", "warm-library"))
             self.assertEqual(controller["drive"], library.node)
+
+    def test_warm_library_accepts_only_the_approved_delta_backing(self):
+        with TemporaryDirectory() as directory:
+            base = Path(directory) / "steam-library.qcow2"
+            base.touch()
+            base.chmod(0o444)
+            delta = Path(directory) / "steam-library-warframe-delta.qcow2"
+            delta.touch()
+            delta.chmod(0o444)
+            delta_info = {
+                "format": "qcow2",
+                "virtual-size": 979252543488,
+                "backing-filename": str(base),
+                "backing-filename-format": "qcow2",
+                "format-specific": {"data": {"corrupt": False}},
+            }
+            base_info = {
+                "format": "qcow2",
+                "virtual-size": 979252543488,
+                "format-specific": {"data": {"corrupt": False}},
+            }
+            responses = [json.dumps(delta_info).encode(), json.dumps(base_info).encode()]
+            with patch("windows_warm_runtime.subprocess.check_output", side_effect=responses), \
+                    patch("windows_warm_runtime.subprocess.run") as run, \
+                    patch("windows_warm_runtime.os.chown"), \
+                    patch.object(Path, "chmod"):
+                library = WindowsWarmLibrary(
+                    Path(directory) / "qmp.sock", Path(directory) / "agent.sock",
+                    delta, app_id=230410, writable=True, workspace=Path(directory),
+                    bus="warm-library", qemu_uid=123, qemu_gid=456,
+                    verify_owner=Mock(), backing_library=base,
+                    backing_sha256="a" * 64)
+            create = run.call_args.args[0]
+            self.assertEqual(create[7], "-b")
+            self.assertEqual(create[8], str(delta))
+            self.assertEqual(create[-1], str(delta_info["virtual-size"]))
+
+    def test_warm_library_rejects_backed_image_without_an_approved_base(self):
+        with TemporaryDirectory() as directory:
+            image = Path(directory) / "delta.qcow2"
+            image.touch()
+            image.chmod(0o444)
+            details = {
+                "format": "qcow2",
+                "virtual-size": 979252543488,
+                "backing-filename": str(Path(directory) / "base.qcow2"),
+                "backing-filename-format": "qcow2",
+                "format-specific": {"data": {"corrupt": False}},
+            }
+            with patch("windows_warm_runtime.subprocess.check_output",
+                       return_value=json.dumps(details).encode()):
+                with self.assertRaisesRegex(ValueError, "approved backing"):
+                    WindowsWarmLibrary(
+                        Path(directory) / "qmp.sock", Path(directory) / "agent.sock",
+                        image, app_id=230410, writable=True,
+                        workspace=Path(directory), bus="warm-library",
+                        qemu_uid=123, qemu_gid=456, verify_owner=Mock())
 
     def test_warm_lease_binds_profile_and_hotplugs_the_selected_game(self):
         runtime = SimpleNamespace(

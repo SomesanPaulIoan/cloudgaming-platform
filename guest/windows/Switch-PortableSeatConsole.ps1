@@ -199,6 +199,15 @@ try {
     }
     throw "Console switch expired (target console: $owned, target hive: $targetLoaded, source hive: $sourceLoaded, console: $console, startup: $startup, gpsvc: $gpsvc, policy: $policy)"
 } finally {
-    Set-ItemProperty -LiteralPath $winlogon -Name AutoAdminLogon -Value '0'
-    Set-ItemProperty -LiteralPath $winlogon -Name ForceAutoLogon -Value '0'
+    # Keep the idle mining account ready for a host or guest restart. Never
+    # leave a customer account armed for automatic sign-in.
+    if ($TargetUser -eq 'pcg-idle') {
+        Set-ItemProperty -LiteralPath $winlogon -Name DefaultUserName -Value $TargetUser
+        Set-ItemProperty -LiteralPath $winlogon -Name DefaultDomainName -Value $env:COMPUTERNAME
+        Set-ItemProperty -LiteralPath $winlogon -Name AutoAdminLogon -Value '1'
+        Set-ItemProperty -LiteralPath $winlogon -Name ForceAutoLogon -Value '1'
+    } else {
+        Set-ItemProperty -LiteralPath $winlogon -Name AutoAdminLogon -Value '0'
+        Set-ItemProperty -LiteralPath $winlogon -Name ForceAutoLogon -Value '0'
+    }
 }

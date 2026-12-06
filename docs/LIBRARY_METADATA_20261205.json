@@ -105,17 +105,24 @@
       "UpdateResult": 2,
       "install_dir": "Warframe",
       "file_count": 259,
-      "payload_bytes": 55734858184,
-      "manifest_sha256": "24b4f45a6d51ddda6238c5e8a257d414f31f7771911648e900dc284dc28cd850",
-      "manifest_mtime_utc": "2026-12-06T00:09:25.1298098Z",
+      "payload_bytes": 55803187370,
+      "manifest_sha256": "5475d7ca908dc731f3705bfecff87d48a64a48b69518ebcf32ca6d8b3eaf1829",
+      "manifest_mtime_utc": "2026-12-06T13:41:34.9140897Z",
       "executable": {
         "path": "G:\\SteamLibrary\\steamapps\\common\\Warframe\\Warframe.x64.exe",
-        "length": 45522056,
-        "sha256": "728d0f44c80aca3d43262a84223168f389bc7ca9e5c5c9abbc5f8bcdfad126ad",
+        "length": 45522808,
+        "sha256": "dae100202115919c89440c9ef320f691113ee8dcaf01205cbd180072c35aabdb",
         "signature_status": "Valid",
-        "signer": "CN=Digital Extremes Ltd., OU=IT, O=Digital Extremes Ltd., L=London, S=Ontario, C=CA"
+        "signer": "CN=Digital Extremes Ltd., O=Digital Extremes Ltd., L=London, S=Ontario, C=CA"
       },
-      "verified_at": "2026-12-06T00:12:00.320888+00:00"
+      "verified_at": "2026-12-06T13:46:00+00:00",
+      "update_delta": {
+        "image": "steam-library-warframe-update-20261206.qcow2",
+        "sha256": "af4efeb86ded345271b46440aac002199fe36ad209f57a2e71d3c21cc2a0e954",
+        "physical_bytes": 120586240,
+        "backing_image": "steam-library-20261206-9games.qcow2",
+        "backing_sha256": "59d668d8e959feed3f931f49a0e5a761f28df8b822488f68902f0a2f1fdf9b80"
+      }
     }
   ]
 }

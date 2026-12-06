@@ -281,12 +281,62 @@ async function main() {
     await page.locator('#windows-capture').click({ timeout: 15000 }).catch(() => {});
     await page.waitForTimeout(3000);
     await page.screenshot({ path: path.join(output, 'initial.png') });
-    const media = await page.evaluate(async () => {
+
+    // Collect browser-observed pacing and an input-to-displayed-frame upper
+    // bound while generating distinct frames. This is separate from guest
+    // render pacing and is retained as explicit QA evidence.
+    await page.evaluate(() => {
+      const video = document.querySelector('#windows-video');
+      window.__inputProbe = { started: null, displayed: null };
+      video.addEventListener('pointermove', () => {
+        if (window.__inputProbe.started !== null) return;
+        window.__inputProbe.started = performance.now();
+        video.requestVideoFrameCallback(now => {
+          window.__inputProbe.displayed = now;
+        });
+      }, { once: true });
+      window.__pacing = [];
+      let previous = null;
+      const until = performance.now() + 4000;
+      const sample = now => {
+        if (previous !== null) window.__pacing.push(now - previous);
+        previous = now;
+        if (performance.now() < until) video.requestVideoFrameCallback(sample);
+      };
+      video.requestVideoFrameCallback(sample);
+    });
+    const captureBox = await page.locator('#windows-video').boundingBox();
+    if (captureBox) {
+      await page.mouse.move(captureBox.x + captureBox.width * 0.42,
+                            captureBox.y + captureBox.height * 0.38);
+      await page.waitForTimeout(150);
+      await page.mouse.move(captureBox.x + captureBox.width * 0.58,
+                            captureBox.y + captureBox.height * 0.62);
+    }
+    const pacing = await page.evaluate(async () => {
+      await new Promise(resolve => setTimeout(resolve, 4200));
+      const values = window.__pacing.slice().sort((a, b) => a - b);
+      const percentile = fraction => values.length
+        ? values[Math.min(values.length - 1,
+            Math.max(0, Math.ceil(values.length * fraction) - 1))]
+        : null;
+      const probe = window.__inputProbe;
+      return {
+        presentationP50Ms: percentile(0.5),
+        presentationP95Ms: percentile(0.95),
+        presentationP99Ms: percentile(0.99),
+        inputToNextDisplayedFrameMs:
+          probe.started !== null && probe.displayed !== null
+            ? probe.displayed - probe.started : null,
+      };
+    });
+    const media = await page.evaluate(async pacing => {
       const video = document.querySelector('#windows-video');
       const peer = window.__pc?.find(candidate => candidate.connectionState === 'connected');
       const report = peer ? await peer.getStats() : null;
       const rows = report ? [...report.values()] : [];
       const videoStats = rows.find(row => row.type === 'inbound-rtp' && row.kind === 'video');
+      const audioStats = rows.find(row => row.type === 'inbound-rtp' && row.kind === 'audio');
       const transport = rows.find(row => row.type === 'transport');
       const pair = rows.find(
         row => row.type === 'candidate-pair' && row.id === transport?.selectedCandidatePairId,
@@ -296,11 +346,27 @@ async function main() {
         videoHeight: video.videoHeight,
         readyState: video.readyState,
         framesDecoded: videoStats?.framesDecoded,
+        framesDropped: videoStats?.framesDropped,
+        packetsReceived: videoStats?.packetsReceived,
+        packetsLost: videoStats?.packetsLost,
+        packetLossPercent: videoStats?.packetsReceived
+          ? 100 * Number(videoStats.packetsLost || 0)
+            / (Number(videoStats.packetsReceived) + Number(videoStats.packetsLost || 0))
+          : null,
         bytesReceived: videoStats?.bytesReceived,
+        audioBytesReceived: audioStats?.bytesReceived,
+        audioPacketsReceived: audioStats?.packetsReceived,
+        audioJitterMs: audioStats?.jitter === undefined
+          ? null : audioStats.jitter * 1000,
         protocol: pair?.protocol,
+        rttMs: pair?.currentRoundTripTime === undefined
+          ? null : pair.currentRoundTripTime * 1000,
         playbackFrames: video.getVideoPlaybackQuality?.().totalVideoFrames,
+        fpsEffective: pacing.presentationP50Ms
+          ? 1000 / pacing.presentationP50Ms : null,
+        ...pacing,
       };
-    });
+    }, pacing);
     console.log(JSON.stringify({
       result: 'DECODED_FRAME', sessionId, rig: RIG, gpu: GPU, appId: APP_ID,
       elapsedMs: Date.now() - started, output, media,
@@ -318,10 +384,31 @@ async function main() {
         console.log(JSON.stringify({ result: 'STOPPED', session: settled }, null, 2));
         sessionId = null;
         break;
+      } else if (command === 'click') {
+        const [x, y] = name.split(',').map(Number);
+        const box = await page.locator('#windows-video').boundingBox();
+        if (!box || !Number.isFinite(x) || !Number.isFinite(y) ||
+            x < 0 || x > 1 || y < 0 || y > 1) {
+          console.log('click expects normalized x,y between 0 and 1');
+        } else {
+          await page.locator('#windows-video').click({
+            position: {x: box.width * x, y: box.height * y},
+            force: true,
+          });
+          console.log(`click ${x},${y}`);
+        }
+      } else if (command === 'key') {
+        if (!/^[A-Za-z0-9]+$/.test(name)) {
+          console.log('key expects a browser key name');
+        } else {
+          await page.locator('#windows-video').focus();
+          await page.keyboard.press(name);
+          console.log(`key ${name}`);
+        }
       } else if (command === 'quit') {
         break;
       } else {
-        console.log('commands: shot NAME | stop | quit');
+        console.log('commands: shot NAME | click X,Y | key CODE | stop | quit');
       }
     }
   } finally {

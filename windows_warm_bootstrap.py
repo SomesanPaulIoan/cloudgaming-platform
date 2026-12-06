@@ -3,6 +3,7 @@ from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
 import re
+from time import sleep
 from uuid import UUID
 
 from windows_interactive import SCRIPTS
@@ -14,6 +15,10 @@ PEARL_SHA256 = "cb28b6da97fc762aa62c54ea876217e136dcd2f3278157a6ebf02f4dc7ecf086
 WINDOWS_REDIST_SHA256 = {
     "vcredist_2010_x86.exe": "67313b3d1bc86e83091e8de22981f14968f1a7fb12eb7ad467754c40cd94cc3d",
     "vcredist_2010_x64.exe": "cc7ec044218c72a9a15fca2363baed8fc51095ee3b2a7593476771f9eba3d223",
+    "vcredist_2013_x86.exe": "a22895e55b26202eae166838edbe2ea6aad00d7ea600c11f8a31ede5cbce2048",
+    "vcredist_2013_x64.exe": "e554425243e3e8ca1cd5fe550db41e6fa58a007c74fad400274b128452f38fb8",
+    "Microsoft-Windows-NetFx3-OnDemand-Package~31bf3856ad364e35~amd64~~.cab":
+        "dc3af93af5c64dc115409437d31018baf2c3c46167806a599124bc905ae512f6",
     "VC_redist.x86.exe": "0c09f2611660441084ce0df425c51c11e147e6447963c3690f97e0b25c55ed64",
     "VC_redist.x64.exe": "cc0ff0eb1dc3f5188ae6300faef32bf5beeba4bdd6e8e445a9184072096b713b",
     "directx_Jun2010_redist.exe": "053f76dcbb28802e23341b6a787e3b0791c0fa5c8d4d011b1044172dbf89c73b",
@@ -126,10 +131,72 @@ Set-Service -Name $serviceName -StartupType Manual
         raise RuntimeError(output or "Steam Client Service did not initialize")
 
 
+def ensure_idle_console(runtime, idle_user):
+    """Recover a booted permanent seat whose LogonUI has no user token.
+
+    Windows can return WTSQueryUserToken error 1008 while the console is
+    still on LogonUI. In that state no source account owns a token, so the
+    normal source-to-target switch cannot run. Arm the already-enrolled idle
+    account from the LSA secret and reboot once; never place a password in
+    the registry or on the controller.
+    """
+    if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", idle_user):
+        raise ValueError("Expected a limited idle Windows account")
+    assets = Path(__file__).with_name("guest") / "windows"
+    root = SCRIPTS
+    with ready_agent(runtime.sockets / "agent.sock", timeout=120) as send:
+        for name in ("CustomerConsole.cs", "Enable-QAPilotAutologon.ps1"):
+            WindowsSaveQga._write(send, root / name, (assets / name).read_bytes())
+        probe = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+            "RemoteSigned", "-Command", rf"""
+Add-Type -Path '{root / 'CustomerConsole.cs'}'
+$idle = Get-LocalUser -Name '{idle_user}'
+if (!$idle -or !$idle.Enabled) {{ throw 'The idle account is unavailable.' }}
+[CustomerConsole]::DescribeConsole($idle.SID.Value)
+"""], timeout=30)
+        rebooted = not probe.endswith("-verified") or "-administrator" in probe
+        if rebooted:
+            armed = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                "RemoteSigned", "-Command", rf"""
+$ErrorActionPreference='Stop'
+$idle = Get-LocalUser -Name '{idle_user}'
+if (!$idle.Enabled -or $idle.SID -in @((Get-LocalGroupMember -SID 'S-1-5-32-544').SID)) {{
+    throw 'Expected an enabled limited idle account.'
+}}
+& '{root / 'Enable-QAPilotAutologon.ps1'}' -SeatUser '{idle_user}' -UseStoredSeatPassword | Out-Null
+$settings = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
+Set-ItemProperty -LiteralPath $settings -Name DefaultUserName -Value '{idle_user}'
+Set-ItemProperty -LiteralPath $settings -Name DefaultDomainName -Value $env:COMPUTERNAME
+Set-ItemProperty -LiteralPath $settings -Name AutoAdminLogon -Value '1'
+Set-ItemProperty -LiteralPath $settings -Name ForceAutoLogon -Value '1'
+'IDLE_CONSOLE_REBOOT_ARMED'
+"""], timeout=60)
+            if armed != "IDLE_CONSOLE_REBOOT_ARMED":
+                raise RuntimeError("Windows did not arm the idle console recovery")
+            send("guest-exec", {
+                "path": r"C:\Windows\System32\shutdown.exe",
+                "arg": ["/r", "/f", "/t", "0"],
+                "capture-output": False,
+            })
+    if not rebooted:
+        return
+    sleep(15)
+    with ready_agent(runtime.sockets / "agent.sock", timeout=300) as send:
+        result = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+            "RemoteSigned", "-Command", rf"""
+Add-Type -Path '{root / 'CustomerConsole.cs'}'
+$idle = Get-LocalUser -Name '{idle_user}'
+[CustomerConsole]::DescribeConsole($idle.SID.Value)
+"""], timeout=60)
+    if not result.endswith("-verified") or "-administrator" in result:
+        raise RuntimeError(f"Idle console recovery failed: {result}")
+
+
 def install_idle_miner(runtime, idle_user, binary, configuration):
     """Provision the reviewed miner in the isolated permanent system overlay."""
     if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", idle_user):
         raise ValueError("Expected the dedicated idle account")
+    ensure_idle_console(runtime, idle_user)
     image = binary.read_bytes()
     if sha256(image).hexdigest() != PEARL_SHA256:
         raise RuntimeError("The idle miner binary does not match the reviewed release")

@@ -105,3 +105,90 @@ up to date. The next build must run Warframe's signed updater against the
 download VM, wait for completion, commit that game overlay into the canonical
 image, replace the build/executable metadata, and redistribute the corrected
 library. Warframe remains blocked until then.
+
+### Warframe follow-up
+
+The signed updater was completed in the download VM and its small overlay was
+published as a QCOW2 delta backed by the combined library. The approved
+executable is now
+`dae100202115919c89440c9ef320f691113ee8dcaf01205cbd180072c35aabdb`;
+the manifest SHA-256 is
+`5475d7ca908dc731f3705bfecff87d48a64a48b69518ebcf32ca6d8b3eaf1829`.
+The executable is Authenticode-valid and signed by Digital Extremes Ltd.
+
+On Rig 2, the signed launcher reported `WARFRAME IS UP TO DATE!`, PLAY started
+the approved 64-bit client in the limited `pcg-client` session, and external
+WebRTC reached the real Warframe login screen. The remaining blocker is
+account authentication: `LOGIN WITH STEAM` returned
+`Login failed. Invalid email address format`, and no authenticated Warframe
+profile is present. The client was stopped, cleanup measured 46.15 seconds, and
+Pearl returned `MINER_SHARE_ACCEPTED`. Warframe is not READY because no
+gameplay session was reached.
+
+## Overwatch 2 root cause and current gate
+
+The previous “no window” symptom had two independent causes:
+
+1. The per-session host firewall allowed only TCP 80/443/27015–27050. A
+   Blizzard login connection to `35.234.166.48:1119` remained `SynSent`,
+   although the same connection succeeded from the host. Windows warm egress
+   now explicitly permits the reviewed Blizzard authentication ports TCP
+   1119, 3724 and 6113 while retaining default-deny and the LAN/Tailscale/host
+   denial rules.
+2. Windows generated an interactive app-wide inbound firewall prompt for the
+   signed `Overwatch.exe`. `Prepare-GameFirewall.ps1` now validates the
+   Blizzard Authenticode signer and provisions program-scoped inbound rules
+   for TCP 1119/3724/6113 and UDP
+   3478-3479/5060/5062/6250/12000-64000, plus outbound rules. It replaces only
+   prompt-generated `Query User` block rules for that exact executable. UAC is
+   unchanged and the customer remains non-administrative.
+
+After both fixes, Overwatch started in the limited session, established TCP
+connections to Blizzard on port 1119, and reached the Battle.net QR login
+screen with the Steam persona `PAUL.SOMESAN02`. No firewall or UAC prompt
+appeared. The remaining blocker is that the Steam account is not associated
+with a usable Battle.net account. The client reached `PREPARING_STREAM` but no
+gameplay frame was produced because authentication cannot proceed. Cleanup
+after stopping the HTTP session took 21.81 seconds. Overwatch is not READY.
+
+Evidence:
+
+- `docs/evidence/overwatch2-battlenet-login-20261206.jpg`
+
+## PUBG and War Thunder current blockers
+
+PUBG reached Steam's `RunningInstallScript` stage. Windows created
+`consent.exe` while the limited user requested the BattlEye installation
+path. The publisher-signed `BEService` was installed system-wide as
+LocalSystem, but it was stopped with Win32 exit code `1077`
+(`ERROR_SERVICE_NEVER_STARTED`). No `TslGame.exe` was observed in the
+customer session, so no gameplay result exists.
+
+`Prepare-GameAntiCheat.ps1` now starts the reviewed `BEService` as SYSTEM and
+waits for `Running` before Steam is launched. This does not modify, disable
+or bypass BattlEye. A fresh PUBG launch with this provisioning is the next
+required gate.
+
+The first War Thunder request expired as `Workerul nu a preluat solicitarea`
+while a new persistent Windows profile was being synchronized. It did not
+reach the anti-cheat launcher, so it is not a KVM or BattlEye result yet.
+
+### War Thunder final launch attempt
+
+After moving the official `BEService` start into the pre-launch path, a real
+Steam launch on Rig 3 reached the following processes in limited session 3:
+
+- `beac_wt_mlauncher.exe`
+- `aces_BE.exe`
+- system-session `BEService.exe`, running as LocalSystem
+
+The signed payload `G:\SteamLibrary\steamapps\common\War Thunder\win64\aces.exe`
+existed, was 133,170,768 bytes and had a valid Authenticode signature from
+GAIJIN NETWORK LTD. BattlEye never started it. No `aces.exe`, game window or
+gameplay frame appeared after more than two minutes, and the stream remained
+on an auth window. No anti-cheat control was modified or bypassed.
+
+The session was stopped. Cleanup completed in 43.29 seconds; no READY state
+was assigned. A subsequent retry must first explain the stalled transition
+from the signed `aces_BE.exe` wrapper to `aces.exe`, without disabling the
+hypervisor or weakening BattlEye.

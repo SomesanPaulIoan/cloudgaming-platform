@@ -26,7 +26,8 @@ class WindowsWarmLibrary:
     """Hotplug exactly one verified game image into a permanent Windows seat."""
 
     def __init__(self, qmp_path, agent_path, base, *, app_id, writable, workspace,
-                 bus, qemu_uid, qemu_gid, verify_owner, qmp=QemuLauncher.qmp):
+                 bus, qemu_uid, qemu_gid, verify_owner, backing_library=None,
+                 backing_sha256=None, qmp=QemuLauncher.qmp):
         if app_id not in CATALOG_APP_IDS:
             raise ValueError("Unsupported warm Windows title")
         base = Path(base)
@@ -37,9 +38,29 @@ class WindowsWarmLibrary:
         details = json.loads(subprocess.check_output(
             ["qemu-img", "info", "--output=json", str(base)], timeout=20))
         specific = details.get("format-specific", {}).get("data", {})
-        if (details.get("format") != "qcow2" or details.get("backing-filename")
-                or specific.get("data-file") or specific.get("corrupt")):
-            raise ValueError("Expected a standalone game library")
+        backing_name = details.get("backing-filename")
+        if ((backing_library is None) != (backing_sha256 is None)
+                or backing_name and backing_library is None):
+            raise ValueError("Expected one approved backing for the game delta")
+        if backing_library is not None:
+            approved = Path(backing_library).resolve(strict=True)
+            if (not backing_name or Path(backing_name).resolve(strict=True) != approved
+                    or not re.fullmatch(r"[a-fA-F0-9]{64}", backing_sha256)
+                    or not approved.is_file()):
+                raise ValueError("Unexpected game delta backing")
+            backing_details = json.loads(subprocess.check_output(
+                ["qemu-img", "info", "--output=json", str(approved)], timeout=20))
+            backing_specific = backing_details.get(
+                "format-specific", {}).get("data", {})
+            if (backing_details.get("format") != "qcow2"
+                    or backing_details.get("backing-filename")
+                    or backing_specific.get("data-file")
+                    or backing_specific.get("corrupt")):
+                raise ValueError("Expected a standalone approved game base")
+        if (details.get("format") != "qcow2"
+                or specific.get("data-file") or details.get("encrypted")
+                or details.get("snapshots") or specific.get("corrupt")):
+            raise ValueError("Expected an immutable game library or approved delta")
         self.base = base.resolve(strict=True)
         self.app_id = app_id
         self.writable = writable
@@ -315,7 +336,9 @@ $code = if ($product.Name -match 'Evaluation') {
                 spec["library"], app_id=app_id, writable=spec["writable"],
                 workspace=self.runtime.directory,
                 bus=self.library_bus, qemu_uid=self.qemu_uid, qemu_gid=self.qemu_gid,
-                verify_owner=self.verify_owner)
+                verify_owner=self.verify_owner,
+                backing_library=spec.get("backing_library"),
+                backing_sha256=spec.get("backing_sha256"))
         return WindowsWarmLease(self, session, account, username, volume, setup,
                                 app_id, library)
 

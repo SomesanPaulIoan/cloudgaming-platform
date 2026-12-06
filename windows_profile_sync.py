@@ -43,6 +43,7 @@ class ReplicatedPortableProfiles(WindowsPortableProfiles):
 
     def _rsync(self, source, destination, *, pull, rsync_path="rsync"):
         command = ["rsync", "-a", "--numeric-ids", "--delete-delay", "--partial",
+                   "--inplace", "--sparse",
                    "-e", " ".join(self._ssh()[:-1]),
                    "--rsync-path", rsync_path, source, destination]
         subprocess.run(command, check=True, timeout=600)
@@ -98,9 +99,15 @@ class ReplicatedPortableProfiles(WindowsPortableProfiles):
         if not exists:
             return False
         target = self.root / str(account)
+        revision = self._remote_revision(account)
+        local_revision = self._revision_path(account)
+        if (revision and target.is_dir()
+                and (target / "profile.qcow2").is_file()
+                and local_revision.is_file()
+                and local_revision.read_text().strip() == revision):
+            return True
         local_fingerprint = self._fingerprint(target / "profile.qcow2") if target.is_dir() else None
         remote_fingerprint = self._remote_fingerprint(account)
-        remote_revision = self._remote_revision(account)
         if local_fingerprint and local_fingerprint == remote_fingerprint:
             return True
         temporary = self.root / f".incoming-{account}-{uuid4().hex}"
@@ -128,7 +135,7 @@ class ReplicatedPortableProfiles(WindowsPortableProfiles):
             raise
         shutil.rmtree(previous, ignore_errors=True)
         self._directory(target)
-        revision = remote_revision or str(uuid4())
+        revision = revision or str(uuid4())
         self._revision_path(account).write_text(f"{revision}\n")
         self._revision_path(account).chmod(0o600)
         if remote_revision is None:

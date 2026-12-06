@@ -415,6 +415,12 @@ if (($steam.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
     throw 'The CS2 launcher requires a signed Steam executable.'
 }}
 Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
+if ('{self.app_id}' -in @('578080', '236390')) {{
+    $antiCheat = & '{SCRIPTS}\Prepare-GameAntiCheat.ps1' -AppId {self.app_id}
+    if ($antiCheat -cne 'GAME_ANTICHEAT_READY') {{
+        throw 'The official game anti-cheat service did not start before launch.'
+    }}
+}}
 [CustomerConsole]::Run($principal.SID.Value, $steam.FullName, '{arguments}', 0) | Out-Null
 '{receipt}'
 """)
@@ -832,7 +838,7 @@ if ('{self.app_id}' -in @('578080', '236390')) {{
         throw 'The official game anti-cheat service did not provision cleanly.'
     }}
 }}
-if ('{self.app_id}' -eq '230410') {{
+if ('{self.app_id}' -in @('230410', '2357570')) {{
     $firewall = & '{SCRIPTS}\Prepare-GameFirewall.ps1' -AppId {self.app_id}
     if ($firewall -cne 'GAME_FIREWALL_READY') {{
         throw 'The official game firewall rules did not provision cleanly.'
@@ -852,7 +858,14 @@ if (Test-Path -LiteralPath $webhelper -PathType Leaf) {{
     }} -Force
 }}
 $current | Add-Member -NotePropertyName '{spec.process_name}' -NotePropertyValue @{{
-    sha256=$gameHash; titles=@('{spec.title}')
+    sha256=$gameHash
+    titles=if ({self.app_id} -eq 2357570) {{
+        @('Overwatch','Overwatch 2','Battle.net','Blizzard Login')
+    }} elseif ({self.app_id} -eq 230410) {{
+        @('Warframe','Warframe Login')
+    }} else {{
+        @('{spec.title}')
+    }}
 }} -Force
 if ({self.app_id} -eq 230410) {{
     $launcher = 'G:\SteamLibrary\steamapps\common\Warframe\Tools\Launcher.exe'
@@ -1081,7 +1094,7 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                 # preprocessor without a game window, then relaunches the
                 # actual game. Its first-run update needs a bounded longer
                 # handoff than the Steam-only dialogs.
-                auth_grace = 600 if sender.app_id == 230410 else 180
+                auth_grace = 600 if sender.app_id in (230410, 2357570) else 180
                 deadline = max(deadline, monotonic() + auth_grace)
             if target == "auth" and monotonic() >= deadline:
                 raise TimeoutError("Official Windows authentication timed out")

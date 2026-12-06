@@ -1,7 +1,7 @@
 """Run an assigned catalog lease through the real Windows launcher and GOLDEN."""
 from contextlib import nullcontext
 import logging
-from time import monotonic
+from time import monotonic, sleep
 from uuid import UUID
 
 from windows_display import prepare_display
@@ -176,6 +176,16 @@ class WindowsCatalogWorker:
                 LOG.exception("Portable profile %s will retry its authority push",
                               pending["account_id"])
 
+        def finalize(state):
+            for attempt in range(6):
+                try:
+                    control("finalize", state)
+                    return
+                except OSError:
+                    if attempt == 5:
+                        raise
+                    sleep(1.5 * (attempt + 1))
+
         try:
             with warm.seat.checkout(session, lease.volume, lease.username, cleanup,
                                     enroll=lease.enroll,
@@ -210,13 +220,13 @@ class WindowsCatalogWorker:
             LOG.exception("Windows warm pipeline setup failed for %s", session)
             control("stop")
             try:
-                control("finalize", "FAILED")
+                finalize("FAILED")
             except Exception:
                 LOG.exception("Could not report failed cleanup for %s", session)
             LOG.info("Warm pipeline failure %s timings: %s", session, timing)
             raise
         LOG.info("Warm pipeline %s timings: %s", session, timing)
-        control("finalize", "COMPLETED" if ready else "FAILED")
+        finalize("COMPLETED" if ready else "FAILED")
         return True
 
 

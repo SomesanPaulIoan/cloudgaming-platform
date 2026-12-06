@@ -109,6 +109,35 @@ def trusted_catalog_asset(path, expected_sha256):
     return info
 
 
+def trusted_catalog_delta_asset(path, expected_sha256, backing, backing_sha256):
+    """Verify one immutable QCOW2 delta and its approved read-only backing."""
+    path = trusted_file(path)
+    backing = trusted_file(backing)
+    sidecar = path.with_name(path.name + ".sha256")
+    if not sidecar.is_file() or sidecar.is_symlink():
+        raise RuntimeError("Expected a catalog delta hash sidecar")
+    fields = sidecar.read_text().strip().split()
+    expected = expected_sha256.lower()
+    if (len(fields) != 2 or fields[0].lower() != expected
+            or fields[1].removeprefix("*") != path.name):
+        raise RuntimeError("Catalog delta hash sidecar does not match")
+    base_info = trusted_catalog_asset(backing, backing_sha256)
+    result = subprocess.run(
+        ["qemu-img", "info", "-f", "qcow2", "--output=json", str(path)],
+        check=True, capture_output=True, timeout=20)
+    info = json.loads(result.stdout)
+    specific = info.get("format-specific", {}).get("data", {})
+    backing_name = info.get("backing-filename")
+    if (info.get("format") != "qcow2" or not backing_name
+            or Path(backing_name).resolve(strict=True) != backing.resolve(strict=True)
+            or info.get("backing-filename-format") != "qcow2"
+            or info.get("virtual-size") != base_info.get("virtual-size")
+            or specific.get("data-file") or info.get("encrypted")
+            or info.get("snapshots") or specific.get("corrupt")):
+        raise RuntimeError("Expected an immutable catalog delta on the approved base")
+    return info
+
+
 def install_game_only_capture(runtime, spec):
     """Install the reviewed WGC plugin into the permanent system overlay."""
     source = trusted_file(spec["plugin"])
@@ -332,10 +361,18 @@ def run(configuration):
                 "writable": True,
             }
         for raw_app_id, spec in additional_games.items():
+            required = {"library", "library_sha256", "build",
+                        "executable_sha256", "writable"}
+            optional = {"backing_library", "backing_sha256"}
+            has_backing = bool(set(spec) & optional) if isinstance(spec, dict) else False
+            expected_keys = required | optional if has_backing else required
             if (not isinstance(spec, dict)
-                    or set(spec) != {"library", "library_sha256", "build",
-                                     "executable_sha256", "writable"}
-                    or type(spec["writable"]) is not bool):
+                    or set(spec) != expected_keys
+                    or type(spec["writable"]) is not bool
+                    or has_backing and any(
+                        not isinstance(spec[name], str)
+                        or not re.fullmatch(r"[a-fA-F0-9]{64}", spec[name])
+                        for name in ("backing_sha256",))):
                 raise RuntimeError("Additional Windows game specification is invalid")
             app_id = int(raw_app_id)
             reviewed = windows_game(app_id)
@@ -345,14 +382,25 @@ def run(configuration):
                     or not re.fullmatch(r"[a-fA-F0-9]{64}", spec["executable_sha256"])):
                 raise RuntimeError("Additional Windows executable digest is invalid")
             game_library = trusted_file(spec["library"])
-            trusted_catalog_asset(game_library, spec["library_sha256"])
-            games[app_id] = {
+            game_record = {
                 "library": game_library,
                 "build": spec["build"],
                 "executable_sha256": spec["executable_sha256"].lower(),
                 "writable": spec["writable"],
                 "title": reviewed.title,
             }
+            if has_backing:
+                backing_library = trusted_file(spec["backing_library"])
+                game_info = trusted_catalog_delta_asset(
+                    game_library, spec["library_sha256"],
+                    backing_library, spec["backing_sha256"])
+                game_record.update({
+                    "backing_library": backing_library,
+                    "backing_sha256": spec["backing_sha256"].lower(),
+                })
+            else:
+                trusted_catalog_asset(game_library, spec["library_sha256"])
+            games[app_id] = game_record
         catalog_apps = cfg.get("catalog_apps", list(games))
         if (not isinstance(catalog_apps, list) or not catalog_apps
                 or len(set(catalog_apps)) != len(catalog_apps)

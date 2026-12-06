@@ -128,6 +128,18 @@ class WindowsGameCatalogTests(TestCase):
             "Prepare-SteamCommonRedist.ps1",
             sender.invoke.call_args.args[0],
         )
+        redist = (
+            Path(__file__).resolve().parents[1]
+            / "guest" / "windows" / "Prepare-SteamCommonRedist.ps1"
+        ).read_text(encoding="utf-8")
+        self.assertIn("vcredist\\2013\\vcredist_x86.exe", redist)
+        self.assertIn("Add-WindowsCapability -Online -Name 'NetFx3~~~~'", redist)
+        self.assertIn("Microsoft-Windows-NetFx3-OnDemand-Package", redist)
+        self.assertIn("x86 Update 3 14.0.24215.0 1", redist)
+        self.assertIn("x86 14.10.25008.0 1", redist)
+        self.assertIn("Jun2010_D3DX9_43_$($architecture.Name).cab", redist)
+        self.assertIn("Assert-MicrosoftInstaller $runtime[0].FullName", redist)
+        self.assertIn("ConsentPromptBehaviorUser", redist)
         self.assertIn("Prepare-GameFirewall.ps1", sender.invoke.call_args.args[0])
         self.assertIn(
             "[IO.File]::Move($pending, $pins)",
@@ -144,8 +156,17 @@ class WindowsGameCatalogTests(TestCase):
         self.assertIn("TslGame_BE.exe", setup)
         self.assertIn("aces_BE.exe", setup)
         self.assertIn("BattlEye Innovations", setup)
+        self.assertIn("Start-Service -Name 'BEService'", setup)
+        self.assertIn("$AppId BattlEye service did not start", setup)
         self.assertIn("StartName -notmatch", setup)
         self.assertIn("Prepare-GameAntiCheat.ps1", sender)
+        prelaunch = sender.index(
+            "if ('{self.app_id}' -in @('578080', '236390'))"
+        )
+        dispatch = sender.index(
+            "[CustomerConsole]::Run($principal.SID.Value, $steam.FullName, '{arguments}', 0)"
+        )
+        self.assertLess(prelaunch, dispatch)
         self.assertNotIn("EasyAntiCheat", setup)
 
     def test_warframe_firewall_setup_uses_the_signed_official_launcher(self):
@@ -154,7 +175,7 @@ class WindowsGameCatalogTests(TestCase):
         sender = (Path(__file__).resolve().parents[1] / "windows_sender.py").read_text(
             encoding="utf-8"
         )
-        self.assertIn("[ValidateSet(230410)]", setup)
+        self.assertIn("[ValidateSet(230410, 2357570)]", setup)
         self.assertIn("Warframe\\Tools\\Launcher.exe", setup)
         self.assertIn("Digital Extremes", setup)
         self.assertEqual(setup.count("Warframe Steam "), 8)
@@ -164,3 +185,25 @@ class WindowsGameCatalogTests(TestCase):
         self.assertIn("$AppId -eq 230410", stream)
         self.assertIn("Warframe\\Tools\\Launcher.exe", stream)
         self.assertIn("-NotePropertyName Launcher", sender)
+
+    def test_overwatch_firewall_is_signed_and_port_scoped(self):
+        root = Path(__file__).resolve().parents[1]
+        setup = (root / "guest" / "windows" / "Prepare-GameFirewall.ps1").read_text(
+            encoding="utf-8"
+        )
+        sender = (root / "windows_sender.py").read_text(encoding="utf-8")
+        window = (root / "guest" / "windows" / "Get-CustomerStreamWindow.ps1").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("Overwatch\\Overwatch.exe", setup)
+        self.assertIn("Blizzard Entertainment", setup)
+        self.assertIn("-LocalPort 1119,3724,6113", setup)
+        self.assertIn("-LocalPort 3478-3479,5060,5062,6250,12000-64000", setup)
+        self.assertIn("Get-NetFirewallRule -Name 'TCP Query User*'", setup)
+        self.assertIn("$authentication.Overwatch", window)
+        self.assertIn("Battle.net", sender)
+        self.assertIn("auth_grace = 600 if sender.app_id in (230410, 2357570)", sender)
+        self.assertIn(
+            "if ('{self.app_id}' -in @('230410', '2357570'))",
+            sender,
+        )

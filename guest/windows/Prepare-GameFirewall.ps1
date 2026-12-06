@@ -1,35 +1,47 @@
-param([Parameter(Mandatory)][ValidateSet(230410)][int]$AppId)
+param([Parameter(Mandatory)][ValidateSet(230410, 2357570)][int]$AppId)
 
 $ErrorActionPreference = 'Stop'
 if (![Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) {
     throw 'Game firewall provisioning requires the guest provisioning account.'
 }
 
-$launcher = 'G:\SteamLibrary\steamapps\common\Warframe\Tools\Launcher.exe'
+if ($AppId -eq 230410) {
+    $launcher = 'G:\SteamLibrary\steamapps\common\Warframe\Tools\Launcher.exe'
+    $publisher = '(?:^|,\s*)(?:CN|O)=\s*"?Digital Extremes'
+    $required = @(
+        'Warframe Steam Launcher (TCP-In)',
+        'Warframe Steam Launcher (TCP-Out)',
+        'Warframe Steam Game 64-bit (UDP-In)',
+        'Warframe Steam Game 64-bit (UDP-Out)',
+        'Warframe Steam Game 64-bit (TCP-In)',
+        'Warframe Steam Game 64-bit (TCP-Out)',
+        'Warframe Steam RemoteCrashSender (TCP-In)',
+        'Warframe Steam RemoteCrashSender (TCP-Out)'
+    )
+} else {
+    $launcher = 'G:\SteamLibrary\steamapps\common\Overwatch\Overwatch.exe'
+    $publisher = '(?:^|,\s*)(?:CN|O)=\s*"?Blizzard Entertainment'
+    $required = @(
+        'CloudGaming Overwatch 2 (TCP-In)',
+        'CloudGaming Overwatch 2 (TCP-Out)',
+        'CloudGaming Overwatch 2 (UDP-In)',
+        'CloudGaming Overwatch 2 (UDP-Out)'
+    )
+}
+
 $item = Get-Item -LiteralPath $launcher -Force
 $signature = Get-AuthenticodeSignature -LiteralPath $launcher
 if ($item.PSIsContainer -or
         ($item.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
         $signature.Status -ne 'Valid' -or
-        $signature.SignerCertificate.Subject -notmatch
-        '(?:^|,\s*)(?:CN|O)=\s*"?Digital Extremes') {
-    throw "The AppID $AppId launcher did not pass publisher validation."
+        $signature.SignerCertificate.Subject -notmatch $publisher) {
+    throw "The AppID $AppId executable did not pass publisher validation."
 }
 
-$required = @(
-    'Warframe Steam Launcher (TCP-In)',
-    'Warframe Steam Launcher (TCP-Out)',
-    'Warframe Steam Game 64-bit (UDP-In)',
-    'Warframe Steam Game 64-bit (UDP-Out)',
-    'Warframe Steam Game 64-bit (TCP-In)',
-    'Warframe Steam Game 64-bit (TCP-Out)',
-    'Warframe Steam RemoteCrashSender (TCP-In)',
-    'Warframe Steam RemoteCrashSender (TCP-Out)'
-)
 $missing = @($required | Where-Object {
     !(Get-NetFirewallRule -DisplayName $_ -ErrorAction SilentlyContinue)
 })
-if ($missing.Count) {
+if ($missing.Count -and $AppId -eq 230410) {
     # The signed publisher launcher owns the reviewed rule definitions. Run
     # that setup once as SYSTEM so it never appears on the limited desktop.
     $process = Start-Process -FilePath $launcher `
@@ -54,8 +66,34 @@ if ($missing.Count) {
             Where-Object { $_.SessionId -eq 0 } |
             ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     }
+} elseif ($missing.Count -and $AppId -eq 2357570) {
+    # Windows records an interactive "Cancel" as an app-wide inbound block.
+    # Replace only that prompt-generated rule with the reviewed, port-scoped
+    # provisioning rules below.
+    Get-NetFirewallRule -Name 'TCP Query User*','UDP Query User*' `
+        -ErrorAction SilentlyContinue |
+        Where-Object {
+            $_.DisplayName -eq 'Overwatch Application' -and
+            $_.Direction -eq 'Inbound' -and $_.Action -eq 'Block'
+        } |
+        Remove-NetFirewallRule
+    New-NetFirewallRule -DisplayName 'CloudGaming Overwatch 2 (TCP-In)' `
+        -Direction Inbound -Action Allow -Program $launcher -Protocol TCP `
+        -LocalPort 1119,3724,6113 -Profile Any | Out-Null
+    New-NetFirewallRule -DisplayName 'CloudGaming Overwatch 2 (UDP-In)' `
+        -Direction Inbound -Action Allow -Program $launcher -Protocol UDP `
+        -LocalPort 3478-3479,5060,5062,6250,12000-64000 -Profile Any | Out-Null
+    New-NetFirewallRule -DisplayName 'CloudGaming Overwatch 2 (TCP-Out)' `
+        -Direction Outbound -Action Allow -Program $launcher -Protocol TCP `
+        -Profile Any | Out-Null
+    New-NetFirewallRule -DisplayName 'CloudGaming Overwatch 2 (UDP-Out)' `
+        -Direction Outbound -Action Allow -Program $launcher -Protocol UDP `
+        -Profile Any | Out-Null
 }
+$missing = @($required | Where-Object {
+    !(Get-NetFirewallRule -DisplayName $_ -ErrorAction SilentlyContinue)
+})
 if ($missing.Count) {
-    throw "Warframe firewall provisioning is incomplete: $($missing -join ', ')"
+    throw "AppID $AppId firewall provisioning is incomplete: $($missing -join ', ')"
 }
 'GAME_FIREWALL_READY'
