@@ -64,6 +64,14 @@ All 19 slot services are running. No game session is active. Free space is
 Rig 4. The fully bound GPUs cannot be sampled with host `nvidia-smi`; guest
 temperature sampling remains part of the final release audit.
 
+Later qualification traffic changed the current state. Rig 4 `warm-rig4-41`
+was restarted to test a fresh Overwatch account/profile and is still in
+provisioning recovery after the clean-profile boot: the dedicated
+`pcg-idle` account exists, but Windows remains on LogonUI with
+`session-1-token-error-1008`. The worker is fenced and no customer session is
+active. The other 18 slots are idle, fresh and advertise 11 apps. Do not mark
+Rig 4 41 READY until the profile initialization path completes.
+
 No UAC prompt or administrator customer session was observed. The unresolved
 qualification gates remain Battle.net association, Warframe account login,
 PUBG's standard-user BattlEye/admin block, War Thunder's stalled BattlEye
