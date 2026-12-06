@@ -38,6 +38,7 @@ try {
     Set-ItemProperty -LiteralPath $winlogon -Name ForceAutoLogon -Value '1'
     [CustomerConsole]::LogoffIfOwned($source.SID.Value)
     $deadline = [Diagnostics.Stopwatch]::StartNew()
+    $tokenError = $null
     while ($deadline.Elapsed.TotalSeconds -lt 180) {
         if ([CustomerConsole]::IsOwnedBy($target.SID.Value) -and (Test-Path $targetHive) -and
                 !(Test-Path $sourceHive)) {
@@ -49,6 +50,16 @@ try {
             }
             'PORTABLE_CONSOLE_SWITCHED'
             return
+        }
+        $current = [CustomerConsole]::DescribeConsole($target.SID.Value)
+        if ($current -match 'token-error-1008') {
+            if ($null -eq $tokenError) {
+                $tokenError = [Diagnostics.Stopwatch]::StartNew()
+            } elseif ($tokenError.Elapsed.TotalSeconds -ge 20) {
+                break
+            }
+        } else {
+            $tokenError = $null
         }
         Start-Sleep -Seconds 1
     }

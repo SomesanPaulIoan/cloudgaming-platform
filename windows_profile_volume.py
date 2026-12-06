@@ -1,6 +1,7 @@
 """Attach and safely eject a supplemental profile disk on a running Windows VM."""
 import fcntl
 import json
+import logging
 import os
 from pathlib import Path, PureWindowsPath
 import re
@@ -17,6 +18,7 @@ from windows_save_qga import POWERSHELL, WindowsSaveQga, powershell, ready_agent
 
 PROFILE_VOLUME_BYTES = 16 * 1024**3
 PROFILE_MIN_FREE_BYTES = 20 * 1024**3
+LOG = logging.getLogger(__name__)
 
 
 class WindowsProfileVolume:
@@ -278,6 +280,13 @@ try {{
     Set-ItemProperty -LiteralPath $winlogon -Name ForceAutoLogon -Value '0'
 }}
 """], timeout=260)
+        if (result.startswith("PORTABLE_CONSOLE_ERROR: ")
+                and "session-4-token-error-1008" in result
+                and not reboot):
+            LOG.warning("Windows console switch returned token error 1008; "
+                        "using the verified reboot logon path")
+            return self._switch_console_reboot(
+                source_user, target_user, portable_target=portable_target)
         if result.startswith("PORTABLE_CONSOLE_ERROR: "):
             raise RuntimeError(result)
         if result != "PORTABLE_CONSOLE_SWITCHED":
