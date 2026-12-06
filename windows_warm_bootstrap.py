@@ -3,7 +3,7 @@ from contextlib import contextmanager
 from hashlib import sha256
 from pathlib import Path
 import re
-from time import sleep
+from time import monotonic, sleep
 from uuid import UUID
 
 from windows_interactive import SCRIPTS
@@ -180,15 +180,25 @@ Set-ItemProperty -LiteralPath $settings -Name ForceAutoLogon -Value '1'
     if not rebooted:
         return
     sleep(15)
-    with ready_agent(runtime.sockets / "agent.sock", timeout=300) as send:
-        result = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy",
-            "RemoteSigned", "-Command", rf"""
+    deadline = monotonic() + 300
+    result = ""
+    while monotonic() < deadline:
+        try:
+            with ready_agent(runtime.sockets / "agent.sock", timeout=45) as send:
+                result = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                    "RemoteSigned", "-Command", rf"""
 Add-Type -Path '{root / 'CustomerConsole.cs'}'
 $idle = Get-LocalUser -Name '{idle_user}'
 [CustomerConsole]::DescribeConsole($idle.SID.Value)
 """], timeout=60)
-    if not result.endswith("-verified") or "-administrator" in result:
-        raise RuntimeError(f"Idle console recovery failed: {result}")
+        except (OSError, TimeoutError, RuntimeError) as error:
+            result = f"QGA_RETRY:{type(error).__name__}"
+            sleep(2)
+            continue
+        if result.endswith("-verified") and "-administrator" not in result:
+            return
+        sleep(2)
+    raise RuntimeError(f"Idle console recovery failed: {result}")
 
 
 def ensure_idle_account(runtime, idle_user):
