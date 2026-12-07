@@ -11,6 +11,16 @@ GTA V Enhanced now reaches the official Steam EULA window through the browser
 authentication path. Gameplay, 1440p capture, input-to-display latency and
 frame pacing are **not qualified yet**. Do not promote the canary to the fleet.
 
+## Deployed canary
+
+| Item | Value |
+|---|---|
+| Release | `/opt/cloudgaming-windows-all-20261207T1825Z` |
+| Release SHA-256 | `ee0aed6f6e887ca11d7ff168277f65866a57a9d51efc370a28651514f92bc8e4` |
+| Active symlink | `/opt/cloudgaming-windows-all-current` |
+| Rollback | `/opt/cloudgaming-windows-all-20261207T1414Z` |
+| Git tag | `streaming-performance-20261207-canary` |
+
 ## Measured GTA startup
 
 These are platform measurements, not request-to-gameplay measurements.

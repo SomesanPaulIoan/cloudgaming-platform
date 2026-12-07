@@ -19,6 +19,11 @@ latest evidence is `host=12`, `srflx=3`, `answer=true`, `connected=false`.
 The direct and forced-relay paths both need network diagnosis before gameplay
 qualification. Do not promote this canary.
 
+Deployed canary release:
+`/opt/cloudgaming-windows-all-20261207T1825Z`, `SHA256SUMS` SHA-256
+`ee0aed6f6e887ca11d7ff168277f65866a57a9d51efc370a28651514f92bc8e4`.
+Git tag: `streaming-performance-20261207-canary`.
+
 VDD 26.12.3 was downloaded and hash/license-reviewed but is not installed.
 Titan remains the active display and rollback path.
 
