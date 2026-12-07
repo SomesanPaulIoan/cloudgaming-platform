@@ -20,6 +20,7 @@ FILES = {
 ROOT = r"C:\VirtualDisplayDriver"
 DEVICE_NAME = "CloudGaming VDD 26.12.3"
 DEVICE_HARDWARE_ID = r"Root\MttVDD"
+MODE_RESULT = r"C:\ProgramData\CloudGamingV2\VddMode\result.txt"
 
 
 def run(agent, code, timeout=90):
@@ -385,8 +386,7 @@ public static class CloudGamingDisplayMode {{
 '@
 $result=[CloudGamingDisplayMode]::Apply({width},{height})
 if ($result -eq 'MISSING') {{ throw 'VDD display output was not found' }}
-$result | Set-Content -LiteralPath (
-    Join-Path $env:TEMP 'cloudgaming-vdd-mode.result') -Encoding UTF8
+$result | Set-Content -LiteralPath '{MODE_RESULT}' -Encoding UTF8
 """
     customer_console = Path(__file__).resolve().parents[1] / "guest" / "windows" / "CustomerConsole.cs"
     source = customer_console.read_bytes()
@@ -396,7 +396,7 @@ $result | Set-Content -LiteralPath (
     with ready_agent(agent, timeout=30) as send:
         WindowsSaveQga._write(send, customer_console_path, source)
         WindowsSaveQga._write(send, mode_script, script.encode("utf-8-sig"))
-    return run(agent, r"""
+    parent_script = r"""
 $ErrorActionPreference = 'Stop'
 $consoleSource = 'C:\ProgramData\CloudGamingV2\CustomerConsole.cs'
 $modeScript = 'C:\ProgramData\CloudGamingV2\CloudGamingVddMode.ps1'
@@ -411,7 +411,23 @@ $seat = @('pcg-client', 'pcg-idle') | ForEach-Object {
     }
 } | Select-Object -First 1
 if (!$seat) { throw 'No verified interactive seat owns the console' }
-$result = "C:\Users\$($seat.Name)\AppData\Local\Temp\cloudgaming-vdd-mode.result"
+$resultRoot = Split-Path -Parent '__MODE_RESULT__'
+$null = [IO.Directory]::CreateDirectory($resultRoot)
+$acl = [Security.AccessControl.DirectorySecurity]::new()
+$acl.SetAccessRuleProtection($true, $false)
+$acl.SetOwner([Security.Principal.SecurityIdentifier]::new('S-1-5-18'))
+foreach ($sid in @('S-1-5-18', 'S-1-5-32-544')) {
+    $rule = [Security.AccessControl.FileSystemAccessRule]::new(
+        [Security.Principal.SecurityIdentifier]::new($sid),
+        'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+    $acl.AddAccessRule($rule)
+}
+$rule = [Security.AccessControl.FileSystemAccessRule]::new(
+    [Security.Principal.SecurityIdentifier]::new($seat.Sid),
+    'Modify', 'ContainerInherit,ObjectInherit', 'None', 'Allow')
+$acl.AddAccessRule($rule)
+Set-Acl -LiteralPath $resultRoot -AclObject $acl
+$result = '__MODE_RESULT__'
 [IO.File]::Delete($result)
 $arguments = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File ' +
     $modeScript
@@ -425,7 +441,9 @@ if (!(Test-Path -LiteralPath $result -PathType Leaf)) {
     throw 'Interactive VDD mode process produced no result'
 }
 'DISPLAY_MODE:' + [IO.File]::ReadAllText($result).Trim()
-""", timeout=60)
+"""
+    parent_script = parent_script.replace("__MODE_RESULT__", MODE_RESULT)
+    return run(agent, parent_script, timeout=60)
 
 
 def main():

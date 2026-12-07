@@ -17,6 +17,7 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("def create_device", helper)
         self.assertIn("def remove_device", helper)
         self.assertIn("did not initialize", helper)
+        self.assertIn("VddMode\\result.txt", helper)
         with ZipFile(archive) as package:
             self.assertIn(
                 b"<D3D12SwapChain>true</D3D12SwapChain>",
