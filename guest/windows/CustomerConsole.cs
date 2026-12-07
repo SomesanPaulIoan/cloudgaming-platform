@@ -28,6 +28,8 @@ public static class CustomerConsole {
         public int State;
     }
 
+    [DllImport("kernel32.dll")]
+    static extern uint WTSGetActiveConsoleSessionId();
     [DllImport("wtsapi32.dll", SetLastError=true)]
     static extern bool WTSQueryUserToken(uint session, out IntPtr token);
     [DllImport("wtsapi32.dll", SetLastError=true)]
@@ -62,6 +64,17 @@ public static class CustomerConsole {
     }
 
     static uint FindSeatSession(string seatSid) {
+        uint active = WTSGetActiveConsoleSessionId();
+        if (active != 0 && active != UInt32.MaxValue) {
+            IntPtr token;
+            if (WTSQueryUserToken(active, out token)) {
+                try {
+                    if (IsSeatToken(token, seatSid)) return active;
+                } finally {
+                    CloseHandle(token);
+                }
+            }
+        }
         IntPtr buffer;
         int count;
         if (!WTSEnumerateSessions(IntPtr.Zero, 0, 1, out buffer, out count))
