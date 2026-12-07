@@ -46,6 +46,8 @@ def warm_configuration(base):
     configuration = dict(base)
     configuration["host_mining_between_leases"] = True
     configuration["evaluation_required"] = False
+    if "virtual_display" in base:
+        configuration["portable_login_reboot"] = True
     configuration["permanent"] = {
         "machine": str(machine_identity(bdf)),
         "idle_user": "pcg-idle",
