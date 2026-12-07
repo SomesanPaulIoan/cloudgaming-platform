@@ -1,5 +1,4 @@
 """Bind a catalog lease to an already-running Windows seat and its network."""
-from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from datetime import datetime, timezone
 import json
@@ -76,6 +75,7 @@ class WindowsWarmLibrary:
         self.node = "pcg-warm-game"
         self.device = "pcg-warm-game-ctrl" if self.nvme else "pcg-warm-game-usb"
         self.serial = "pcg-games"
+        self.attached = False
         self.overlay = None
         if writable:
             directory = self.workspace / "warm-games"
@@ -115,6 +115,7 @@ class WindowsWarmLibrary:
                     "driver": "usb-storage", "id": self.device, "drive": self.node,
                     "bus": self.bus, "serial": self.serial, "removable": True,
                 })
+            self.attached = True
         except RuntimeError:
             try:
                 self.qmp(self.qmp_path, "blockdev-del", {"node-name": self.node})
@@ -191,6 +192,7 @@ for ($attempt = 0; $attempt -lt 20; $attempt++) {{
 """], timeout=15)
         if result != "WARM_GAME_REMOVED":
             raise RuntimeError("Windows still exposes the ejected warm game disk")
+        self.attached = False
         if self.overlay is not None:
             self.overlay.unlink(missing_ok=True)
             try:
@@ -223,6 +225,8 @@ class WindowsWarmRuntime:
         self.qemu_uid, self.qemu_gid = qemu_uid, qemu_gid
         self.verify_owner = verify_owner
         self.active_session = None
+        self.warm_library = None
+        self.warm_library_key = None
         self._license_health = None
         self._license_health_at = 0.0
 
@@ -330,15 +334,26 @@ $code = if ($product.Name -match 'Evaluation') {
             if app_id not in self.games:
                 raise ValueError("Unsupported warm Windows catalog title")
             spec = self.games[app_id]
-            library = WindowsWarmLibrary(
-                self.runtime.sockets / "qmp.sock",
-                self.runtime.sockets / "agent.sock",
-                spec["library"], app_id=app_id, writable=spec["writable"],
-                workspace=self.runtime.directory,
-                bus=self.library_bus, qemu_uid=self.qemu_uid, qemu_gid=self.qemu_gid,
-                verify_owner=self.verify_owner,
-                backing_library=spec.get("backing_library"),
-                backing_sha256=spec.get("backing_sha256"))
+            key = (
+                str(Path(spec["library"]).resolve(strict=True)),
+                bool(spec["writable"]),
+                str(Path(spec["backing_library"]).resolve(strict=True))
+                if spec.get("backing_library") else None,
+            )
+            if key != self.warm_library_key:
+                if self.warm_library is not None and self.warm_library.attached:
+                    self.warm_library.detach()
+                self.warm_library = WindowsWarmLibrary(
+                    self.runtime.sockets / "qmp.sock",
+                    self.runtime.sockets / "agent.sock",
+                    spec["library"], app_id=app_id, writable=spec["writable"],
+                    workspace=self.runtime.directory,
+                    bus=self.library_bus, qemu_uid=self.qemu_uid, qemu_gid=self.qemu_gid,
+                    verify_owner=self.verify_owner,
+                    backing_library=spec.get("backing_library"),
+                    backing_sha256=spec.get("backing_sha256"))
+                self.warm_library_key = key
+            library = self.warm_library
         return WindowsWarmLease(self, session, account, username, volume, setup,
                                 app_id, library)
 
@@ -384,7 +399,7 @@ class WindowsWarmLease:
         network.prepare()
         network_ready = monotonic()
         self.scope.enter_context(network.saves(host.save_upstream))
-        if self.library is not None:
+        if self.library is not None and self.library.attached is not True:
             self.library.attach()
             self.library_attached = True
         library_ready = monotonic()
@@ -450,36 +465,25 @@ class WindowsWarmLease:
                 self.session, self.account, self.username, self.setup, self.app_id) is not True:
             return False
         guest_closed = monotonic()
-        # QMP library detach and QGA console release are independent. The
-        # executor is joined even on failure, so neither path leaks a thread.
-        with ThreadPoolExecutor(max_workers=2) as parallel:
-            detach = (parallel.submit(self.library.detach)
-                      if self.library_attached else None)
-
-            def switch_and_release():
-                if self.console_switch_started:
-                    self.volume.switch_console(
-                        self.username, host.idle_username, portable_target=False,
-                        reboot=getattr(host, "portable_login_reboot", False))
-                    if self.steam_selected:
-                        self.volume.set_portable_steam(enabled=False, username=self.username)
-
-            switch = (parallel.submit(switch_and_release)
-                      if self.console_switch_started else None)
-            if detach is not None:
-                detach.result()
-                self.library_attached = False
-            if switch is not None:
-                switch.result()
+        # The verified game disk stays hot while the permanent seat is idle.
+        # Reusing it removes the drive-online and partition-assignment work
+        # from the next customer's Play-now path. A different game image is
+        # detached once in WindowsWarmRuntime.lease before the new one attaches.
+        if self.console_switch_started:
+            self.volume.switch_console(
+                self.username, host.idle_username, portable_target=False,
+                reboot=getattr(host, "portable_login_reboot", False))
+            if self.steam_selected:
+                self.volume.set_portable_steam(enabled=False, username=self.username)
                 self.steam_selected = False
-                self.console_switch_started = False
-                if (getattr(host, "portable_login_reboot", False)
-                        and self.sender is not None):
-                    self.sender.synchronize_clock()
-                    if not self.sender.configure():
-                        raise RuntimeError(
-                            "The Windows idle session did not restore its egress")
-        library_detached = monotonic()
+            self.console_switch_started = False
+            if (getattr(host, "portable_login_reboot", False)
+                    and self.sender is not None):
+                self.sender.synchronize_clock()
+                if not self.sender.configure():
+                    raise RuntimeError(
+                        "The Windows idle session did not restore its egress")
+        library_detached = guest_closed
         console_switched = monotonic()
         if self.profile_bound:
             self.volume.bind_user_profile(self.username, bind=False)

@@ -410,7 +410,10 @@ class _StandardCustomerLease:
             raise RuntimeError("The standard catalog library did not mount")
         library_ready = monotonic()
         self.sender.ensure_steam_client_service()
-        result = self.interactive.start_steam(self.host.runtime)
+        # Dispatch the selected title in the same Steam invocation. Steam
+        # queues it once the persisted user is authenticated, overlapping game
+        # startup with WebRTC negotiation instead of serializing both phases.
+        result = self.interactive.start_steam(self.host.runtime, app_id=self.app_id)
         LOG.info(
             "Standard game lease %s timings: capture-scripts=%.2fs library=%.2fs steam=%.2fs",
             self.session, scripts_ready - started, library_ready - scripts_ready,

@@ -220,7 +220,12 @@ if ((Test-Gta) -ne {target_running}) {{ throw 'Windows GTA did not enter the exp
     def start(self, session, token, runtime):
         return self._invoke("Start", runtime)
 
-    def start_steam(self, runtime):
+    def start_steam(self, runtime, *, app_id=None):
+        if app_id is not None and (type(app_id) is not int or app_id < 1):
+            raise ValueError("Expected a catalog Steam AppID")
+        launch_arguments = '-cef-force-accessibility'
+        if app_id is not None:
+            launch_arguments += f' -applaunch {app_id}'
         with ready_agent(runtime.sockets / "agent.sock") as send:
             return launch_receipt(send, rf"""
 $principal = Get-LocalUser -Name '{self.username}'
@@ -232,7 +237,7 @@ if (($steam.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
     throw 'Expected the official Steam client.'
 }}
 Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
-[CustomerConsole]::Run($principal.SID.Value, $steam.FullName, '-cef-force-accessibility', 0) | Out-Null
+[CustomerConsole]::Run($principal.SID.Value, $steam.FullName, '{launch_arguments}', 0) | Out-Null
 'STEAM_SETUP_DISPATCHED'
 """) == "STEAM_SETUP_DISPATCHED"
 
