@@ -50,6 +50,18 @@ mapping. This is runtime release
 `/opt/cloudgaming-windows-all-20261207T0825Z`, `SHA256SUMS` SHA-256
 `4810d9cfb242798c4fb91d1bb21376eb6bcd487f53b80ee5c17321770e43a5da`.
 
+The next retry pinned the correct port, but packet capture showed the browser's
+STUN checks arriving at the rig host and stopping there. The dynamic
+`browser_udp` set authorized the peer but only implemented source NAT and
+reply filtering; it lacked the destination NAT needed for the first inbound
+ICE check. `SteamEgress` now installs a slot-specific `media_ingress` chain
+that DNATs packets only when both the source IPv4 and source UDP port match the
+browser endpoint accepted from the answer SDP. No range or arbitrary public
+source is admitted. Runtime release
+`/opt/cloudgaming-windows-all-20261207T0900Z` contains this correction and has
+`SHA256SUMS` SHA-256
+`583091296355aa22bc414b420a6b9d1775d540b3b2fb76ffef683a4de215f011`.
+
 The authenticated library copy now explains that pressing
 `Pornește autentificarea` starts the game and surfaces the official publisher
 dialog automatically. The separate publisher-site button remains only as an

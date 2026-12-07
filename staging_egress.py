@@ -54,6 +54,8 @@ class SteamEgress:
     administrative_addresses: tuple[IPv4Address, ...]
     media: QaUdpIngress | None = None
     windows_media: bool = False
+    windows_media_port: int | None = None
+    windows_media_ingress: IPv4Address | None = None
 
     def __post_init__(self):
         if not isinstance(self.session, UUID):
@@ -82,6 +84,15 @@ class SteamEgress:
             raise ValueError("The staging link cannot be its own uplink")
         if type(self.windows_media) is not bool or (self.windows_media and self.media is not None):
             raise ValueError("Windows leases use dynamic media authorization")
+        if self.windows_media and (
+                type(self.windows_media_port) is not int
+                or not 1024 <= self.windows_media_port <= 65535
+                or not isinstance(self.windows_media_ingress, IPv4Address)
+                or not self.windows_media_ingress.is_private):
+            raise ValueError("Windows leases require their reviewed public media ingress")
+        if not self.windows_media and (
+                self.windows_media_port is not None or self.windows_media_ingress is not None):
+            raise ValueError("Windows media ingress requires a Windows lease")
 
     @property
     def table(self):
@@ -277,15 +288,25 @@ class SteamEgress:
         tap, wan, src = self.host_link, self.uplink, self.source
         from_guest = f'iifname "{tap}" oifname "{wan}" ip saddr {src} ct direction original ct state {{ new, established }}'
         media_nat = ""
+        media_ingress = ""
         media_forward = ""
+        media_reply = ""
         media_set = ""
         windows_reply = ""
         if self.windows_media:
+            port, ingress = self.windows_media_port, self.windows_media_ingress
             media_set = "    set browser_udp { type ipv4_addr . inet_service; }\n"
             # The established generic Steam reply rule must not bypass revocation.
             media_forward = f'''        {from_guest} ip daddr 31.97.46.227 udp dport 27049 counter accept
         {from_guest} ip daddr . udp dport @browser_udp counter accept
+        iifname "{wan}" oifname "{tap}" ip saddr . udp sport @browser_udp ip daddr {src} udp dport {port} ct direction original ct state {{ new, established }} ct status dnat counter accept
 '''
+            media_ingress = f"""
+    chain media_ingress {{
+        type nat hook prerouting priority dstnat - 5; policy accept;
+        iifname "{wan}" ip saddr . udp sport @browser_udp ip daddr {ingress} udp dport {port} counter dnat ip to {src}:{port}
+    }}
+"""
             windows_reply = f'''        iifname "{wan}" oifname "{tap}" ip daddr {src} ip saddr . udp sport @browser_udp ct direction reply ct state established ct status snat counter accept
         iifname "{wan}" oifname "{tap}" ip daddr {src} udp sport 32768-65535 counter drop
 '''
@@ -319,7 +340,7 @@ class SteamEgress:
         iifname "{tap}" counter drop
         oifname "{tap}" counter drop
     }}
-{media_nat}    chain source_nat {{
+{media_nat}{media_ingress}    chain source_nat {{
         type nat hook postrouting priority srcnat - 5; policy accept;
         iifname "{tap}" oifname "{wan}" ip saddr {src} counter masquerade
     }}

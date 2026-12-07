@@ -49,6 +49,8 @@ class SteamEgressTests(unittest.TestCase):
         plan = SteamEgress(
             uuid4(), IPv4Network("172.31.240.0/30"), "eno2",
             (IPv4Address("31.97.46.227"),), windows_media=True,
+            windows_media_port=52000,
+            windows_media_ingress=IPv4Address("192.168.1.115"),
         )
         rules = plan.rules()
         self.assertIn(
@@ -56,6 +58,32 @@ class SteamEgressTests(unittest.TestCase):
             rules,
         )
         self.assertIn(f'iifname "{plan.host_link}" counter drop', rules)
+        self.assertIn(
+            'ip saddr . udp sport @browser_udp ip daddr 192.168.1.115 '
+            'udp dport 52000 counter dnat ip to 172.31.240.2:52000',
+            rules,
+        )
+        self.assertIn(
+            'iifname "eno2" oifname "' + plan.host_link +
+            '" ip saddr . udp sport @browser_udp ip daddr 172.31.240.2 '
+            'udp dport 52000 ct direction original ct state { new, established } '
+            'ct status dnat counter accept',
+            rules,
+        )
+
+    def test_windows_media_ingress_requires_an_exact_private_endpoint(self):
+        with self.assertRaises(ValueError):
+            SteamEgress(
+                uuid4(), IPv4Network("172.31.240.0/30"), "eno2",
+                (IPv4Address("31.97.46.227"),), windows_media=True,
+            )
+        with self.assertRaises(ValueError):
+            SteamEgress(
+                uuid4(), IPv4Network("172.31.240.0/30"), "eno2",
+                (IPv4Address("31.97.46.227"),), windows_media=True,
+                windows_media_port=52000,
+                windows_media_ingress=IPv4Address("8.8.8.8"),
+            )
 
     def test_qa_webrtc_opening_matches_one_client_and_original_destination(self):
         client = IPv4Address("8.8.8.8")
