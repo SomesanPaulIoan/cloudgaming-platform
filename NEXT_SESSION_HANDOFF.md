@@ -77,12 +77,66 @@ prerequisite files were verified, and the retry completed. Rig 3 `81` also
 required a longer, non-failing wait for its first accepted share; it was not
 restarted and the share was subsequently accepted.
 
+The final performance release is
+`/opt/cloudgaming-windows-all-20261207T0320Z`, with `SHA256SUMS` SHA-256
+`35518e1d4765249295259c95244507f310585a253e3c4317a53d25adf8ddbb4d`.
+It is verified on all four hosts. All 19 workers were rolled to it
+sequentially after the performance changes; the final rollout returned
+`FLEET_HEALTHY`, with 19/19 idle, fresh, uniform AppID sets and accepted
+mining shares. No active game sessions remained.
+
+Dota 2 is the only new title marked `READY`, after real gameplay passed on all
+four rigs. Its catalog row remains `commercial_authorized=false`, so the
+fail-closed public page does not publish it before commercial authorization.
+Overwatch 2 and Warframe remain `AUTHENTICATION_REQUIRED`; PUBG and War
+Thunder remain `TESTING`.
+
 Performance work remains deliberately separate from this infrastructure
 commit. The current Windows display is the signed Titan Virtual Display
 `0.1.1.0`, whose binary identifies itself as `Virtual Display 1080p` and only
 exposes 1920x1080 at 60 Hz. The existing WebRTC code has a 2560x1440 path, but
 true 1440p requires replacing this display driver or its output capability;
 upscaling the current 1080p surface is not accepted as 1440p qualification.
+
+### Performance measurements and optimizations
+
+The warm Dota preparation path was traced rather than inferred. Before the
+optimization, the measured warm lease was 83.20 seconds
+(`profile=6.36s console=12.51s guest=61.78s`), and repeated sends of the
+unmodified 250 MB Microsoft redistributable bundle consumed about 31 seconds
+before the actual PowerShell mount transaction. The mount transaction itself
+was only 16.4 seconds:
+
+```json
+{"steam-stop":0.77,"drive-ready":4.56,"files-visible":4.57,
+ "executable-hash":4.83,"prerequisites":4.97,"anti-cheat":4.97,
+ "firewall":16.12,"capture-pins":16.39,"steam-library":16.40}
+```
+
+The stable Windows prerequisite marker is now trusted for both SYSTEM
+provisioning and the limited pre-launch path, and the bootstrap records a
+protected redistributable-bundle identity after validating all signed files.
+Repeated workers no longer read/copy 250 MB or re-run DISM on every Play-now.
+Measured warm-lease preparation dropped to 65.43 seconds on the first session
+after a worker restart and 59.54 seconds on the following session. The
+request-to-ready range dropped from 227.91–233.67 seconds to 177.37–199.35
+seconds in the same external Hostinger/Dota path. Game startup and WebRTC ICE
+still contribute most of the remaining variance.
+
+The live Dota samples measured RTT 28–42 ms, zero lost packets, zero dropped
+video frames and browser input-to-next-displayed-frame upper bounds of
+30.9–63.7 ms. These are frame-callback measurements, not photodiode or
+physical input-to-photon measurements.
+
+A signed 1440p path is technically available. The official Virtual Display
+Driver 26.12.3 x64 package has SHA-256
+`9238068c6288e05445381e7bfb111d71e1a554d44f5f9293d5156d181c83c066`;
+its catalog and DLL Authenticode signatures validate as SignPath Foundation,
+and its settings enumerate 2560x1440 at 60 Hz. It has only been inspected in
+an isolated guest. It is not installed or READY: replacing Titan VDS requires
+a protected driver provisioning/rollback path, a 1440p NVENC capture profile,
+and real per-game performance qualification. The 1080p production path
+remains unchanged.
 
 ## Update `2026-12-06 17:05 UTC` — final runtime and War Thunder blocker
 
