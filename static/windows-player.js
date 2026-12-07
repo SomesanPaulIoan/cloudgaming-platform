@@ -1,15 +1,20 @@
 'use strict';
 
 window.CloudGamingWindowsPlayer = (() => {
-  function approvedAnswer(sdp, address) {
+  function approvedAnswer(sdp, address, relay = false) {
     const lines = sdp.split(/\r?\n/);
     const candidates = lines.filter(line => {
       if (!line.startsWith('a=candidate:')) return false;
       const fields = line.split(/\s+/);
       const port = Number(fields[5]);
-      return fields[2]?.toLowerCase() === 'udp' && fields[4] === address
-        && Number.isInteger(port) && port >= 32768 && port <= 65535 && fields[6] === 'typ'
-        && ['host', 'srflx'].includes(fields[7]);
+      if (fields[2]?.toLowerCase() !== 'udp' || fields[6] !== 'typ' ||
+          !Number.isInteger(port)) return false;
+      if (relay) {
+        return fields[4] === '31.97.46.227' && port >= 49200 && port <= 49219 &&
+          fields[7] === 'relay';
+      }
+      return fields[4] === address && port >= 32768 && port <= 65535 &&
+        ['host', 'srflx'].includes(fields[7]);
     });
     if (!candidates.length) return null;
     candidates.sort((a, b) => Number(b.split(/\s+/)[3]) - Number(a.split(/\s+/)[3]));
@@ -499,6 +504,7 @@ window.CloudGamingWindowsPlayer = (() => {
         });
         this.peer = peer;
         const phase = reply.phase === 'auth' ? 'auth' : 'game';
+        const relayTransport = /[?&]transport=relay(?:&|$)/.test(this.endpoint);
         this.input = inputControls(this.video, peer, signal, this.onChange, phase,
           () => phase === 'game' && this.escapeToGame === true);
         const media = new MediaStream();
@@ -520,9 +526,12 @@ window.CloudGamingWindowsPlayer = (() => {
         let stunErrors = 0;
         peer.addEventListener('icecandidateerror', () => { stunErrors++; }, {signal});
         const answer = await waitFor(() => {
-          const approved = approvedAnswer(peer.localDescription.sdp, reply.candidate_ipv4);
+          const approved = approvedAnswer(
+            peer.localDescription.sdp, reply.candidate_ipv4, relayTransport);
           if (!approved && peer.iceGatheringState === 'complete') {
-            throw new Error('Conexiunea UDP directă nu este disponibilă în această rețea.');
+            throw new Error(relayTransport
+              ? 'Conexiunea relay nu este disponibilă în această rețea.'
+              : 'Conexiunea UDP directă nu este disponibilă în această rețea.');
           }
           return approved;
         }, peer, ['icecandidate', 'icegatheringstatechange'], 18000, signal,
