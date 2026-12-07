@@ -106,6 +106,17 @@ $control='{TARGET}\\DisplayControl.exe'
 $taskPath='\\CloudGamingV2\\'
 $taskName='PersistentVirtualDisplay'
 $previous=Get-ScheduledTask -TaskName $taskName -TaskPath $taskPath -ErrorAction SilentlyContinue
+if ($previous -and $previous.State -eq 'Running') {{
+    $currentState = & $control status | Out-String
+    $currentMonitor = Get-CimInstance Win32_VideoController | Where-Object {{
+        $_.Name -eq 'Titan Virtual Display Studio' -and $_.CurrentHorizontalResolution -eq 1920 -and
+        $_.CurrentVerticalResolution -eq 1080 -and $_.CurrentRefreshRate -eq 60
+    }}
+    if ($currentState -match 'Monitor: connected\\.' -and $currentMonitor) {{
+        'DISPLAY_READY'
+        return
+    }}
+}}
 if ($previous) {{
     if ($previous.State -eq 'Running') {{
         Stop-ScheduledTask -InputObject $previous

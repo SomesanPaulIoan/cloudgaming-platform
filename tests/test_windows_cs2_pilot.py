@@ -95,6 +95,14 @@ class WindowsCS2PilotTests(TestCase):
             self.assertIn("1440", script)
             self.assertNotIn("Expected one active 1080p", script)
 
+    def test_persistent_display_is_reused_only_in_the_verified_mode(self):
+        from pathlib import Path
+
+        source = Path("windows_display.py").read_text()
+        self.assertIn("$previous.State -eq 'Running'", source)
+        self.assertIn("$_.CurrentHorizontalResolution -eq 1920", source)
+        self.assertIn("$currentState -match 'Monitor: connected", source)
+
     def test_warm_gta_brings_the_persistently_offline_game_disk_online(self):
         from pathlib import Path
         from types import SimpleNamespace
