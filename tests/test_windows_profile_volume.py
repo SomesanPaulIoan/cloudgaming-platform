@@ -37,3 +37,13 @@ class ProfileConsoleSwitchTests(unittest.TestCase):
                 self.volume.switch_console(
                     "pcg-idle", "pcg-client", portable_target=True)
         self.volume._switch_console_reboot.assert_not_called()
+
+    def test_portable_steam_mode_retries_an_empty_qga_receipt(self):
+        with patch("windows_profile_volume.ready_agent",
+                   side_effect=[nullcontext(Mock()), nullcontext(Mock())]), \
+                patch("windows_profile_volume.WindowsSaveQga._write"), \
+                patch("windows_profile_volume.powershell",
+                      side_effect=["", "PORTABLE_STEAM_DISABLED"]), \
+                patch("windows_profile_volume.sleep"):
+            self.volume.set_portable_steam(enabled=False, username="pcg-client")
+        self.assertEqual(self.volume.verify_owner.call_count, 1)

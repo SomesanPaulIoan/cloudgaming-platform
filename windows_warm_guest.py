@@ -352,7 +352,7 @@ if ([IO.Directory]::Exists($grant)) {{
 }} catch {{
     'CUSTOMER_CLEANUP_FAILED: ' + $_.Exception.Message
 }}
-""", command_timeout=50)
+""", boot_timeout=60, command_timeout=50)
         if result != "CUSTOMER_GUEST_CLOSED":
             raise RuntimeError(f"Windows did not finish customer cleanup ({result})")
         LOG.info(
@@ -449,7 +449,7 @@ while (@(Get-CimInstance Win32_Process -Filter "Name='{game.process_name}.exe'")
     Start-Sleep -Milliseconds 500
 }}
 'CATALOG_GAME_CLOSED'
-""", command_timeout=50)
+""", boot_timeout=60, command_timeout=50)
             if result != "CATALOG_GAME_CLOSED":
                 raise RuntimeError(f"Windows did not close the catalog game ({result})")
         result = self.sender.invoke(rf"""

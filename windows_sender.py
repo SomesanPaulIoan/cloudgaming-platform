@@ -1026,7 +1026,7 @@ $media = Get-Process -Id $id -ErrorAction Stop
         self.runtime.windows_sender_process = tuple(map(int, result.split(":")))
         return True
 
-    def process_check(self, action, *, timeout=25):
+    def process_check(self, action, *, timeout=25, boot_timeout=20):
         process = getattr(self.runtime, "windows_sender_process", None)
         if process is None:
             return False
@@ -1048,7 +1048,7 @@ if (!(Test-Sender $media)) {{ 'ABSENT'; return }}
 if ($owner -ne (Get-LocalUser -Name '{self.username}').SID.Value -or
     $image -ne '{POWERSHELL}') {{ 'OWNER_UNVERIFIED'; return }}
 {action}
-""", command_timeout=timeout)
+""", boot_timeout=boot_timeout, command_timeout=timeout)
         receipts = [
             line.strip()
             for line in result.splitlines()
@@ -1064,7 +1064,11 @@ if ($owner -ne (Get-LocalUser -Name '{self.username}').SID.Value -or
         return self.process_check("'PRESENT'")
 
     def stop(self):
-        self.process_check("""
+        if getattr(self.runtime, "windows_sender_process", None) is None:
+            return True
+        for attempt in range(2):
+            try:
+                self.process_check("""
 if (!$media.WaitForExit(2500)) {
     try { & taskkill.exe /F /T /PID $media.Id 2>$null | Out-Null }
     finally {
@@ -1072,7 +1076,15 @@ if (!$media.WaitForExit(2500)) {
     }
 }
 'ABSENT'
-""", timeout=55)
+""", timeout=45, boot_timeout=30)
+                break
+            except (ConnectionError, OSError, TimeoutError) as error:
+                if attempt:
+                    raise RuntimeError(
+                        "Windows sender cleanup transport remained unavailable"
+                    ) from error
+                LOG.warning("Windows sender cleanup agent was busy; retrying once")
+                sleep(1)
         self.runtime.windows_sender_process = None
         return True
 

@@ -458,11 +458,11 @@ class WindowsWarmLease:
 
             def switch_and_release():
                 if self.console_switch_started:
+                    if self.steam_selected:
+                        self.volume.set_portable_steam(enabled=False, username=self.username)
                     self.volume.switch_console(
                         self.username, host.idle_username, portable_target=False,
                         reboot=getattr(host, "portable_login_reboot", False))
-                    if self.steam_selected:
-                        self.volume.set_portable_steam(enabled=False, username=self.username)
 
             switch = (parallel.submit(switch_and_release)
                       if self.console_switch_started else None)

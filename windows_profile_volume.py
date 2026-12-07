@@ -478,9 +478,13 @@ if (Test-Path -LiteralPath 'P:\Profile') {{
         assets = Path(__file__).with_name("guest") / "windows"
         root = PureWindowsPath(r"C:\Program Files\CloudGaming\Customer")
         resolver = root / "Get-CustomerSteamRoot.ps1"
-        with ready_agent(self.agent_path, timeout=30) as send:
-            WindowsSaveQga._write(send, resolver, (assets / resolver.name).read_bytes())
-            result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
+        expected = "PORTABLE_STEAM_ENABLED" if enabled else "PORTABLE_STEAM_DISABLED"
+        last_error = None
+        for attempt in range(3):
+            try:
+                with ready_agent(self.agent_path, timeout=45) as send:
+                    WindowsSaveQga._write(send, resolver, (assets / resolver.name).read_bytes())
+                    result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
 $ErrorActionPreference='Stop'
 if (Get-Process steam,steamwebhelper -ErrorAction SilentlyContinue) {{
     throw 'Steam must be stopped before changing the profile volume'
@@ -529,9 +533,18 @@ if ({'$true' if enabled else '$false'}) {{
     [IO.File]::Delete($flag)
     'PORTABLE_STEAM_DISABLED'
 }}
-"""], timeout=45)
-        if result != ("PORTABLE_STEAM_ENABLED" if enabled else "PORTABLE_STEAM_DISABLED"):
-            raise RuntimeError("The per-account Steam installation could not be selected")
+"""], timeout=60)
+                if result == expected:
+                    return
+                last_error = RuntimeError(
+                    f"unexpected portable Steam receipt: {result[-300:] or '<empty>'}")
+            except (ConnectionError, OSError, TimeoutError, RuntimeError) as error:
+                last_error = error
+            if attempt < 2:
+                LOG.warning("Portable Steam mode %s was not confirmed; retrying",
+                            "enable" if enabled else "disable")
+                sleep(1)
+        raise RuntimeError("The per-account Steam installation could not be selected") from last_error
 
     def logoff_user(self, username):
         """Close the verified console after streaming is revoked and saves are committed."""
