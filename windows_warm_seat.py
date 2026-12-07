@@ -73,6 +73,34 @@ $ErrorActionPreference='Stop'
             raise RuntimeError("The Windows mining receipt belongs to another operation")
         return receipt
 
+    def _current_pearl_fence(self):
+        """Read the durable in-guest fence so a reboot can advance its revision."""
+        self.verify_owner()
+        with ready_agent(self.agent_path, timeout=30) as send:
+            output = powershell(send, [
+                "-NoProfile", "-NonInteractive", "-Command",
+                "$p='C:\\ProgramData\\CloudGamingV2\\pearl-seat-fence.json';"
+                "if(Test-Path -LiteralPath $p){Get-Content -LiteralPath $p -Raw}else{'{}'}",
+            ], timeout=20)
+        try:
+            state = json.loads(output.lstrip("\ufeff").strip())
+        except (TypeError, ValueError):
+            raise RuntimeError("The Windows Pearl fence is invalid") from None
+        if not state:
+            return None
+        revision = state.get("revision")
+        action = state.get("action")
+        session = state.get("session")
+        if (type(revision) is not int or revision < 1
+                or action not in ("Quiesce", "Resume")
+                or not isinstance(session, str)):
+            raise RuntimeError("The Windows Pearl fence is invalid")
+        try:
+            UUID(session)
+        except (ValueError, TypeError, AttributeError):
+            raise RuntimeError("The Windows Pearl fence is invalid") from None
+        return state
+
     def _miner(self, action, session, revision):
         expected = "GPU_QUIESCED" if action == "Quiesce" else "MINER_PROCESS_OBSERVED"
         try:
@@ -172,6 +200,9 @@ $ErrorActionPreference='Stop'
             fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
             if self.state_path.exists():
                 raise RuntimeError("The warm seat already has a handoff record")
+            fence = self._current_pearl_fence()
+            if fence is not None:
+                revision = max(revision, fence["revision"] + 1)
             self._resume(operation, revision, require_share=False)
 
     def _resume(self, operation, revision, *, require_share=True):

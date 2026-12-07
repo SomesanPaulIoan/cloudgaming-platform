@@ -29,6 +29,7 @@ class WarmSeatTests(TestCase):
         self.seat = WindowsWarmSeat(Path(directory.name), Path(directory.name) / "agent.sock",
                                     f"GPU-{uuid4()}", self.trace.verify, self.trace.share)
         self.seat._miner = self.trace.miner
+        self.seat._current_pearl_fence = Mock(return_value=None)
         self.lease = uuid4()
         self.seat.start_idle(uuid4(), 1)
         self.trace.reset_mock()
@@ -101,6 +102,17 @@ class WarmSeatTests(TestCase):
             receipt = self.seat._miner_receipt("Resume", self.lease, 2)
         self.assertEqual(receipt["outcome"], "MINER_PROCESS_OBSERVED")
         self.assertEqual(launch.call_args.kwargs["timeout"], 240)
+
+    def test_cold_start_advances_a_persistent_guest_fence(self):
+        operation = uuid4()
+        self.seat._current_pearl_fence = Mock(return_value={
+            "revision": 8, "action": "Quiesce", "session": str(uuid4()),
+        })
+        self.seat.state_path.unlink()
+        self.seat._resume = Mock()
+        self.seat.start_idle(operation, 1)
+        self.seat._resume.assert_called_once_with(
+            operation, 9, require_share=False)
 
     @patch("windows_warm_seat.sleep")
     def test_quiesce_retries_same_fence_once_before_attaching_profile(self, _sleep):
