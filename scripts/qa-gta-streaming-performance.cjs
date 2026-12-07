@@ -67,6 +67,7 @@ function mediaSample(report, previous) {
     height: video?.frameHeight ?? null,
     codec: video?.codecId ? report.get(video.codecId)?.mimeType ?? null : null,
     decoder: video?.decoderImplementation ?? null,
+    powerEfficientDecoder: video?.powerEfficientDecoder ?? null,
     decodedFps: decoded !== null && intervalMs ? decoded * 1000 / intervalMs : finite(video?.framesPerSecond),
     bitrateKbps: bytes !== null && intervalMs ? bytes * 8 / intervalMs : null,
     decodeMs: decoded > 0 && Number.isFinite(video.totalDecodeTime)
@@ -124,12 +125,14 @@ function summarize(samples) {
 
 async function main() {
   const executablePath = process.env.PCG_CHROME || '/opt/google/chrome/chrome';
-  const browser = await chromium.launch({
-    executablePath,
-    headless: true,
-    args: ['--autoplay-policy=no-user-gesture-required', '--disable-dev-shm-usage'],
-  });
-  const context = await browser.newContext({
+  const browser = process.env.PCG_QA_CDP
+    ? await chromium.connectOverCDP(process.env.PCG_QA_CDP)
+    : await chromium.launch({
+      executablePath,
+      headless: true,
+      args: ['--autoplay-policy=no-user-gesture-required', '--disable-dev-shm-usage'],
+    });
+  const context = browser.contexts()[0] || await browser.newContext({
     viewport: {width: 1440, height: 900},
     ignoreHTTPSErrors: false,
   });
