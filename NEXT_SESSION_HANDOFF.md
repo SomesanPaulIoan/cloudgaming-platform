@@ -3,6 +3,32 @@
 Data: `2026-12-05 12:40 UTC`. Scop: serviciu comercial de cloud gaming în
 browser, Windows 11 Pro pe KVM/VFIO, fără pilot/beta. Nu există încă aprobare GO.
 
+## Update `2026-12-07 07:33 UTC` — Rig 4 public ICE and publisher onboarding
+
+The Overwatch onboarding session on Rig 4 reached the official Battle.net
+window, but the browser remained on `preparing connection`. The real cause was
+not the reservation, Windows, Steam, Battle.net or the WebRTC sender. The
+guest's STUN request reached Hostinger from Rig 4's public address
+`86.124.100.50`, but the `pcg_gta_pilot_stun` input policy only admitted
+`86.125.131.3`. The firewall consequently dropped every request before coturn
+could return a public mapped candidate. The browser saw only private `host`
+candidates and its UDP checks could not succeed.
+
+Adding exactly Rig 4's public address to the STUN allowlist produced
+`host+srflx` offers immediately. The live session then negotiated direct UDP
+`srflx/srflx`, DTLS connected, input became ready, video decoded at
+1920x1080, packet loss remained zero, and sampled RTC RTT was 17-71 ms.
+
+The allowlist is now persistent through
+`cloudgaming-public-stun-allowlist.service`. Its root-owned input is
+`/etc/cloudgaming-stun/allowed-clients`, currently containing only the shared
+Rig 1/2/3 egress `86.125.131.3` and Rig 4 egress `86.124.100.50`. The
+reproducible source is `deploy/cloudgaming-stun/allowed-clients`,
+`deploy/systemd/cloudgaming-public-stun-allowlist.service` and
+`scripts/provision-public-stun-allowlist.sh`. Restarting the unit is
+idempotent and applies the flush/add batch atomically. STUN remains closed to
+every other source.
+
 ## Update `2026-12-07 07:18 UTC` — publisher onboarding test links
 
 The control plane now exposes a general publisher-account onboarding card for

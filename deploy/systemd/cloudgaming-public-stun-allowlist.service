@@ -1,0 +1,12 @@
+[Unit]
+Description=Restrict public CloudGaming STUN to approved rig egress addresses
+After=docker.service
+Requires=docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/provision-public-stun-allowlist
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
