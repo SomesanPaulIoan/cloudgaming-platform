@@ -1,54 +1,56 @@
 {% macro site_footer(dashboard=false) %}
-<footer class="platform-footer">
-  <div class="footer-frame">
-    <div class="footer-columns">
+<footer class="cg-footer">
+  <div class="cg-container">
+    <div class="footer-grid">
       <div class="footer-brand">
-        <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>CloudGaming<span>.ro</span></a>
-        <p>Gaming fără limitele propriului hardware. Performanță NVIDIA RTX, direct din browser.</p>
+        <a class="cg-brand" href="/" aria-label="CloudGaming.ro – pagina principală">
+          <span class="cg-logo" aria-hidden="true"><i></i></span>
+          <span>CloudGaming<span>.ro</span></span>
+        </a>
+        <p>Gaming direct din browser, pe infrastructură NVIDIA RTX.</p>
       </div>
-      <nav aria-labelledby="footer-explore">
-        <h2 id="footer-explore">Explorează</h2>
+      <nav aria-labelledby="footer-platform">
+        <h2 id="footer-platform">Platformă</h2>
         <a href="/#cum-functioneaza">Cum funcționează</a>
-        <a href="/#jocuri-disponibile">Biblioteca de jocuri</a>
+        <a href="/#jocuri">Jocuri</a>
         <a href="/#performanta">Performanță</a>
-        <a href="/#preturi">Prețuri și pachete</a>
+        <a href="/#preturi">Prețuri</a>
       </nav>
       <nav aria-labelledby="footer-account">
-        <h2 id="footer-account">Contul tău</h2>
+        <h2 id="footer-account">Cont</h2>
         {% if dashboard %}
-        <a href="/cont#jocuri">Biblioteca mea</a>
+        <a href="/cont#jocuri">Deschide biblioteca</a>
+        <a href="/cont#ore">Timp de joc</a>
         {% else %}
-        <a href="/conectare" data-account-link data-signed-out-label="Autentificare" data-signed-in-label="Biblioteca mea">Autentificare</a>
-        {% if footer_registration_open() %}<a href="/solicita-acces" data-footer-registration>Creează un cont</a>{% endif %}
+        <a href="/creeaza-cont" data-footer-registration>Creează cont</a>
+        <a href="/conectare" data-account-link data-signed-out-label="Autentificare" data-signed-in-label="Deschide biblioteca">Autentificare</a>
         {% endif %}
-        <a href="/#faq">Întrebări frecvente</a>
+        <a href="/#faq">Centrul de ajutor</a>
         <a href="/contact">Contact</a>
       </nav>
-      <section aria-labelledby="footer-support">
-        <h2 id="footer-support">Suport clienți</h2>
-        <a class="footer-whatsapp" href="https://wa.me/40744218696" rel="noreferrer"><span aria-hidden="true">✆</span> WhatsApp</a>
-        <a href="tel:+40744218696">0744 218 696</a>
-        <p>Suntem aici să te ajutăm. Pentru o soluție amiabilă, contactează-l pe Paul Ioan Somesan.</p>
-      </section>
       <nav aria-labelledby="footer-legal">
-        <h2 id="footer-legal">Informații legale</h2>
+        <h2 id="footer-legal">Legal</h2>
         <a href="/termeni">Termeni și condiții</a>
         <a href="/confidentialitate">Politica de confidențialitate</a>
         <a href="/cookies">Politica de cookies</a>
-        <a href="https://eservicii.anpc.ro/">ANPC – Depune o reclamație</a>
+        <a href="https://eservicii.anpc.ro/">ANPC</a>
         <a href="https://reclamatiisal.anpc.ro/">Soluționarea alternativă a litigiilor</a>
       </nav>
     </div>
     <div class="footer-company">
       <div>
         <strong>Zece la Grile SRL</strong>
-        <p>CUI: 53193948 <span>Nr. Reg. Com.: J2025100876005</span></p>
+        <p>CUI: 53193948 · Nr. Reg. Com.: J2025100876005</p>
       </div>
-      <a href="https://reclamatiisal.anpc.ro/"><img src="/static/art/anpc-sal-2026.png" width="250" height="50" alt="ANPC · Soluționarea alternativă a litigiilor (SAL)"></a>
+      <div class="footer-contact">
+        <a href="https://wa.me/40744218696" rel="noreferrer">WhatsApp</a>
+        <a href="tel:+40744218696">0744 218 696</a>
+      </div>
+      <a class="footer-anpc" href="https://reclamatiisal.anpc.ro/"><img src="/static/art/anpc-sal-2026.png" width="250" height="50" alt="ANPC · Soluționarea alternativă a litigiilor" loading="lazy"></a>
     </div>
     <div class="footer-bottom">
       <p>© {{ footer_year() }} CloudGaming.ro. Toate drepturile rezervate.</p>
-      <p>Platformă românească de cloud gaming <span class="footer-flag" aria-hidden="true"></span></p>
+      <p>Platformă românească de cloud gaming <span class="ro-flag" aria-hidden="true"></span></p>
     </div>
   </div>
 </footer>

@@ -6,7 +6,8 @@ import os
 import smtplib
 import time
 
-from account_services import mail_enabled, normalize_email, send_access_approved, send_mail
+from account_services import mail_enabled, normalize_email, send_approval_email, send_mail
+import platform_config
 from app import db
 from health_monitor import sweep as sweep_health
 
@@ -66,7 +67,8 @@ def deliver_approval():
         if not item:
             return False
         try:
-            send_access_approved(item["email"])
+            beta_mode = platform_config.load(conn)["beta_registration_mode"]
+            send_approval_email(item["email"], beta_mode=beta_mode)
         except (OSError, ValueError, smtplib.SMTPException) as exc:
             retry_or_finish(conn, "account_approved_notifications", item["account_id"],
                             item["attempts"], exc)

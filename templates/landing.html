@@ -3,163 +3,396 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CloudGaming.ro — Jocuri PC în browser, pe NVIDIA RTX</title>
-<meta name="description" content="Joacă pe un PC cu NVIDIA RTX direct din browser. Descoperă jocurile compatibile și pachetele de timp CloudGaming.ro.">
+<title>CloudGaming.ro – Joacă direct din browser, cu NVIDIA RTX</title>
+<meta name="description" content="Transformă laptopul tău într-un dispozitiv de gaming. Joacă titluri de PC direct din browser, pe infrastructură NVIDIA RTX. Încearcă prima oră gratuită.">
 {% if not indexable %}<meta name="robots" content="noindex, follow">{% endif %}
 <link rel="canonical" href="{{ public_origin }}/">
-<link rel="icon" href="/static/art/cloudgaming-icon-green.png" type="image/png" sizes="64x64">
+<link rel="icon" href="/static/art/cloudgaming-2027.png" type="image/png">
+<link rel="preload" href="/static/art/cloudgaming-hero.webp" as="image" type="image/webp" fetchpriority="high">
+<link rel="stylesheet" href="/static/storefront.css?v=2027-12-07-1">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="ro_RO">
 <meta property="og:site_name" content="CloudGaming.ro">
-<meta property="og:title" content="CloudGaming.ro — Calculatorul tău. Puterea noastră.">
-<meta property="og:description" content="Jocurile tale pe hardware NVIDIA RTX, direct în browser.">
+<meta property="og:title" content="CloudGaming.ro – Joacă direct din browser, cu NVIDIA RTX">
+<meta property="og:description" content="Jocurile tale preferate. Pe laptopul pe care îl ai deja. Gaming de PC direct din browser, pe infrastructură NVIDIA RTX.">
 <meta property="og:url" content="{{ public_origin }}/">
-<meta property="og:image" content="{{ public_origin }}/static/art/home-2027-social.jpg">
-<meta property="og:image:alt" content="Scenă ilustrativă de gaming, cu o mașină sport și un oraș la apus">
+<meta property="og:image" content="{{ public_origin }}/static/art/cloudgaming-og-2027.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="CloudGaming.ro – jocuri PC direct în browser pe laptop">
 <meta name="twitter:card" content="summary_large_image">
-<meta name="twitter:image" content="{{ public_origin }}/static/art/home-2027-social.jpg">
-<link rel="preload" href="/static/art/home-2027-geist.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="preload" href="/static/art/home-2027-geist-ext.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="/static/home-2027.css?v=2">
-<script defer src="/static/main.js?v={{ main_js_version }}"></script>
-<script defer src="/static/home-2027.js?v=1"></script>
-<script type="application/ld+json">{{ {'@context':'https://schema.org','@type':'WebSite','name':'CloudGaming.ro','url':public_origin ~ '/','inLanguage':'ro'}|tojson }}</script>
+<meta name="twitter:title" content="CloudGaming.ro – Joacă direct din browser, cu NVIDIA RTX">
+<meta name="twitter:description" content="Jocurile tale preferate. Pe laptopul pe care îl ai deja.">
+<meta name="twitter:image" content="{{ public_origin }}/static/art/cloudgaming-og-2027.jpg">
+<script type="application/ld+json">
+{{ {
+  "@context": "https://schema.org",
+  "@type": "WebSite",
+  "name": "CloudGaming.ro",
+  "url": public_origin ~ "/",
+  "inLanguage": "ro-RO",
+  "publisher": {
+    "@type": "Organization",
+    "name": "Zece la Grile SRL",
+    "url": public_origin ~ "/",
+    "identifier": "CUI 53193948"
+  }
+} | tojson }}
+</script>
+<script defer src="/static/session-state.js"></script>
+<script defer src="/static/main.js?v=2027-links-1"></script>
+<script defer src="/static/storefront.js?v=2027-12-07-1"></script>
 </head>
-<body class="home27" data-dashboard="0">
-{% macro cta(classes='cg-button cg-primary') -%}
-  {% if registration_enabled %}<a class="{{ classes }}" href="/solicita-acces" data-access-link>Solicită acces</a>
-  {% else %}<a class="{{ classes }}" href="/conectare" data-account-link>Intră în cont</a>{% endif %}
-{%- endmacro %}
-{% macro brand() -%}<a class="cg-brand" href="/"><span class="cg-mark" aria-hidden="true"></span><span>CloudGaming<span class="cg-domain">.ro</span></span></a>{%- endmacro %}
-{% set sections = [('platforma','Platformă'),('cum-functioneaza','Cum funcționează'),('performanta','Performanță'),('jocuri-disponibile','Jocuri'),('preturi','Prețuri')] %}
+<body class="storefront" data-dashboard="0">
 <a class="cg-skip" href="#content">Sari la conținut</a>
-<header class="cg-header">
-  <div class="cg-wrap cg-header-inner">
-    {{ brand() }}
-    <nav class="cg-main-nav" aria-label="Navigație principală">
-      {% for id, label in sections %}<a href="#{{ id }}">{{ label }}</a>{% endfor %}
-    </nav>
-    <div class="cg-header-actions">
-      <a class="cg-login" href="/conectare" data-account-link data-signed-in-label="Biblioteca mea">Intră în cont</a>
-      {{ cta() }}
-    </div>
-    <button class="cg-menu-button" type="button" aria-controls="cg-mobile-nav" hidden>Meniu</button>
-    <noscript><nav class="cg-nojs-nav" aria-label="Navigație mobilă">{% for id,label in sections %}<a href="#{{ id }}">{{ label }}</a>{% endfor %}<a href="/conectare">Intră în cont</a></nav></noscript>
-  </div>
-</header>
-<dialog id="cg-mobile-nav" class="cg-menu" aria-label="Navigație mobilă">
-  <form method="dialog"><button class="cg-button cg-secondary">Închide</button></form>
-  <nav aria-label="Secțiuni homepage">{% for id, label in sections %}<a href="#{{ id }}">{{ label }}</a>{% endfor %}<a href="#faq">Întrebări frecvente</a></nav>
-  <a class="cg-button cg-secondary" href="/conectare" data-account-link>Intră în cont</a>
-  {{ cta() }}
-</dialog>
+{% from 'site-navigation.html' import site_header %}
+{{ site_header() }}
+
 <main id="content" tabindex="-1">
+  <div id="notice" class="cg-notice cg-container" role="status" hidden></div>
+
   <section class="cg-hero" aria-labelledby="hero-title">
-    <div class="cg-wrap">
-      <div class="cg-hero-grid">
-        <div class="cg-hero-copy">
-          <p class="cg-kicker">Cloud gaming cu NVIDIA RTX</p>
-          <h1 id="hero-title">Calculatorul tău.<br><em>Puterea noastră.</em></h1>
-          <p class="cg-lead">Joacă titlurile compatibile pe un PC cu NVIDIA RTX, direct din browser. Jocurile rulează pe server și sunt gata de lansare din cont.</p>
-          <div class="cg-actions">{{ cta() }}<a class="cg-button cg-secondary" href="#cum-functioneaza">Cum funcționează</a></div>
-          <p class="cg-access-note">Accesul se activează după verificarea contului.</p>
+    <div class="cg-hero-glow" aria-hidden="true"></div>
+    <div class="cg-container hero-layout">
+      <div class="hero-copy">
+        <p class="cg-eyebrow"><span aria-hidden="true"></span> GAMING ÎN CLOUD · NVIDIA GEFORCE RTX</p>
+        <h1 id="hero-title">Jocurile tale preferate.<br><em>Pe laptopul pe care îl ai deja.</em></h1>
+        <p class="hero-lede">Joacă titluri de PC direct din browser, cu puterea unei plăci video NVIDIA RTX. Fără să cumperi un calculator de gaming și fără să instalezi jocurile pe dispozitivul tău.</p>
+        <div class="hero-actions">
+          <a class="cg-button cg-button-primary" href="/creeaza-cont" data-access-link data-signed-out-label="Începe gratuit" data-signed-in-label="Deschide biblioteca">Începe gratuit</a>
+          <a class="cg-button cg-button-secondary" href="#jocuri">Explorează jocurile</a>
         </div>
-        <figure class="cg-player">
-          <div class="cg-player-bar"><span class="cg-signal" aria-hidden="true"></span><strong>CloudGaming.ro</strong><span>Sesiune direct în browser</span></div>
-          <picture><source media="(max-width: 720px)" srcset="/static/art/home-2027-hero-small.webp"><img src="/static/art/home-2027-hero.webp" alt="Mașină sport pe un drum ud, cu silueta orașului la apus" width="1440" height="810" fetchpriority="high"></picture>
-          <div class="cg-player-foot"><span>Scenă originală, ilustrativă</span></div>
-        </figure>
+        <p class="hero-offer">Prima oră gratuită pentru utilizatorii eligibili. Fără abonament obligatoriu.</p>
+        <ul class="hero-proof" aria-label="Caracteristicile platformei">
+          <li><span class="proof-icon proof-chip" aria-hidden="true"></span>GPU dedicat</li>
+          <li><span class="proof-icon proof-browser" aria-hidden="true"></span>Direct în browser</li>
+          <li><span class="proof-icon proof-install" aria-hidden="true"></span>Fără instalare</li>
+        </ul>
       </div>
-      <ul class="cg-trust" aria-label="Avantaje">
-        <li><span class="cg-trust-icon cg-chip" aria-hidden="true"></span>NVIDIA RTX</li>
-        <li><span class="cg-trust-icon cg-window" aria-hidden="true"></span>Direct în browser</li>
-        <li><span class="cg-trust-icon cg-link" aria-hidden="true"></span>Contul tău Steam</li>
-        <li><span class="cg-trust-icon cg-disk" aria-hidden="true"></span>Jocuri pregătite pe server</li>
-      </ul>
+
+      <div class="hero-product" aria-label="Laptop obișnuit care rulează o sesiune CloudGaming.ro">
+        <div class="ambient-orbit orbit-one" aria-hidden="true"></div>
+        <div class="ambient-orbit orbit-two" aria-hidden="true"></div>
+        <div class="laptop">
+          <div class="laptop-lid">
+            <span class="laptop-camera" aria-hidden="true"></span>
+            <div class="player-window">
+              <div class="player-bar">
+                <span class="player-brand"><i aria-hidden="true"></i>CloudGaming.ro</span>
+                <span class="player-live"><i aria-hidden="true"></i>Player</span>
+                <span class="window-dots" aria-hidden="true"><i></i><i></i><i></i></span>
+              </div>
+              <div class="player-game">
+                <picture>
+                  <source media="(max-width: 620px)" srcset="/static/art/cloudgaming-hero-small.webp">
+                  <img src="/static/art/cloudgaming-hero.webp" alt="Scenă cinematografică de curse, redată în playerul CloudGaming.ro pe un laptop" width="1440" height="810" fetchpriority="high">
+                </picture>
+                <div class="player-shade" aria-hidden="true"></div>
+                <div class="player-title">
+                  <span class="player-kicker">SESIUNE ACTIVĂ</span>
+                  <strong>Intră direct în joc</strong>
+                  <span>Fără instalare pe acest dispozitiv</span>
+                </div>
+                <button class="player-play" type="button" tabindex="-1" aria-hidden="true"><span></span></button>
+                <div class="player-bottom">
+                  <span><i aria-hidden="true"></i>NVIDIA RTX</span>
+                  <span>CloudGaming.ro</span>
+                </div>
+              </div>
+            </div>
+          </div>
+          <div class="laptop-base" aria-hidden="true"><span></span></div>
+        </div>
+        <div class="floating-note note-rtx"><span class="mini-mark">RTX</span><span><strong>GeForce RTX</strong><small>infrastructură proprie</small></span></div>
+        <div class="floating-note note-browser"><span class="browser-orbit" aria-hidden="true"></span><span><strong>Direct în browser</strong><small>fără jocuri instalate</small></span></div>
+        <p class="hero-caption">Ilustrație a playerului · scenă originală</p>
+      </div>
     </div>
   </section>
-  <section class="cg-wrap cg-section" id="platforma" aria-labelledby="platform-title">
-    <div class="cg-heading"><p class="cg-kicker">Platformă</p><h2 id="platform-title">PC-ul de gaming rămâne la noi.</h2><p>Tu alegi jocul și timpul. Noi găzduim configurația care îl rulează.</p></div>
-    <div class="cg-bento">
-      <article class="cg-tile cg-tile-large"><div><h3>Un browser. O sesiune de joc.</h3><p>Deschizi playerul direct din cont și poți trece în ecran complet.</p></div><div class="cg-mini-player" aria-hidden="true"><img src="/static/art/home-2027-hero-small.webp" alt="" width="720" height="405" loading="lazy"></div></article>
-      <article class="cg-tile cg-rtx-tile"><div class="cg-chip-art" aria-hidden="true"><span>RTX</span></div><div><h3>GPU alocat sesiunii tale</h3><p>Jocul rulează pe infrastructura NVIDIA RTX.</p></div></article>
-      <article class="cg-tile"><span class="cg-tile-label">Acces</span><h3>Pornești când ai loc</h3><p>Cu acces aprobat, sold și hardware disponibil, poți juca imediat. Rezervarea este opțională unde e disponibilă.</p></article>
-      <article class="cg-tile"><span class="cg-tile-label">Conturi și salvări</span><h3>Biblioteca ta Steam</h3><p>Folosești licențele tale. Pentru GTA V Enhanced, salvările se pot sincroniza în sesiunile compatibile.</p></article>
-      <article class="cg-tile"><span class="cg-tile-label">Timp de joc</span><h3>Plătești pentru ore</h3><p>Orele se adaugă în sold și le folosești când pornești o sesiune.</p></article>
-    </div>
-  </section>
-  <section class="cg-band" id="cum-functioneaza" aria-labelledby="how-title">
-    <div class="cg-wrap cg-section">
-      <div class="cg-heading"><p class="cg-kicker">Cum funcționează</p><h2 id="how-title">Din bibliotecă în joc.</h2></div>
-      <ol class="cg-steps">
-        <li><div class="cg-step-ui"><small>Biblioteca</small>{% for game in games[:2] %}<span>{{ game.title }}</span>{% else %}<span>Catalogul din cont</span>{% endfor %}</div><h3>Alege jocul</h3><p>Vezi titlurile compatibile și conturile necesare.</p></li>
-        <li><div class="cg-step-ui"><small>Pornirea sesiunii</small><span class="cg-option">Joacă acum</span>{% if bookings_enabled %}<span>Rezervă pentru mai târziu</span>{% endif %}</div><h3>Pornește o sesiune</h3><p>Verifici dacă ai o configurație disponibilă{% if bookings_enabled %} sau alegi un interval prin rezervare{% endif %}.</p></li>
-        <li><div class="cg-step-ui cg-step-screen"><img src="/static/art/home-2027-hero-small.webp" alt="" width="720" height="405" loading="lazy"><span>Player în browser</span></div><h3>Intră în joc</h3><p>Te autentifici în serviciile necesare și deschizi playerul.</p></li>
-      </ol>
-      <p class="cg-caption">Ilustrații ale interfeței.</p>
-      {% if bookings_enabled %}<a class="cg-text-link" href="/cont#rezervari">Vezi rezervările din cont</a>{% endif %}
-    </div>
-  </section>
-  <section class="cg-wrap cg-section" id="performanta" aria-labelledby="performance-title">
-    <div class="cg-heading"><p class="cg-kicker">Performanță</p><h2 id="performance-title">Puterea unui GeForce RTX.</h2><p>Configurațiile disponibile se confirmă în bibliotecă, pentru jocul ales. Fotografia este ilustrativă.</p></div>
-    <div class="cg-hardware">
-    {% for gpu in catalog if gpu.count %}
-      <article class="cg-gpu"><span class="cg-gpu-brand">NVIDIA GeForce</span><img class="cg-gpu-visual" src="/static/art/home-2027-gpu.webp" alt="" width="560" height="300" loading="lazy"><h3>{{ 'RTX 4080 și 4080 SUPER' if gpu.id == 'rtx-4080' else gpu.name }}</h3><p>{{ gpu.vram }} GB VRAM</p></article>
-    {% else %}<p>Configurațiile nu pot fi afișate momentan. Verifică din nou în bibliotecă.</p>{% endfor %}
-    </div>
-  </section>
-  <section class="cg-band" id="jocuri-disponibile" aria-labelledby="games-title">
-    <div class="cg-wrap cg-section">
-      <div class="cg-heading"><p class="cg-kicker">Bibliotecă</p><h2 id="games-title">Jocuri din catalog.</h2><p>Vezi ce poți juca folosind propriile conturi și licențe.</p></div>
-      <div class="cg-games{% if games|length == 1 %} cg-games-single{% endif %}">
+
+  <section id="jocuri" class="cg-section games-section" aria-labelledby="games-title">
+    <div class="cg-container">
+      <div class="section-heading with-action">
+        <div>
+          <p class="cg-eyebrow">BIBLIOTECA CLOUDGAMING</p>
+          <h2 id="games-title">Ce ai chef să joci astăzi?</h2>
+          <p>Descoperă jocuri de aventură, curse, strategie și multiplayer, pregătite să ruleze direct din browser.</p>
+        </div>
+        <a class="section-link" href="/conectare?next=jocuri">Deschide biblioteca <span aria-hidden="true">↗</span></a>
+      </div>
+      {% if games %}
+      <div class="game-grid-public">
         {% for game in games %}
-        <article class="cg-game">
-          <img src="{{ game.cover_path | default('/static/art/home-2027-catalog.webp') }}" alt="" width="1000" height="562" loading="lazy">
-          <div><p class="cg-caption">{{ game.genre }} · {{ game.mode }}{% if game.free_to_play %} · Gratuit{% endif %}</p><h3>{{ game.title }}</h3><p>{{ game.description }}</p><p class="cg-caption">{{ game.account }} · {{ 'Gratuit' if game.free_to_play else 'Licență proprie' }}</p><a class="cg-button cg-secondary" href="/conectare?next=jocuri" data-game-entry>Vezi în bibliotecă</a></div>
+        <article class="public-game-card">
+          <a href="/conectare?next=jocuri" data-game-entry aria-label="Vezi {{ game.title }} în bibliotecă">
+            <div class="public-cover">
+              <img src="{{ game.cover_path }}" alt="Coperta {{ game.title }}" width="300" height="450" loading="lazy">
+              <div class="cover-overlay"></div>
+              {% if game.free_to_play %}<span class="game-badge">Free-to-play</span>{% endif %}
+              <span class="card-play">Deschide în bibliotecă <b aria-hidden="true">→</b></span>
+            </div>
+            <div class="public-game-copy">
+              <h3>{{ game.title }}</h3>
+              <p>{{ game.genre }} <span aria-hidden="true">·</span> {{ game.mode }}</p>
+              <small>Launcher: {{ game.launcher }}</small>
+            </div>
+          </a>
         </article>
-        {% else %}<p>Catalogul nu poate fi afișat momentan. Încearcă din nou mai târziu.</p>{% endfor %}
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="catalog-pending">
+        <div class="pending-orbit" aria-hidden="true">
+          <span></span><span></span><span></span>
+          <div class="pending-core"><i></i></div>
+        </div>
+        <div class="pending-copy">
+          <p class="pending-label">CATALOGUL SE ACTUALIZEAZĂ</p>
+          <h3>Publicăm doar jocurile care sunt gata.</h3>
+          <p>Un titlu apare în biblioteca publică după ce instalația, lansarea și drepturile de utilizare sunt validate. O copie instalată nu este afișată automat ca disponibilă.</p>
+          <a class="cg-button cg-button-secondary" href="/contact">Întreabă ce jocuri sunt disponibile</a>
+        </div>
+        <div class="pending-shelf" aria-hidden="true">
+          <span></span><span></span><span></span><span></span><span></span><span></span>
+        </div>
+      </div>
+      {% endif %}
+
+      <div class="free-play-panel">
+        <div class="free-play-art" aria-hidden="true">
+          <div class="free-screen"><span>FREE-TO-PLAY</span><i></i><b>JOACĂ</b></div>
+          <div class="free-ring ring-a"></div>
+          <div class="free-ring ring-b"></div>
+        </div>
+        <div class="free-play-copy">
+          <p class="cg-eyebrow">JOACĂ FĂRĂ SĂ CUMPERI UN JOC</p>
+          <h3>Intră în joc fără o licență suplimentară.</h3>
+          <p>Descoperă jocurile free-to-play din catalog și folosește prima ta oră gratuită pentru a testa experiența CloudGaming.ro.</p>
+          <div class="license-compare">
+            <div><strong>Free-to-play</strong><span>Nu necesită achiziționarea jocului.</span></div>
+            <div><strong>Jocuri cu plată</strong><span>Necesită propria licență în contul compatibil.</span></div>
+          </div>
+          <a class="cg-button cg-button-primary" href="/conectare?next=jocuri">Vezi toate jocurile</a>
+        </div>
       </div>
     </div>
   </section>
-  <section class="cg-wrap cg-section" id="preturi" aria-labelledby="pricing-title">
-    <div class="cg-heading"><p class="cg-kicker">Prețuri</p><h2 id="pricing-title">Timp de joc, la pachet.</h2><p>Orele se adaugă în soldul contului. Plătești o singură dată pentru fiecare pachet.</p>{% if not commercial_payments %}<p>Plățile online sunt momentan indisponibile.</p>{% endif %}</div>
-    <div class="cg-prices">
-      {% for hours, bani in package_prices|dictsort %}
-      {% set name = {2:'Starter',10:'Gamer',50:'Pro Gamer'}.get(hours, hours ~ ' ore') %}
-      {% set saving = (100 - (bani / hours) * 100 / (package_prices[2] / 2))|round|int %}
-      <article class="cg-plan{% if hours == 10 %} cg-plan-featured{% endif %}">
-        <div class="cg-plan-head"><h3>{{ name }}</h3>{% if hours == 10 %}<span>Recomandat</span>{% endif %}</div>
-        <p class="cg-price">{{ '%g'|format(bani / 100) }} <small>lei</small></p>
-        <p>{{ hours }} ore · {{ '%g'|format(bani / 100 / hours) }} lei/oră</p>
-        <p class="cg-saving">{% if saving > 0 %}{{ saving }}% mai puțin pe oră față de Starter{% else %}Tarif de bază{% endif %}</p>
-        {% if commercial_payments %}<a class="cg-button {{ 'cg-primary' if hours == 10 else 'cg-secondary' }}" href="/conectare?next=ore" data-pricing-account="/cont#ore" data-pricing-plan="{{ name }}">Alege {{ name }}</a>
-        {% else %}<a class="cg-button cg-secondary" href="/conectare?next=ore">Vezi timpul din cont</a>{% endif %}
-      </article>
-      {% endfor %}
+
+  <section id="cum-functioneaza" class="cg-section how-section" aria-labelledby="how-title">
+    <div class="cg-container">
+      <div class="section-heading centered">
+        <p class="cg-eyebrow">CUM FUNCȚIONEAZĂ</p>
+        <h2 id="how-title">De la laptop la gaming.<br>În trei pași.</h2>
+        <p>Noi ne ocupăm de hardware. Tu alegi jocul.</p>
+      </div>
+      <ol class="steps-grid">
+        <li>
+          <span class="step-number">01</span>
+          <div class="step-scene account-scene" aria-hidden="true">
+            <div class="mini-window">
+              <div class="mini-window-bar"><i></i><i></i><i></i><span>CloudGaming.ro</span></div>
+              <div class="mini-form">
+                <span class="mini-avatar">C</span>
+                <strong>Creează-ți contul</strong>
+                <label><i></i><span>adresa@email.ro</span></label>
+                <label><i></i><span>••••••••••••</span></label>
+                <b>Continuă <span>→</span></b>
+              </div>
+            </div>
+          </div>
+          <h3>Creează-ți contul</h3>
+          <p>Creează un cont CloudGaming.ro și pregătește-te să descoperi o nouă experiență de gaming.</p>
+        </li>
+        <li>
+          <span class="step-number">02</span>
+          <div class="step-scene choice-scene" aria-hidden="true">
+            <div class="mini-library-head"><span>Biblioteca ta</span><b>RTX</b></div>
+            <div class="mini-game-rows">
+              <div><span class="mini-cover cover-purple"></span><span><b>Jocul tău</b><small>Pregătit pe server</small></span><i></i></div>
+              <div><span class="mini-cover cover-blue"></span><span><b>Sesiune nouă</b><small>Configurație dedicată</small></span><i></i></div>
+            </div>
+            <div class="mini-choice"><span><i></i>Joacă acum<small>Configurație disponibilă</small></span><span>Rezervă<small>Pentru mai târziu</small></span></div>
+          </div>
+          <h3>Alege jocul</h3>
+          <p>Explorează biblioteca, selectează jocul preferat și folosește propriul cont Steam sau contul necesar jocului.</p>
+        </li>
+        <li>
+          <span class="step-number">03</span>
+          <div class="step-scene player-scene" aria-hidden="true">
+            <div class="mini-player-screen">
+              <img src="/static/art/cloudgaming-hero-small.webp" alt="" width="720" height="405" loading="lazy">
+              <span class="mini-player-top"><i></i>CloudGaming.ro <b>Fullscreen</b></span>
+              <span class="mini-player-controls"><i></i><i></i><i></i><i></i></span>
+              <span class="mini-play-button"></span>
+            </div>
+          </div>
+          <h3>Intră în joc</h3>
+          <p>Pornește o sesiune când există o configurație disponibilă și joacă direct din browser, în ecran complet.</p>
+        </li>
+      </ol>
     </div>
-    <p id="pricing-account-note" hidden>Finalizezi plata în cont.</p>
-    {% if commercial_sms %}<div class="cg-trial"><div><h3>Prima oră este gratuită</h3><p>Activează oferta în cont, în funcție de eligibilitate.</p></div><a class="cg-button cg-primary" href="/conectare?next=ore">Vezi oferta</a></div>{% endif %}
   </section>
-  <section class="cg-wrap cg-section cg-faq" id="faq" aria-labelledby="faq-title">
-    <div class="cg-heading"><p class="cg-kicker">FAQ</p><h2 id="faq-title">Întrebări frecvente.</h2><a class="cg-text-link" href="/contact">Contactează suportul</a></div>
-    <div>
-      {% for question, answer in [
-        ('Ce este CloudGaming.ro?', 'Un PC de gaming în cloud care rulează jocul și transmite imaginea și sunetul în browserul tău.'),
-        ('Cum încep să mă joc?', 'Solicită acces, confirmă adresa de email și așteaptă aprobarea. Apoi intră în bibliotecă și alege o configurație compatibilă.'),
-        ('Pot juca de pe un PC modest sau MacBook?', 'Da, dacă dispozitivul poate reda fluent transmisia în browser. Playerul a fost testat în Chrome pe macOS.'),
-        ('Trebuie să fac o rezervare?', 'Poți porni când ai acces, sold și o configurație liberă. Rezervarea este opțională unde este disponibilă.'),
-        ('Jocurile sunt incluse în preț?', 'Pachetul acoperă timpul de utilizare. Pentru titlurile cu plată folosești licența din propriul cont.'),
-        ('Îmi rămân salvările?', 'GTA V Enhanced are sincronizare în sesiunile compatibile. Alte titluri pot folosi Steam Cloud sau serviciul editorului, dacă îl acceptă.'),
-        ('Ce conexiune îmi trebuie?', 'O conexiune stabilă. Încearcă Ethernet sau Wi-Fi de 5 GHz cu semnal bun. Latența și pierderile de pachete influențează experiența.'),
-        ('Cum funcționează pachetele de ore?', 'Orele se adaugă în sold. Pentru Joacă acum, timpul se calculează în secunde din momentul în care sesiunea este pregătită.') ] %}
-      <details name="cg-faq"><summary>{{ question }}</summary><p>{{ answer }}</p></details>
-      {% endfor %}
-      <details name="cg-faq"><summary>Cum pot testa gratuit?</summary><p>{% if commercial_sms %}Poți verifica oferta de o oră și eligibilitatea în cont, la Timp de joc.{% else %}Activarea online a orei de test este momentan indisponibilă.{% endif %}</p></details>
-      <details class="cg-more"><summary>Toate întrebările și răspunsurile</summary>{% include 'landing-faq.html' %}</details>
+
+  <section id="beneficii" class="cg-section benefits-section" aria-labelledby="benefits-title">
+    <div class="cg-container">
+      <div class="section-heading">
+        <p class="cg-eyebrow">GÂNDIT PENTRU TIMPUL TĂU</p>
+        <h2 id="benefits-title">Mai mult gaming.<br>Mai puține griji.</h2>
+      </div>
+      <div class="bento-grid">
+        <article class="bento-card bento-large bento-laptop">
+          <div>
+            <span class="bento-icon icon-laptop" aria-hidden="true"></span>
+            <h3>Nu ai nevoie de un PC de gaming</h3>
+            <p>Jocurile rulează pe infrastructura noastră. Laptopul tău redă imaginea și transmite comenzile.</p>
+          </div>
+          <div class="bento-laptop-art" aria-hidden="true">
+            <div class="floating-screen"><span></span><span></span><span></span></div>
+            <div class="screen-base"></div>
+          </div>
+        </article>
+        <article class="bento-card bento-gpu">
+          <span class="bento-icon icon-chip" aria-hidden="true"></span>
+          <h3>Putere grafică NVIDIA RTX</h3>
+          <p>Fiecare sesiune beneficiază de resursele configurației alocate, pentru o experiență de gaming performantă.</p>
+          <div class="bento-chip" aria-hidden="true"><span>GEFORCE</span><b>RTX</b><small>NVIDIA</small></div>
+        </article>
+        <article class="bento-card bento-browser">
+          <span class="bento-icon icon-window" aria-hidden="true"></span>
+          <h3>Joacă direct din browser</h3>
+          <p>Fără să descarci sute de GB de jocuri pe laptop. Deschizi browserul și pornești sesiunea.</p>
+          <div class="browser-stack" aria-hidden="true"><span></span><span></span><span><i></i></span></div>
+        </article>
+        <article class="bento-card bento-time">
+          <span class="bento-icon icon-clock" aria-hidden="true"></span>
+          <h3>Plătești pentru timpul de joc</h3>
+          <p>Alegi un pachet de ore și îl folosești când vrei să te joci. Fără abonament lunar obligatoriu.</p>
+          <div class="time-orbits" aria-hidden="true"><span></span><span></span><b></b></div>
+        </article>
+        <article class="bento-card bento-wide bento-now">
+          <div>
+            <span class="bento-icon icon-bolt" aria-hidden="true"></span>
+            <h3>Joacă acum sau rezervă</h3>
+            <p>Pornește imediat dacă există o configurație liberă sau rezervă un interval pentru mai târziu.</p>
+          </div>
+          <div class="now-panel" aria-hidden="true">
+            <div class="now-status"><span><i></i>Configurație disponibilă</span><b>Joacă acum</b></div>
+            <div class="now-divider"><span>sau</span></div>
+            <div class="now-booking"><span>Rezervă un interval</span><b>18:30 <i>→</i> 20:00</b></div>
+          </div>
+        </article>
+        <article class="bento-card bento-save">
+          <span class="bento-icon icon-cloud" aria-hidden="true"></span>
+          <h3>Continuă aventura</h3>
+          <p>Folosește conturile tale de gaming și continuă progresul salvat în jocurile care permit sincronizarea acestuia.</p>
+          <div class="save-path" aria-hidden="true"><span class="save-game"></span><i></i><span class="save-cloud">☁</span><i></i><span class="save-device"></span></div>
+        </article>
+      </div>
     </div>
   </section>
-  <section class="cg-wrap cg-final" aria-labelledby="final-title"><div><h2 id="final-title">Următorul joc te așteaptă.</h2><p>Vezi ce poți juca direct din browser.</p></div>{{ cta() }}</section>
+
+  <section id="performanta" class="cg-section performance-section" aria-labelledby="performance-title">
+    <div class="performance-glow" aria-hidden="true"></div>
+    <div class="cg-container">
+      <div class="performance-heading">
+        <div>
+          <p class="cg-eyebrow">INFRASTRUCTURĂ PROPRIE</p>
+          <h2 id="performance-title">Putere reală.<br>Fără calculatorul de gaming.</h2>
+        </div>
+        <p>Infrastructură proprie, echipată cu plăci video NVIDIA GeForce RTX din generațiile 40 și 50.</p>
+      </div>
+      <div class="gpu-showcase">
+        {% for gpu in catalog %}
+        <article class="gpu-card-public {{ gpu.id }}">
+          <div class="gpu-visual {{ gpu.id }}" role="img" aria-label="Ilustrație NVIDIA GeForce {{ gpu.name }}">
+            <div class="gpu-card-shadow"></div>
+            <div class="gpu-body">
+              <span class="gpu-fans"><i></i><i></i><i></i></span>
+              <span class="gpu-brandline">NVIDIA GEFORCE</span>
+              <strong>{{ gpu.name }}</strong>
+              <span class="gpu-light"></span>
+            </div>
+            <span class="gpu-backplate"></span>
+          </div>
+          <div class="gpu-meta">
+            <div><span class="gpu-series">{% if '5080' in gpu.name %}BLACKWELL{% elif '4090' in gpu.name %}ADA LOVELACE{% else %}SERIA RTX 40{% endif %}</span><h3>{{ gpu.name }}</h3></div>
+            <div class="gpu-vram"><b>{{ gpu.vram }}</b><span>GB VRAM</span></div>
+          </div>
+          {% if gpu.count is not none %}<p class="gpu-count">{{ gpu.count }} {{ 'configurație' if gpu.count == 1 else 'configurații' }} în inventarul comercial</p>{% endif %}
+        </article>
+        {% endfor %}
+      </div>
+      <div class="performance-message">
+        <p>Puterea unui PC performant, disponibilă direct din browserul tău.</p>
+        {% if capacity %}<span>Disponibilitatea este verificată din nou când pornești o sesiune.</span>{% endif %}
+      </div>
+    </div>
+  </section>
+
+  <section id="dispozitive" class="cg-section devices-section" aria-labelledby="devices-title">
+    <div class="cg-container devices-layout">
+      <div class="devices-copy">
+        <p class="cg-eyebrow">DISPOZITIVELE TALE</p>
+        <h2 id="devices-title">Laptopul tău<br>este suficient.</h2>
+        <p>Nu ai nevoie de o placă video dedicată pentru a te bucura de jocurile preferate. Ai nevoie de un dispozitiv și un browser compatibile, plus o conexiune stabilă la internet.</p>
+        <div class="input-list">
+          <span><i class="input-mouse" aria-hidden="true"></i>Mouse</span>
+          <span><i class="input-keyboard" aria-hidden="true"></i>Tastatură</span>
+          <span><i class="input-controller" aria-hidden="true"></i>Controller compatibil</span>
+        </div>
+        <p class="fine-print">Suportul pentru controller depinde de joc, browser și modelul validat.</p>
+      </div>
+      <div class="devices-visual" aria-label="MacBook, laptop Windows și PC desktop">
+        <div class="device device-mac"><div class="device-screen"><span>macOS</span><i></i></div><div class="device-foot"></div><small>MacBook</small></div>
+        <div class="device device-windows"><div class="device-screen"><span>Windows</span><i></i></div><div class="device-foot"></div><small>Laptop Windows</small></div>
+        <div class="device device-desktop"><div class="desktop-screen"><span>Browser</span><i></i></div><div class="desktop-stand"></div><div class="desktop-base"></div><small>PC desktop</small></div>
+        <div class="device-network" aria-hidden="true"><i></i><i></i><i></i></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="preturi" class="cg-section pricing-section" aria-labelledby="pricing-title">
+    <div class="cg-container">
+      <div class="section-heading centered">
+        <p class="cg-eyebrow">PREȚURI SIMPLE</p>
+        <h2 id="pricing-title">Plătești când te joci.</h2>
+        <p>Fără abonamente obligatorii. Fără investiții într-un calculator de gaming. Alegi câte ore vrei să joci.</p>
+      </div>
+      {% include 'pricing-cards.html' %}
+      <p class="pricing-terms" id="pricing-account-note" hidden>{% if commercial_payments %}Plata se finalizează în siguranță prin furnizorul comercial.{% else %}Soldul și opțiunile disponibile apar în cont.{% endif %}</p>
+      <p class="package-disclaimer">Pachetele includ timpul de utilizare a infrastructurii. Jocurile cu plată necesită propria licență.</p>
+      <aside class="trial-panel">
+        <div class="trial-mark" aria-hidden="true"><span></span><i></i></div>
+        <div>
+          <p class="cg-eyebrow">PRIMA ORĂ GRATUITĂ</p>
+          <h3>Încearcă înainte să plătești.</h3>
+          <p>Primești o oră gratuită de gaming, dacă îndeplinești condițiile ofertei, pentru a descoperi cum funcționează CloudGaming.ro.</p>
+        </div>
+        <a class="cg-button cg-button-primary" href="/creeaza-cont">Începe gratuit</a>
+      </aside>
+    </div>
+  </section>
+
+  {% include 'landing-faq.html' %}
+
+  <section class="final-cta" aria-labelledby="final-title">
+    <div class="final-art" aria-hidden="true">
+      <img src="/static/art/cloudgaming-hero.webp" alt="" width="1440" height="810" loading="lazy">
+    </div>
+    <div class="final-grid" aria-hidden="true"></div>
+    <div class="cg-container final-copy">
+      <p class="cg-eyebrow">CLOUDGAMING.RO</p>
+      <h2 id="final-title">Următorul tău joc este<br>la un click distanță.</h2>
+      <p>Lasă hardware-ul în grija noastră. Tu bucură-te de joc.</p>
+      <div class="hero-actions">
+        <a class="cg-button cg-button-primary" href="/creeaza-cont">Începe gratuit</a>
+        <a class="cg-button cg-button-glass" href="/conectare?next=jocuri">Explorează biblioteca</a>
+      </div>
+    </div>
+  </section>
 </main>
-{% from 'site-footer.html' import site_footer %}{{ site_footer() }}
+
+{% from 'site-footer.html' import site_footer %}
+{{ site_footer() }}
 </body>
 </html>

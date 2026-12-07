@@ -17,9 +17,14 @@ from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from account_services import CATALOG, TERMS_VERSION, enqueue_access_notification, enqueue_approval_notification, mail_enabled, normalize_email, registration_enabled, send_password_reset, send_verification
+from account_services import (
+    CATALOG, TERMS_VERSION, enqueue_access_notification, enqueue_approval_notification,
+    mail_enabled, normalize_email, normalize_phone, registration_enabled,
+    send_password_reset, send_verification,
+)
 import game_vault
 import google_accounts
+import platform_config
 import turnstile
 import waitlist
 import windows_customer_stream
@@ -53,8 +58,6 @@ def static_asset_versions():
 
 
 def available_packages():
-    if os.environ.get("PCG_PUBLIC_GATEWAY") == "1":
-        return tuple(hours for hours in PACKAGES if hours <= PUBLIC_FREE_HOURS)
     return PACKAGES
 
 
@@ -71,6 +74,10 @@ def login_cookie():
     return "__Host-pcg-auth" if os.environ["APP_ORIGIN"].startswith("https://") else "gaming_auth"
 
 
+def wait_cookie():
+    return "__Host-pcg-wait" if os.environ["APP_ORIGIN"].startswith("https://") else "pcg_wait"
+
+
 def db():
     return psycopg.connect(os.environ["DATABASE_URL"], row_factory=dict_row)
 
@@ -82,6 +89,48 @@ def digest(token):
 def balance(conn, account):
     return conn.execute("SELECT coalesce(sum(delta),0) AS seconds FROM ledger WHERE account_id=%s",
                         (account,)).fetchone()["seconds"]
+
+
+def platform_settings(conn=None):
+    if conn is not None:
+        return platform_config.load(conn)
+    try:
+        with db() as owned:
+            return platform_config.load(owned)
+    except psycopg.Error:
+        app.logger.warning("Platform settings unavailable; using fail-closed defaults")
+        return {**platform_config.DEFAULTS, "updated_at": None}
+
+
+def set_wait_session(conn, account, response):
+    token = secrets.token_urlsafe(32)
+    conn.execute("DELETE FROM account_wait_sessions WHERE expires_at<=now()")
+    conn.execute("""INSERT INTO account_wait_sessions(token_hash,account_id,expires_at)
+        VALUES (%s,%s,now()+interval '2 hours')""", (digest(token), account))
+    response.set_cookie(wait_cookie(), token, max_age=7200, httponly=True,
+                        secure=os.environ["APP_ORIGIN"].startswith("https://"),
+                        samesite="Lax")
+    return response
+
+
+def access_state_response(state, message=None):
+    redirects = {
+        "EMAIL_UNVERIFIED": "/conectare",
+        "PENDING_APPROVAL": "/asteptare",
+        "APPROVED": "/cont#jocuri",
+        "REJECTED": "/contact",
+        "SUSPENDED": "/contact",
+    }
+    messages = {
+        "EMAIL_UNVERIFIED": "Confirmă adresa din email înainte de conectare.",
+        "PENDING_APPROVAL": "Adresa ta este confirmată. Contul așteaptă aprobarea administratorului.",
+        "REJECTED": "Accesul asociat acestui cont nu a fost aprobat.",
+        "SUSPENDED": "Accesul acestui cont este suspendat. Contactează echipa CloudGaming.ro.",
+    }
+    response = jsonify(error=message or messages.get(state, "Contul nu poate fi accesat."),
+                       state=state, redirect=redirects.get(state))
+    response.status_code = 403
+    return response
 
 
 def body():
@@ -117,19 +166,20 @@ def authenticate():
         return
     if request.method in {"POST", "PUT", "PATCH", "DELETE"} and request.headers.get("Origin") != os.environ["APP_ORIGIN"]:
         abort(403, "Origine invalidă")
-    if request.path in {"/", "/cont", "/conectare", "/solicita-acces", "/health", "/api/login", "/api/register", "/api/confirm-email",
+    if request.path in {"/", "/cont", "/conectare", "/solicita-acces", "/creeaza-cont",
+                        "/asteptare", "/verifica-email", "/health", "/api/login", "/api/register", "/api/confirm-email",
                         "/api/resend-email", "/api/password-reset/request", "/api/password-reset/confirm",
-                        "/reseteaza-parola", "/api/catalog-availability", "/api/contact", "/confirma-email", "/termeni",
+                        "/reseteaza-parola", "/api/catalog-availability", "/api/founder-pack", "/api/account-summary", "/api/contact", "/confirma-email", "/termeni",
                         "/confidentialitate", "/cookies", "/contact", "/robots.txt", "/sitemap.xml", "/api/google/start",
                         "/auth/google/callback", "/api/session-invite", "/intrare"} or request.path.startswith("/static/"):
         return
     if public_missing_page():
         return
     with db() as conn:
-        g.account = conn.execute("""SELECT a.id, a.username, a.email, a.admin FROM accounts a
+        g.account = conn.execute("""SELECT a.id, a.username, a.email, a.admin, a.access_state FROM accounts a
             JOIN login_tokens t ON t.account_id=a.id
             WHERE token_hash=%s AND expires_at>now()
-              AND a.access_status='APPROVED'""",
+              AND a.access_state='APPROVED'""",
             (digest(request.cookies.get(login_cookie(), "")),)).fetchone()
     if not g.account:
         abort(401, "Autentificare necesară")
@@ -201,9 +251,9 @@ def catalog_statuses(conn):
 
 @app.template_global("footer_registration_open")
 def application_open():
-    return registration_enabled() or os.environ.get("APP_ORIGIN") in {
-        "https://31.97.46.227", "https://cloudgaming.ro",
-    }
+    if registration_enabled():
+        return True
+    return bool(platform_settings()["beta_registration_mode"])
 
 
 @app.template_global()
@@ -217,14 +267,20 @@ def landing():
     games = []
     capacity = None
     model_counts = {}
+    settings = {**platform_config.DEFAULTS, "updated_at": None}
+    founder = {"enabled": False, "available": 0, "sold": 0, "limit": 100,
+               "hours": 10, "price_amount": 2900, "regular_amount": 4000}
     hardware_order = ("rtx-5080", "rtx-4090", "rtx-4080")
     try:
         with db() as conn:
+            settings = platform_config.load(conn)
             for row in conn.execute(f"SELECT model, count(*) AS count FROM gpu_inventory i WHERE {scheduling.commercial_rig_sql('i')} GROUP BY model"):
                 model = row["model"].removeprefix("NVIDIA GeForce ").removesuffix(" SUPER").lower().replace(" ", "-")
                 model_counts[model] = model_counts.get(model, 0) + row["count"]
             games = public_catalog(conn)
             capacity = catalog_capacity(conn, {})
+            from commerce import founder_status
+            founder = founder_status(conn)
     except (psycopg.Error, KeyError):
         app.logger.warning("Landing catalog is temporarily unavailable")
     specs = {gpu["id"]: gpu for gpu in CATALOG}
@@ -234,7 +290,8 @@ def landing():
                            bookings_enabled=bookings_enabled(), registration_enabled=application_open(),
                            mail_configured=mail_enabled(), google_enabled=google_accounts.enabled(),
                            commercial_payments=accepts_orders(), commercial_sms=os.environ.get("PCG_COMMERCE_SMS")=="1",
-                           package_prices=PACKAGE_PRICES_BANI)
+                           package_prices=PACKAGE_PRICES_BANI, settings=settings,
+                           founder=founder)
 
 
 @app.get("/api/catalog-availability")
@@ -255,32 +312,45 @@ def catalog_availability():
 
 @app.get("/conectare")
 @app.get("/solicita-acces")
+@app.get("/creeaza-cont")
 def account_entry():
-    signup = request.path == "/solicita-acces"
+    signup = request.path in {"/solicita-acces", "/creeaza-cont"}
     if signup and turnstile.site_key() and os.environ["APP_ORIGIN"] != "https://cloudgaming.ro":
-        return redirect("https://cloudgaming.ro/solicita-acces")
+        return redirect("https://cloudgaming.ro/creeaza-cont")
+    settings = platform_settings()
     return render_template("landing-account.html", signup=signup,
                            turnstile_site_key=turnstile.site_key() if signup else "",
-                           registration_enabled=application_open(), terms_version=TERMS_VERSION,
-                           mail_configured=mail_enabled(), google_enabled=google_accounts.enabled())
+                           registration_enabled=settings["beta_registration_mode"] or registration_enabled(),
+                           terms_version=TERMS_VERSION, mail_configured=mail_enabled(),
+                           google_enabled=google_accounts.enabled(), settings=settings)
 
 
 @app.get("/cont")
 def index():
+    founder = {"enabled": False, "available": 0, "sold": 0, "limit": 100,
+               "hours": 10, "price_amount": 2900, "regular_amount": 4000}
+    try:
+        with db() as conn:
+            from commerce import founder_status
+            founder = founder_status(conn)
+    except psycopg.Error:
+        app.logger.warning("Founder Pack status unavailable")
     return render_template("index.html", dashboard=True, catalog=CATALOG, terms_version=TERMS_VERSION,
-                           registration_enabled=registration_enabled() and mail_enabled(), bookings_enabled=bookings_enabled(),
+                           registration_enabled=application_open() and mail_enabled(), bookings_enabled=bookings_enabled(),
                            scheduling_enabled=scheduling.enabled(), public_admin=os.environ.get("PCG_PUBLIC_GATEWAY") == "1", packages=available_packages(),
                            free_hours_limit=PUBLIC_FREE_HOURS,
                            commercial_payments=accepts_orders(),
                            commercial_sms=os.environ.get("PCG_COMMERCE_SMS") == "1",
                            commercial_admin=os.environ.get("PCG_COMMERCE_GAME_ACCESS") == "1",
-                           package_prices=PACKAGE_PRICES_BANI)
+                           package_prices=PACKAGE_PRICES_BANI, settings=platform_settings(),
+                           founder=founder)
 
 
 @app.get("/robots.txt")
 def robots():
     origin, indexable = public_site_origin()
-    blocked = "Disallow: /cont\nDisallow: /gaming/\nDisallow: /api/\nDisallow: /s/\nDisallow: /confirma-email"
+    blocked = ("Disallow: /cont\nDisallow: /gaming/\nDisallow: /api/\nDisallow: /s/\n"
+               "Disallow: /confirma-email\nDisallow: /asteptare\nDisallow: /verifica-email")
     directives = f"{blocked}\nSitemap: {origin}/sitemap.xml" if indexable else "Disallow: /"
     return Response(f"User-agent: *\n{directives}\n", mimetype="text/plain")
 
@@ -288,7 +358,8 @@ def robots():
 @app.get("/sitemap.xml")
 def sitemap():
     origin, indexable = public_site_origin()
-    pages = f"<url><loc>{origin}/</loc></url>" if indexable else ""
+    pages = "".join(f"<url><loc>{origin}{path}</loc></url>"
+                    for path in ("/", "/termeni", "/confidentialitate", "/cookies", "/contact")) if indexable else ""
     return Response(f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{pages}</urlset>',
                     mimetype="application/xml")
 
@@ -305,6 +376,19 @@ def health():
         "alert_monitor_ok": bool(monitor and monitor["fresh"]),
         "alert_monitor_last_seen": monitor["last_seen_at"].isoformat() if monitor else None,
     }
+
+
+@app.get("/api/account-summary")
+def account_summary():
+    with db() as conn:
+        account = conn.execute("""SELECT a.id,a.email,a.admin,a.access_state
+            FROM accounts a JOIN login_tokens t ON t.account_id=a.id
+            WHERE t.token_hash=%s AND t.expires_at>now()
+              AND a.access_state='APPROVED'""",
+            (digest(request.cookies.get(login_cookie(), "")),)).fetchone()
+    response = jsonify(account=account)
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 def public_login_admitted(identifier, scope="login"):
@@ -330,13 +414,15 @@ def login():
     if os.environ.get("PCG_PUBLIC_GATEWAY") == "1" and not public_login_admitted(email):
         abort(429, "Prea multe încercări. Încearcă din nou în câteva minute.")
     with db() as conn:
-        account = conn.execute("""SELECT id,password,email_verified_at,access_status FROM accounts WHERE email=%s FOR SHARE""",
+        account = conn.execute("""SELECT id,password,email_verified_at,access_state FROM accounts WHERE email=%s FOR SHARE""",
                                (email,)).fetchone()
         if not account or not check_password_hash(account["password"], password):
             abort(401, "Date de conectare invalide")
-        if not account["email_verified_at"]:
-            abort(403, "Confirmă adresa din email înainte de conectare.")
-        require_approved_access(conn, account)
+        if account["access_state"] != "APPROVED":
+            response = access_state_response(account["access_state"])
+            if account["access_state"] == "PENDING_APPROVAL":
+                set_wait_session(conn, account["id"], response)
+            return response
         return authenticated_response(conn, account["id"], jsonify(ok=True))
 
 
@@ -362,12 +448,9 @@ def authenticated_response(conn, account, response):
 
 
 def application_message(data):
-    message = data.get("message")
-    if not isinstance(message, str) or not 1 <= len(message.strip()) <= 1000:
-        abort(400, "Scrie un mesaj de maximum 1.000 de caractere pentru administrator.")
     if data.get("terms") != TERMS_VERSION:
         abort(400, "Acceptă versiunea actuală a termenilor.")
-    return message.strip()
+    return None
 
 
 @app.post("/api/register")
@@ -379,17 +462,32 @@ def register():
     if password != data.get("password_confirmation"):
         abort(400, "Parolele trebuie să coincidă.")
     message = application_message(data)
+    settings = platform_settings()
+    phone = normalize_phone(data.get("phone"))
+    if settings["require_phone_number"] and not phone:
+        abort(400, "Introdu un număr de telefon valid, inclusiv prefixul internațional.")
+    if not settings["require_phone_number"]:
+        phone = None
     if not public_login_admitted(email, "application"):
         abort(429, "Prea multe cereri. Încearcă din nou peste câteva minute.")
     turnstile.require_challenge(data,"register")
     with db() as conn:
-        account = conn.execute("""INSERT INTO accounts(username,password,email,terms_version,terms_accepted_at,access_status)
-            VALUES (%s,%s,%s,%s,now(),'PENDING') ON CONFLICT (email) DO NOTHING RETURNING id""",
-            ("email-" + uuid4().hex, generate_password_hash(password), email, TERMS_VERSION)).fetchone()
+        account = conn.execute("""INSERT INTO accounts(
+              username,password,email,phone_number,terms_version,terms_accepted_at,
+              access_state,access_status)
+            VALUES (%s,%s,%s,%s,%s,now(),'EMAIL_UNVERIFIED','PENDING')
+            ON CONFLICT (email) DO NOTHING RETURNING id""",
+            ("email-" + uuid4().hex, generate_password_hash(password), email, phone, TERMS_VERSION)).fetchone()
         if account:
             conn.execute("INSERT INTO account_access_requests(account_id,message) VALUES (%s,%s)",
                          (account["id"], message))
-    return {"ok": True, "email_status": deliver_verification(account, email)}, 202
+        else:
+            abort(409, "Există deja un cont cu această adresă de email.")
+    status = deliver_verification(account, email)
+    response = jsonify(ok=True, redirect="/verifica-email", email_status=status)
+    with db() as conn:
+        set_wait_session(conn, account["id"], response)
+    return response, 202
 
 
 def deliver_verification(account, email):
@@ -414,6 +512,8 @@ def google_start():
         abort(404)
     data = body()
     signup = data.get("signup") is True
+    if signup:
+        abort(400, "Creează contul cu formularul de înregistrare pentru a furniza datele necesare.")
     if signup and not application_open():
         abort(403, "Înscrierea este închisă.")
     message = application_message(data) if signup else None
@@ -479,46 +579,163 @@ def google_callback():
                          (identity["account_id"], attempt["message"]))
             enqueue_access_notification(conn, identity["account_id"])
         account = identity["account_id"]
-        access_status = conn.execute("SELECT access_status FROM accounts WHERE id=%s",
-                                     (account,)).fetchone()["access_status"]
-        if access_status != "APPROVED":
-            return finish("Adresa ta a fost confirmată prin Google. Contul tău îl așteaptă pe administrator, iar după aprobare vei primi un email și vei avea acces complet.")
+        access_state = conn.execute("SELECT access_state FROM accounts WHERE id=%s",
+                                    (account,)).fetchone()["access_state"]
+        if access_state != "APPROVED":
+            response = finish(None, "/asteptare") if access_state == "PENDING_APPROVAL" else access_state_response(access_state)
+            if access_state == "PENDING_APPROVAL":
+                set_wait_session(conn, account, response)
+            return response
         return finish(None, "/cont#jocuri", conn, account)
 
 
 @app.get("/api/access-review")
 def access_review():
+    selected = request.args.get("state", "")
+    if selected not in {"EMAIL_UNVERIFIED", "PENDING_APPROVAL", "APPROVED", "REJECTED", "SUSPENDED"}:
+        selected = None
     with db() as conn:
         if not g.account["admin"]:
             abort(403, "Nu ai dreptul să verifici cereri de acces.")
-        query = request.args.get("q", "").strip().lower()
-        limit = min(max(request.args.get("limit", 100, type=int), 1), 200)
-        offset = max(request.args.get("offset", 0, type=int), 0)
-        return jsonify(conn.execute("""SELECT a.id,a.email,a.access_status,
-            coalesce(r.message,'Cont existent fără cerere de acces') AS message,
-            coalesce(r.requested_at,now()) AS requested_at,
-            a.email_verified_at IS NOT NULL AS verified
-            FROM accounts a LEFT JOIN account_access_requests r ON r.account_id=a.id
-            WHERE a.access_status='PENDING'
-              AND (%s='' OR lower(coalesce(a.email,'')) LIKE %s
-                   OR lower(coalesce(r.message,'')) LIKE %s)
-            ORDER BY verified DESC,r.requested_at NULLS LAST,a.id
-            LIMIT %s OFFSET %s""",
-            (query, f"%{query}%", f"%{query}%", limit, offset)).fetchall())
+        counts = conn.execute("""SELECT
+            count(*) FILTER (WHERE access_state='EMAIL_UNVERIFIED') AS email_unverified,
+            count(*) FILTER (WHERE access_state='PENDING_APPROVAL') AS pending_approval,
+            count(*) FILTER (WHERE access_state='APPROVED') AS approved,
+            count(*) FILTER (WHERE access_state='REJECTED') AS rejected,
+            count(*) FILTER (WHERE access_state='SUSPENDED') AS suspended
+            FROM accounts WHERE NOT admin""").fetchone()
+        rows = conn.execute("""SELECT a.id,a.email,a.phone_number,a.created_at,
+              a.access_state,a.access_updated_at,a.email_verified_at,
+              a.rejection_reason,a.suspension_reason,
+              r.requested_at,r.approved_at AS request_approved_at,
+              n.sent_at AS approval_email_sent_at,n.attempts AS approval_email_attempts,
+              CASE WHEN n.sent_at IS NOT NULL THEN 'SENT'
+                   WHEN n.account_id IS NOT NULL THEN 'PENDING' ELSE NULL END AS approval_email_state
+            FROM accounts a
+            LEFT JOIN account_access_requests r ON r.account_id=a.id
+            LEFT JOIN account_approved_notifications n ON n.account_id=a.id
+            WHERE NOT a.admin AND (%s::text IS NULL OR a.access_state=%s)
+            ORDER BY CASE a.access_state
+                WHEN 'PENDING_APPROVAL' THEN 0 WHEN 'EMAIL_UNVERIFIED' THEN 1
+                WHEN 'APPROVED' THEN 2 WHEN 'REJECTED' THEN 3 ELSE 4 END,
+                COALESCE(r.requested_at,a.created_at) DESC LIMIT 200""",
+            (selected, selected)).fetchall()
+        return jsonify(counts=counts, requests=rows, selected=selected)
 
 
 @app.post("/api/access-review/<int:account>/approve")
 def approve_access(account):
+    return review_account(account, "APPROVE")
+
+
+@app.post("/api/access-review/<int:account>/reject")
+def reject_access(account):
+    return review_account(account, "REJECT", body().get("reason"))
+
+
+@app.post("/api/access-review/<int:account>/suspend")
+def suspend_access(account):
+    return review_account(account, "SUSPEND", body().get("reason"))
+
+
+@app.post("/api/access-review/<int:account>/restore")
+def restore_access(account):
+    return review_account(account, "RESTORE")
+
+
+@app.post("/api/access-review/<int:account>/resend")
+def resend_access_email(account):
+    return review_account(account, "RESEND_APPROVAL_EMAIL")
+
+
+def review_account(account, action, reason=None):
     if not 1 <= account < 2**63:
         abort(400, "Cont invalid.")
+    if not g.account["admin"]:
+        abort(403, "Nu ai dreptul să modifici cereri de acces.")
+    reason = reason.strip()[:500] if isinstance(reason, str) and reason.strip() else None
     with db() as conn:
-        if not g.account["admin"]:
-            abort(403, "Nu ai dreptul să aprobi cereri de acces.")
-        approved = approve_accounts(conn, [account], g.account["id"])
-        row = approved[0] if approved else None
+        row = conn.execute("""SELECT id,email,email_verified_at,access_state,access_status
+            FROM accounts WHERE id=%s AND NOT admin FOR UPDATE""", (account,)).fetchone()
         if not row:
-            abort(409, "Cererea nu există sau adresa de email nu a fost confirmată.")
-    return {"ok": True}
+            abort(404, "Contul nu există.")
+        state, legacy = row["access_state"], row["access_status"]
+        if action == "APPROVE":
+            if not row["email_verified_at"]:
+                abort(409, "Adresa de email nu este confirmată.")
+            if state not in {"PENDING_APPROVAL", "APPROVED"}:
+                abort(409, "Doar conturile cu email confirmat și în așteptare pot fi aprobate.")
+            if state != "APPROVED":
+                conn.execute("""UPDATE accounts SET access_state='APPROVED',access_status='APPROVED',
+                    access_updated_at=now(),approved_at=coalesce(approved_at,now()),
+                    approved_by=%s,access_decided_at=now(),access_decided_by=%s,
+                    access_reason='Aprobat de administrator',
+                    rejected_at=NULL,rejected_by=NULL,rejection_reason=NULL,
+                    suspended_at=NULL,suspended_by=NULL,suspension_reason=NULL WHERE id=%s""",
+                    (g.account["id"], g.account["id"], account))
+                conn.execute("""INSERT INTO account_access_status_audit
+                    (account_id,previous_status,status,reason,decided_by)
+                    VALUES (%s,%s,'APPROVED','Aprobat de administrator',%s)""",
+                    (account, legacy, g.account["id"]))
+                conn.execute("""UPDATE account_access_requests SET approved_at=coalesce(approved_at,now()),
+                    approved_by=coalesce(approved_by,%s),updated_at=now() WHERE account_id=%s""",
+                    (g.account["id"], account))
+            enqueue_approval_notification(conn, account)
+        elif action == "REJECT":
+            conn.execute("""UPDATE accounts SET access_state='REJECTED',access_status='REJECTED',
+                access_updated_at=now(),rejected_at=now(),rejected_by=%s,rejection_reason=%s,
+                access_decided_at=now(),access_decided_by=%s,access_reason=%s,
+                approved_at=NULL,approved_by=NULL,suspended_at=NULL,suspended_by=NULL,
+                suspension_reason=NULL WHERE id=%s""",
+                (g.account["id"], reason, g.account["id"], reason, account))
+            conn.execute("""UPDATE account_access_requests SET rejected_at=now(),rejected_by=%s,
+                rejection_reason=%s,updated_at=now() WHERE account_id=%s""",
+                (g.account["id"], reason, account))
+        elif action == "SUSPEND":
+            if state != "APPROVED":
+                abort(409, "Poți suspenda doar un cont aprobat.")
+            conn.execute("""UPDATE accounts SET access_state='SUSPENDED',access_status='SUSPENDED',
+                access_updated_at=now(),suspended_at=now(),suspended_by=%s,suspension_reason=%s,
+                access_decided_at=now(),access_decided_by=%s,access_reason=%s WHERE id=%s""",
+                (g.account["id"], reason, g.account["id"], reason, account))
+            conn.execute("DELETE FROM login_tokens WHERE account_id=%s", (account,))
+        elif action == "RESTORE":
+            if state != "SUSPENDED":
+                abort(409, "Contul nu este suspendat.")
+            conn.execute("""UPDATE accounts SET access_state='APPROVED',access_status='APPROVED',
+                access_updated_at=now(),suspended_at=NULL,suspended_by=NULL,suspension_reason=NULL
+                WHERE id=%s""", (account,))
+        elif action == "RESEND_APPROVAL_EMAIL":
+            if state != "APPROVED":
+                abort(409, "Emailul de acceptare se poate retrimite doar unui cont aprobat.")
+            conn.execute("""INSERT INTO account_approved_notifications(account_id,next_attempt_at)
+                VALUES (%s,now()) ON CONFLICT (account_id) DO UPDATE SET
+                  sent_at=NULL,attempts=0,next_attempt_at=now()""", (account,))
+        else:
+            abort(400, "Acțiune administrativă invalidă.")
+        conn.execute("""INSERT INTO account_admin_audit(account_id,actor_account_id,action,detail)
+            VALUES (%s,%s,%s,%s)""", (account, g.account["id"], action, Jsonb({"reason": reason})))
+    return {"ok": True, "state": "APPROVED" if action in {"APPROVE", "RESTORE"} else
+            "REJECTED" if action == "REJECT" else "SUSPENDED" if action == "SUSPEND" else "APPROVED",
+            "email_state": "queued" if action in {"APPROVE", "RESEND_APPROVAL_EMAIL"} else None}
+
+
+@app.get("/api/admin/access-settings")
+def access_settings():
+    with db() as conn:
+        return jsonify(platform_config.load(conn))
+
+
+@app.post("/api/admin/access-settings")
+def update_access_settings():
+    with db() as conn:
+        before = platform_config.load(conn)
+        try:
+            row = platform_config.update(conn, g.account["id"], body())
+        except ValueError as exc:
+            abort(400, str(exc))
+        platform_config.audit(conn, g.account["id"], before, dict(row))
+        return jsonify(platform_config.load(conn))
 
 
 @app.post("/api/access-review/approve")
@@ -549,13 +766,14 @@ def account_history(account):
 
 def approve_accounts(conn, accounts, administrator):
     placeholders = ",".join(["%s"] * len(accounts))
-    rows = conn.execute(f"""SELECT a.id,a.access_status FROM accounts a
+    rows = conn.execute(f"""SELECT a.id,a.access_status,a.access_state FROM accounts a
         LEFT JOIN account_access_requests r ON r.account_id=a.id
-        WHERE a.id IN ({placeholders}) AND a.access_status='PENDING'
+        WHERE a.id IN ({placeholders}) AND a.access_state='PENDING_APPROVAL'
           AND a.email_verified_at IS NOT NULL FOR UPDATE OF a""", accounts).fetchall()
     approved = []
     for row in rows:
-        conn.execute("""UPDATE accounts SET access_status='APPROVED',access_decided_at=clock_timestamp(),
+        conn.execute("""UPDATE accounts SET access_status='APPROVED',access_state='APPROVED',
+            access_decided_at=clock_timestamp(),access_updated_at=clock_timestamp(),
             access_decided_by=%s,access_reason='Aprobat de administrator' WHERE id=%s""",
             (administrator, row["id"]))
         conn.execute("""UPDATE account_access_requests SET approved_at=coalesce(approved_at,clock_timestamp()),
@@ -604,30 +822,37 @@ def resend_email():
 @app.post("/api/confirm-email")
 def confirm_email():
     data = body()
-    token, password = data.get("token"), data.get("password")
-    if not isinstance(password, str) or not 12 <= len(password) <= 128:
-        abort(400, "Introdu parola aleasă la crearea contului.")
+    token = data.get("token")
     if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
         abort(400, "Link invalid sau expirat.")
     with db() as conn:
-        record = conn.execute("""SELECT a.id,a.password FROM accounts a JOIN account_email_verifications v ON v.account_id=a.id
+        settings = platform_config.load(conn)
+        record = conn.execute("""SELECT a.id,a.password,a.access_status FROM accounts a JOIN account_email_verifications v ON v.account_id=a.id
             WHERE v.token_hash=%s AND v.expires_at>now() AND a.email_verified_at IS NULL FOR UPDATE OF a""",
             (digest(token),)).fetchone()
-        if not record or not check_password_hash(record["password"], password):
-            abort(400, "Link invalid sau expirat ori parolă incorectă.")
+        if not record:
+            abort(400, "Link invalid sau expirat. Cere un email nou din pagina de confirmare.")
         if not conn.execute("""DELETE FROM account_email_verifications
             WHERE account_id=%s AND token_hash=%s AND expires_at>now() RETURNING account_id""",
             (record["id"], digest(token))).fetchone():
             abort(400, "Link invalid sau expirat.")
-        conn.execute("UPDATE accounts SET email_verified_at=now() WHERE id=%s", (record["id"],))
-        access_status = conn.execute("SELECT access_status FROM accounts WHERE id=%s",
-                                     (record["id"],)).fetchone()["access_status"]
-        pending = access_status == "PENDING"
+        state = "PENDING_APPROVAL" if settings["require_manual_approval"] else "APPROVED"
+        legacy = "PENDING" if state == "PENDING_APPROVAL" else "APPROVED"
+        conn.execute("""UPDATE accounts SET email_verified_at=now(),access_state=%s,
+            access_status=%s,access_updated_at=now(),
+            approved_at=CASE WHEN %s='APPROVED' THEN now() ELSE approved_at END,
+            access_decided_at=CASE WHEN %s='APPROVED' THEN now() ELSE access_decided_at END
+            WHERE id=%s""", (state, legacy, state, state, record["id"]))
+        pending = state == "PENDING_APPROVAL"
         if pending:
             enqueue_access_notification(conn, record["id"])
-        elif access_status == "APPROVED":
+        else:
             enqueue_approval_notification(conn, record["id"])
-    return {"ok": True, "pending_approval": bool(pending)}
+    response = jsonify(ok=True, pending_approval=bool(pending),
+                       redirect="/asteptare" if pending else "/cont#jocuri")
+    with db() as conn:
+        set_wait_session(conn, record["id"], response)
+    return response
 
 
 @app.get("/reseteaza-parola")
@@ -688,9 +913,47 @@ def confirm_password_reset():
     return {"ok": True}
 
 
+def wait_account():
+    token = request.cookies.get(wait_cookie(), "")
+    if not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        return None
+    with db() as conn:
+        return conn.execute("""SELECT a.id,a.email,a.access_state
+            FROM account_wait_sessions w JOIN accounts a ON a.id=w.account_id
+            WHERE w.token_hash=%s AND w.expires_at>now()""", (digest(token),)).fetchone()
+
+
+@app.get("/verifica-email")
+def verify_email_page():
+    account = wait_account()
+    response = app.make_response(render_template("account-lifecycle.html", page="verify",
+        account=account, email=account["email"] if account else None))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/asteptare")
+def approval_waiting_page():
+    account = wait_account()
+    if account and account["access_state"] == "APPROVED":
+        return redirect("/cont#jocuri", 303)
+    response = app.make_response(render_template("account-lifecycle.html", page="waiting",
+        account=account, email=account["email"] if account else None))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
 @app.get("/confirma-email")
 def confirm_page():
-    response = app.make_response(render_template("public.html", page="confirm"))
+    token = request.args.get("token", "")
+    status = "invalid"
+    if re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        with db() as conn:
+            if conn.execute("""SELECT 1 FROM account_email_verifications
+                WHERE token_hash=%s AND expires_at>now()""", (digest(token),)).fetchone():
+                status = "ready"
+    response = app.make_response(render_template("account-lifecycle.html", page="confirm",
+        token=token, confirm_status=status))
     response.headers["Cache-Control"] = "no-store"
     return response
 
@@ -703,9 +966,11 @@ def public_page():
     contact_page = request.path == "/contact"
     if contact_page and turnstile.site_key() and os.environ["APP_ORIGIN"] != "https://cloudgaming.ro":
         return redirect("https://cloudgaming.ro/contact")
+    origin, indexable = public_site_origin()
     return render_template("public.html", page=request.path[1:], terms_version=TERMS_VERSION,
                            turnstile_site_key=turnstile.site_key() if contact_page else "",
-                           commercial_payments=accepts_orders())
+                           commercial_payments=accepts_orders(),
+                           public_origin=origin, indexable=indexable)
 
 
 @app.post("/api/contact")
@@ -799,7 +1064,17 @@ def profile():
                 (s.ready_at IS NOT NULL OR (s.state='COMPLETED'
                  AND s.start_request_payload->>'windows_mode'='setup'))
             LIMIT 1""", (g.account["id"], game_vault.APP_ID)).fetchone() if steam_setup else None
-        return {"id": g.account["id"], "email": g.account["email"], "admin": g.account["admin"],
+        phone = conn.execute("SELECT phone_number FROM accounts WHERE id=%s",
+                             (g.account["id"],)).fetchone()["phone_number"]
+        try:
+            founding = conn.execute("""SELECT slot_no,awarded_at FROM founder_pack_awards
+                WHERE account_id=%s AND revoked_at IS NULL""", (g.account["id"],)).fetchone()
+        except psycopg.errors.UndefinedTable:
+            conn.rollback()
+            founding = None
+        return {"id": g.account["id"], "email": g.account["email"], "phone": phone,
+                "admin": g.account["admin"], "founding_member": bool(founding),
+                "founding_member_since": founding["awarded_at"] if founding else None,
                 "seconds": seconds, "bookable_seconds": bookable, "packages": available_packages(),
                 "free_package_remaining": public_free_remaining(conn, g.account["id"]),
                 "gpu_available": gpu_available(conn), "performance_available": compute_performance_available(conn),
@@ -1126,14 +1401,14 @@ def consume_session_invite():
         abort(404, "Linkul de sesiune nu este valid.")
     with db() as conn:
         invite = conn.execute("""SELECT i.game_app_id,i.rig,i.gpu,i.duration_seconds,
-                a.id AS account_id,a.email_verified_at,a.access_status
+                a.id AS account_id,a.email_verified_at,a.access_state
             FROM session_invites i JOIN accounts a ON a.id=i.account_id
             WHERE i.token_hash=%s AND i.consumed_at IS NULL
               AND i.expires_at>clock_timestamp() FOR UPDATE OF i,a""",
             (digest(token),)).fetchone()
         if not invite:
             abort(404, "Linkul de sesiune a expirat sau a fost folosit.")
-        if not invite["email_verified_at"] or invite["access_status"] != "APPROVED":
+        if not invite["email_verified_at"] or invite["access_state"] != "APPROVED":
             abort(403, "Contul CloudGaming nu este încă activ.")
         conn.execute("""UPDATE session_invites SET consumed_at=clock_timestamp()
             WHERE token_hash=%s""", (digest(token),))
@@ -2293,7 +2568,7 @@ def create_account():
     if password != data.get("password_confirmation"):
         abort(400, "Parolele trebuie să coincidă.")
     with db() as conn:
-        account = conn.execute("""INSERT INTO accounts(username,password,email) VALUES (%s,%s,%s)
+        account = conn.execute("""INSERT INTO accounts(username,password,email,access_state) VALUES (%s,%s,%s,'APPROVED')
             ON CONFLICT (email) DO NOTHING RETURNING id""",
             ("email-" + uuid4().hex, generate_password_hash(password), email)).fetchone()
         if not account:

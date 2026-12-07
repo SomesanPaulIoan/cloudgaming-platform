@@ -6,40 +6,43 @@
 <meta name="description" content="Joacă din browser pe un PC cu placă video RTX dedicată. Alege jocul, placa video și timpul de joc.">
 <title>Contul meu · CloudGaming.ro</title>
 <meta name="robots" content="noindex">
-<link rel="icon" href="/static/art/cloudgaming-icon-green.png" type="image/png" sizes="64x64">
+<link rel="icon" href="/static/art/cloudgaming-2027.png" type="image/png">
 <link rel="stylesheet" href="/static/main.css?v=palette-2027">
 <link rel="stylesheet" href="/static/workspace.css?v=library-art-1">
 <link rel="stylesheet" href="/static/pricing.css?v=palette-2027">
+<link rel="stylesheet" href="/static/storefront.css?v=2027-12-07-1">
 <script defer src="/static/session-state.js"></script>
 <script defer src="/static/main.js?v={{ main_js_version }}"></script>
 {% if commercial_payments or commercial_sms or commercial_admin %}<script defer src="/static/commerce.js?v=invoice-tab-1"></script>{% endif %}
 <link rel="stylesheet" href="/static/footer.css?v=palette-2027">
 <link rel="stylesheet" href="/static/platform-2027.css?v=1">
+<link rel="stylesheet" href="/static/dashboard-2027.css?v=2027-12-07-1">
 </head>
-<body class="workspace workspace-account" data-dashboard="1">
+<body class="storefront workspace workspace-account" data-dashboard="1">
 <a class="skip-link" href="#content">Sari la conținut</a>
-<header class="site-header">
-  <div class="header-inner">
-    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span><span>CloudGaming<span class="brand-suffix">.ro</span></span></a>
+<header class="cg-app-header">
+  <div class="cg-app-header-inner">
+    <a class="cg-brand" href="/" aria-label="CloudGaming.ro"><span class="cg-logo" aria-hidden="true"><i></i></span><span>CloudGaming<span>.ro</span></span></a>
     <nav id="app-nav" aria-label="Contul CloudGaming.ro" hidden>
       <div class="workspace-nav-primary">
-        <a href="#jocuri" data-view="jocuri">Bibliotecă</a>
-        <a href="#rezervari" data-view="rezervari">Rezervări</a>
+        <a href="#jocuri" data-view="jocuri">Biblioteca de jocuri</a>
         <a href="#ore" data-view="ore">Timp de joc</a>
+        <a href="#rezervari" data-view="rezervari">Rezervările mele</a>
+        <a href="#istoric" data-view="istoric">Istoric</a>
       </div>
       <div class="workspace-nav-account">
+        <span id="founding-badge" class="founding-badge" hidden>Founding Member</span>
         <a class="balance-link" href="#ore" aria-label="Vezi timpul de joc"><span class="balance-dot" aria-hidden="true"></span><span id="balance">—</span></a>
         <details class="account-menu" id="account-menu">
-          <summary class="button button-quiet">Cont</summary>
+          <summary class="button button-quiet">Contul meu</summary>
           <div class="surface account-menu-items">
             <p id="name" class="muted"></p>
             <a id="steam-settings-nav" href="#setari" data-view="setari" hidden>Setări Steam</a>
             <a href="#salvari" data-view="salvari">Salvările mele</a>
-            <a href="#istoric" data-view="istoric">Istoric sesiuni</a>
             <a href="#riguri" data-view="riguri">Plăci video</a>
             <a id="v2-library-nav" href="/qa/catalog" hidden>Biblioteca Steam</a>
             <a id="admin-nav" href="#administrare" data-view="administrare" hidden>Administrare</a>
-            <a href="/contact">Ajutor și contact</a>
+            <a href="/contact">Suport</a>
             <button class="button button-quiet" id="logout" type="button">Ieși din cont</button>
           </div>
         </details>
@@ -211,7 +214,10 @@
           <label for="game-gpu">Model placă video</label>
           <select id="game-gpu" aria-describedby="game-availability"></select>
           {% if scheduling_enabled %}</details>{% endif %}
-          <button id="start-game" type="button" class="button button-primary" disabled>Joacă <span aria-hidden="true">→</span></button>
+          <div class="game-primary-actions">
+            <button id="start-game" type="button" class="button button-primary" disabled>Joacă acum <span aria-hidden="true">→</span></button>
+            <a class="button button-quiet" href="#rezervari" id="reserve-game">Rezervă</a>
+          </div>
           <a href="#ore" id="game-add-time" hidden>Vezi timpul de joc →</a>
           <button id="waitlist-join" type="button" class="button button-quiet" hidden>Intră în lista de așteptare</button>
           <button id="waitlist-leave" type="button" class="button button-quiet" hidden>Renunță la listă</button>
@@ -270,20 +276,40 @@
         </form>
         <p id="alert-policy-message" class="form-message" role="status"></p>
       </section>
-      <section class="surface history-card"><h2>Cereri de acces</h2>
-        <p class="muted">Poți activa un cont după ce solicitantul își confirmă adresa.</p>
-        <div class="admin-grid">
-          <label>Filtrează după email sau mesaj<input id="access-review-search" type="search" maxlength="120" placeholder="Exemplu: nume@exemplu.ro"></label>
-          <button class="button button-primary" id="access-review-bulk" type="button">Activează selecția</button>
+      <section class="surface access-admin" aria-labelledby="access-admin-title">
+        <header class="access-admin-header">
+          <div><p class="eyebrow">Controlul accesului</p><h2 id="access-admin-title">Cereri de acces</h2><p class="muted">Emailul trebuie confirmat înainte de aprobare.</p></div>
+          <div class="access-counts" id="access-review-count" role="status"></div>
+        </header>
+        <div class="access-filter" role="group" aria-label="Filtrează conturile">
+          <button type="button" data-access-filter="" aria-pressed="true">Toate</button>
+          <button type="button" data-access-filter="EMAIL_UNVERIFIED" aria-pressed="false">Email neconfirmat</button>
+          <button type="button" data-access-filter="PENDING_APPROVAL" aria-pressed="false">În așteptare</button>
+          <button type="button" data-access-filter="APPROVED" aria-pressed="false">Aprobate</button>
+          <button type="button" data-access-filter="REJECTED" aria-pressed="false">Respinse</button>
+          <button type="button" data-access-filter="SUSPENDED" aria-pressed="false">Suspendate</button>
         </div>
-        <p id="access-review-count" class="muted" role="status"></p>
-        <div class="library-toolbar">
-          <button class="button button-quiet" id="access-review-prev" type="button" disabled>Pagina anterioară</button>
-          <button class="button button-quiet" id="access-review-next" type="button" disabled>Pagina următoare</button>
-        </div>
-        <ul id="access-requests" class="data-list"></ul>
-        <p id="access-review-message" role="status"></p>
+        <div id="access-requests" class="access-table" aria-live="polite"></div>
+        <p id="access-review-message" class="form-message" role="status"></p>
       </section>
+      <section class="surface access-settings" aria-labelledby="access-settings-title">
+        <div><p class="eyebrow">Configurație persistentă</p><h2 id="access-settings-title">Modul de înregistrare</h2><p class="muted">Schimbările sunt auditate. Dezactivarea beta nu aprobă automat conturile existente.</p></div>
+        <form id="access-settings-form">
+          <label class="switch-row"><span><strong>Mod înregistrare beta</strong><small>Arată explicațiile și păstrează fluxul de acces anticipat.</small></span><input type="checkbox" name="beta_registration_mode" {% if settings.beta_registration_mode %}checked{% endif %}></label>
+          <label class="switch-row"><span><strong>Telefon obligatoriu</strong><small>Numărul este necesar la crearea contului.</small></span><input type="checkbox" name="require_phone_number" {% if settings.require_phone_number %}checked{% endif %}></label>
+          <label class="switch-row"><span><strong>Aprobare manuală</strong><small>Noile conturi confirmate intră în coadă pentru administrator.</small></span><input type="checkbox" name="require_manual_approval" {% if settings.require_manual_approval %}checked{% endif %}></label>
+          <label class="switch-row"><span><strong>Contact pentru feedback</strong><small>Afișează scopul telefonului în formularul de înregistrare.</small></span><input type="checkbox" name="enable_feedback_contact" {% if settings.enable_feedback_contact %}checked{% endif %}></label>
+          <button class="button button-primary" type="submit">Salvează setările</button>
+          <p id="access-settings-message" class="form-message" role="status"></p>
+        </form>
+      </section>
+      {% if commercial_admin %}
+      <section class="surface founder-admin" aria-labelledby="founder-admin-title">
+        <header><div><p class="eyebrow">Ofertă comercială</p><h2 id="founder-admin-title">Founder Pack</h2></div><label class="switch-inline"><input id="founder-enabled" type="checkbox"> Oferta este activă</label></header>
+        <div id="founder-admin-summary" class="founder-admin-summary"></div>
+        <div id="founder-members" class="access-table"></div>
+      </section>
+      {% endif %}
       {% if not public_admin %}
       <div id="admin-tools" hidden>
       {% if commercial_admin %}

@@ -1,78 +1,30 @@
-{% set groups = [
-  ('start', 'Începe aici', [
-    ('Ce este CloudGaming.ro?', 'CloudGaming.ro îți oferă acces la un PC de gaming găzduit în cloud. Jocul rulează pe infrastructura noastră NVIDIA RTX, iar browserul tău redă imaginea și sunetul și trimite comenzile către sesiune.'),
-    ('Cum încep să mă joc?', 'Solicită acces și confirmă adresa de email. După ce un administrator îți aprobă cererea și contul primește acces la jocuri, intră în bibliotecă, alege un titlu și pornește o sesiune cu soldul disponibil.'),
-    ('Trebuie să fac o rezervare?', 'Poți porni direct din bibliotecă dacă ai acces la jocuri, sold și o placă eligibilă disponibilă. Rezervarea este opțională și îți permite să alegi un interval viitor, dacă ai acces la această opțiune.'),
-    ('Ce fac dacă toate configurațiile sunt ocupate?', 'Verifică dacă jocul ales este disponibil pe altă configurație sau revino mai târziu. Dacă ai acces la rezervări, poți verifica un interval viitor. Platforma verifică disponibilitatea când pornești sau confirmi rezervarea.')
-  ]),
-  ('games', 'Jocuri și Steam', [
-    ('Pot folosi propriul cont Steam?', 'Da. Pentru titlurile compatibile, te conectezi la Steam în sesiunea de joc cu propriul cont și folosești drepturile de acces asociate acestuia. Unele jocuri cer și un cont la editor.'),
-    ('Jocurile sunt incluse în prețul pachetului?', 'Prețurile afișate pentru pachete se referă la timpul de utilizare al PC-ului din cloud. Pentru un joc cu plată ai nevoie de propria licență. Jocurile gratuite sunt supuse regulilor lor de acces și compatibilității cu platforma.'),
-    ('Trebuie să instalez jocurile pe dispozitivul meu?', 'Titlurile pregătite în catalog se lansează pe server. Pe dispozitivul tău folosești browserul și te autentifici în sesiune când jocul sau launcherul o cere.'),
-    ('Pot juca orice joc de pe Steam?', 'Verifică titlurile din biblioteca CloudGaming.ro. Compatibilitatea depinde de joc, launcher și sistemul anti-cheat. Faptul că deții un joc pe Steam nu garantează că îl poți porni pe platformă.'),
-    ('Se păstrează progresul și salvările?', 'Dacă jocul acceptă Steam Cloud sau serviciul de sincronizare al editorului, progresul poate fi sincronizat prin contul tău, dacă opțiunea este activată. CloudGaming.ro sincronizează salvări pentru GTA V Enhanced în sesiunile compatibile. Pentru celelalte jocuri, verifică opțiunile afișate și închide jocul normal după salvare.')
-  ]),
-  ('performance', 'Performanță și dispozitive', [
-    ('Am nevoie de un calculator performant?', 'Jocul rulează pe server. Dispozitivul tău are nevoie de un browser compatibil, de o conexiune stabilă și de suficientă putere pentru a reda fluxul video.'),
-    ('Pot juca de pe MacBook?', 'Da. Am testat playerul în Chrome pe macOS, cu imagine, sunet, tastatură și mouse. Jocul rulează pe server, așa că nu are nevoie de o versiune pentru macOS. Experiența depinde de dispozitiv, browser și conexiune.'),
-    ('Ce plăci video pot folosi?', 'Platforma listează configurații cu NVIDIA RTX 4080, RTX 4090 și RTX 5080. Pentru jocul ales, biblioteca afișează opțiunile compatibile și disponibile la acel moment.'),
-    ('Ce conexiune la internet îmi trebuie?', 'Folosește o conexiune stabilă. Ethernet este o alegere bună, iar Wi-Fi de 5 GHz poate funcționa bine dacă semnalul este puternic. Calitatea depinde de rezoluție, latență și pierderile de pachete, pe lângă viteza de transfer.'),
-    ('Pot utiliza mouse, tastatură sau controller?', 'Playerul acceptă mouse și tastatură în browser. Compatibilitatea unui controller depinde de model, browser și joc. Nu toate combinațiile au fost validate.'),
-    ('Există întârziere între comandă și imagine?', 'Da. Comanda ajunge la server, iar imaginea rezultată este transmisă înapoi. Întârzierea variază cu distanța față de server, rețeaua și setările de streaming.')
-  ]),
-  ('billing', 'Pachete și rezervări', [
-    ('Cum funcționează pachetele de ore?', 'Pachetele adaugă timp în soldul contului. Secțiunea Prețuri afișează tarifele oficiale. În cont, la Timp de joc, poți consulta soldul și opțiunile de creditare disponibile. ' ~ (' Plățile online sunt momentan indisponibile.' if not commercial_payments else '')),
-    ('Care este diferența dintre „Joacă acum” și o rezervare?', '„Joacă acum” pornește o sesiune când găsești o configurație compatibilă liberă. Cu o rezervare alegi în avans placa și intervalul. În ambele cazuri ai nevoie de sold suficient.'),
-    ('Cum se consumă orele din cont?', 'Pentru „Joacă acum”, timpul se calculează în secunde din momentul în care sesiunea este pregătită până la oprire sau până la limita aplicabilă. Pentru o rezervare, întregul interval se scade la confirmare, inclusiv timpul nefolosit. Sesiunea rezervată nu este debitată a doua oară.'),
-    ('Pot prelungi sau încheia o sesiune?', 'Poți încheia sesiunea din player. Într-o sesiune fără rezervare, folosește opțiunea de adăugare a timpului, dacă apare. O rezervare apropiată poate limita durata sesiunii chiar dacă mai ai sold. O sesiune rezervată se încheie la sfârșitul intervalului stabilit.')
-  ]),
-  ('support', 'Sesiuni și suport', [
-    ('Ce se întâmplă dacă pierd conexiunea?', 'În mod obișnuit, ai până la cinci minute să revii din cont, în limita soldului și a rezervărilor. Timpul continuă să curgă în fereastra de reconectare pentru sesiunile pornite imediat. Dacă fereastra expiră, sesiunea se încheie.'),
-    ('Ce fac dacă un joc nu pornește?', 'Verifică dacă titlul este în bibliotecă și dacă ai drept de acces în contul Steam sau al editorului. Dacă problema persistă, trimite-ne numele jocului, ora aproximativă și mesajul afișat în player.'),
-    ('Cum contactez echipa CloudGaming.ro?', 'Folosește formularul de contact de mai jos. Spune-ne ce s-a întâmplat, când a apărut problema și ce joc sau configurație foloseai. Păstrează parolele și codurile de confirmare pentru tine.')
-  ])
+{% set questions = [
+  ('Ce este CloudGaming.ro?', 'CloudGaming.ro îți permite să joci jocuri de PC direct din browser. Jocul rulează pe infrastructura noastră, iar imaginea și sunetul sunt transmise pe dispozitivul tău.'),
+  ('Am nevoie de un calculator performant?', 'Nu. Ai nevoie de un dispozitiv capabil să redea fluent transmisia video, de un browser compatibil și de o conexiune stabilă la internet.'),
+  ('Pot juca de pe MacBook?', 'Da, folosind un browser compatibil. Jocul rulează pe serverele noastre, nu direct pe MacBook.'),
+  ('Trebuie să cumpăr jocurile?', 'Jocurile free-to-play pot fi accesate fără achiziționarea unei licențe personale. Pentru jocurile cu plată trebuie să deții jocul în contul Steam sau în contul compatibil necesar.'),
+  ('Trebuie să instalez jocurile?', 'Nu pe dispozitivul tău. Jocurile disponibile în catalog sunt pregătite pe infrastructura noastră.'),
+  ('Ce conexiune la internet îmi trebuie?', 'O conexiune stabilă, cu latență redusă. Recomandăm Ethernet sau Wi-Fi de 5 GHz cu semnal bun.'),
+  ('Trebuie să fac o rezervare?', 'Nu. Poți începe imediat dacă există o configurație compatibilă disponibilă. Rezervarea îți permite să alegi în avans un interval.'),
+  ('Se păstrează progresul meu?', 'Pentru jocurile care acceptă sincronizarea progresului, salvările pot fi păstrate prin contul personal sau prin mecanismele compatibile ale platformei.'),
+  ('Cum funcționează pachetele de ore?', 'Cumperi un pachet, iar timpul este adăugat în soldul contului. Îl folosești atunci când pornești sau rezervi o sesiune, conform regulilor platformei.'),
+  ('Pot testa platforma gratuit?', 'Da. Utilizatorii eligibili pot beneficia de o oră gratuită pentru a testa experiența.')
 ] %}
-<section id="faq-complet" class="section band help-center" aria-labelledby="faq-complet-title">
-  <div class="wrap">
-    <div class="section-copy help-intro">
-
-      <h3 id="faq-complet-title">Centru de ajutor</h3>
-      <p>Tot ce trebuie să știi despre jocuri, performanță, pachete și sesiuni.</p>
+<section id="faq" class="cg-section faq-section" aria-labelledby="faq-title">
+  <div class="cg-container faq-layout">
+    <div class="faq-intro">
+      <p class="cg-eyebrow">ÎNTREBĂRI FRECVENTE</p>
+      <h2 id="faq-title">Bine de știut<br>înainte de joc.</h2>
+      <p>Răspunsuri scurte despre acces, jocuri, dispozitive și timpul de joc.</p>
+      <a class="section-link" href="/contact">Ai altă întrebare? Contactează-ne <span aria-hidden="true">↗</span></a>
     </div>
-    <div class="help-search" hidden>
-      <label for="faq-search">Caută în întrebări și răspunsuri</label>
-      <input id="faq-search" type="search" placeholder="De exemplu, salvări sau rezervări" autocomplete="off" aria-controls="faq-results">
-    </div>
-    <div class="help-layout">
-      <div class="help-categories" role="group" aria-label="Categorii de ajutor" hidden>
-        {% for key, name, questions in groups %}
-        <button type="button" data-faq-category="{{ key }}" aria-pressed="{{ 'true' if loop.first else 'false' }}" aria-controls="faq-results">{{ name }}</button>
-        {% endfor %}
-      </div>
-      <div id="faq-results" class="help-results">
-        <p id="faq-status" class="help-status" role="status" hidden></p>
-        <div id="faq-empty" class="help-empty" hidden>
-          <h3>Nicio întrebare găsită</h3>
-          <p>Încearcă un termen mai scurt sau revino la lista de întrebări.</p>
-          <button type="button" class="button action-outline" id="faq-clear">Șterge căutarea</button>
-        </div>
-        {% for key, name, questions in groups %}
-        <section class="help-group" data-faq-group="{{ key }}" aria-labelledby="faq-{{ key }}">
-          <h3 id="faq-{{ key }}">{{ name }}</h3>
-          {% set first_group = loop.first %}
-          {% for question, answer in questions %}
-          <details name="cloudgaming-faq"{% if first_group and loop.first %} open{% endif %}>
-            <summary>{{ question }}<span class="help-icon" aria-hidden="true"></span></summary>
-            <p>{{ answer }}</p>
-          </details>
-          {% endfor %}
-        </section>
-        {% endfor %}
-      </div>
-    </div>
-    <div class="help-contact">
-      <h3>Nu ai găsit răspunsul?</h3>
-      <a class="button action-outline" href="/contact">Contactează echipa CloudGaming.ro</a>
+    <div class="faq-list">
+      {% for question, answer in questions %}
+      <details{% if loop.first %} open{% endif %}>
+        <summary><span>{{ question }}</span><i aria-hidden="true"></i></summary>
+        <p>{{ answer }}</p>
+      </details>
+      {% endfor %}
     </div>
   </div>
 </section>

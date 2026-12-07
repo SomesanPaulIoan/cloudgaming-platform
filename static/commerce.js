@@ -12,6 +12,7 @@
   let checkoutId;
   let pendingRequest;
   let challenge;
+  let founderCheckout = false;
 
   async function api(path, payload) {
     const options = payload === undefined ? {} : {
@@ -36,12 +37,14 @@
 
   const labels = {PENDING:'Pregătim comanda', CREATING:'Pregătim comanda',
     AWAITING_CONFIRMATION:'Verificăm confirmarea plății', PAID:'Plătită',
-    FAILED:'Plată eșuată', CANCELLED:'Anulată', REVIEW:'Comanda este în verificare'};
+    FAILED:'Plată eșuată', CANCELLED:'Anulată', EXPIRED:'Expirată', REFUNDED:'Rambursată',
+    REVIEW:'Comanda este în verificare'};
   async function refresh() {
     const {orders} = await api('commerce/orders');
     history.replaceChildren(...orders.map(order => {
       const item = document.createElement('li');
-      item.textContent = order.hours + ' ore · ' + order.amount / 100 + ' lei · ' + labels[order.state];
+      const product = order.product_code === 'FOUNDER' ? 'Founder Pack · ' : '';
+      item.textContent = product + order.hours + ' ore · ' + order.amount / 100 + ' lei · ' + labels[order.state];
       if (order.invoice_state === 'ISSUED' || (order.checkout_url && order.state === 'AWAITING_CONFIRMATION')) {
         const link = document.createElement('a');
         link.className = 'button button-quiet';
@@ -74,6 +77,7 @@
     for (const button of document.querySelectorAll('[data-buy-package]')) {
       button.addEventListener('click', () => {
         if (!checkoutId) {
+          founderCheckout = false;
           checkout.elements.hours.value = button.dataset.buyPackage;
           get('commerce-selected-package').textContent = button.dataset.packageLabel;
           status.textContent = '';
@@ -81,6 +85,16 @@
         checkoutDialog.showModal();
       });
     }
+    const founderButton = document.querySelector('[data-buy-founder]');
+    founderButton?.addEventListener('click', () => {
+      if (!checkoutId) {
+        founderCheckout = true;
+        checkout.elements.hours.value = 10;
+        get('commerce-selected-package').textContent = 'Founder Pack · 10 ore · 29 lei';
+        status.textContent = '';
+      }
+      checkoutDialog.showModal();
+    });
     const setCompany = () => {
       const company = checkout.elements.type.value === 'company';
       get('commerce-vat-field').hidden = !company;
@@ -91,12 +105,13 @@
     setCompany();
     withButton(checkout, async form => {
       const {hours, ...billing} = form;
-      const payload = {hours:Number(hours), billing};
+      const payload = {hours:Number(hours), billing, ...(founderCheckout ? {product:'FOUNDER'} : {})};
       const signature = JSON.stringify(payload);
       if (pendingRequest?.signature !== signature) pendingRequest = {signature, id:crypto.randomUUID()};
       const order = await api('commerce/orders', {...payload, request_id:pendingRequest.id});
       pendingRequest = undefined;
       checkoutId = order.id;
+      founderCheckout = false;
       status.textContent = labels[order.state];
       await refresh();
     }, status);

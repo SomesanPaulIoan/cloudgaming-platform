@@ -57,17 +57,25 @@ def dispatch(env, operation, data):
                    for key in env.get("REVOLUT_WEBHOOK_SECRETS","").split() for option in options)
     merchant = RevolutMerchant(env["REVOLUT_BASE_URL"],env["REVOLUT_SECRET_KEY"],env["REVOLUT_API_VERSION"])
     if operation == "checkout":
-        order, url = merchant.create_checkout(data["reference"],data["hours"],"https://cloudgaming.ro/cont#ore")
+        product = data.get("product_code","STANDARD")
+        description = ("CloudGaming.ro · Founder Pack · 10 ore" if product == "FOUNDER"
+                       else f"CloudGaming.ro · {int(data['hours'])} ore")
+        order, url = merchant.create_checkout(data["reference"],data["hours"],"https://cloudgaming.ro/cont#ore",
+                                              amount=int(data["amount"]),description=description)
         return [str(order),url]
     if operation == "order_state":
-        return merchant.order_state(data["external"],data["reference"],data["hours"])
+        return merchant.order_state(data["external"],data["reference"],data["hours"],
+                                    amount=int(data["amount"]))
     bill = SmartBill(env["SMARTBILL_USERNAME"],env["SMARTBILL_TOKEN"],
                      env["SMARTBILL_COMPANY_VAT_CODE"],env["SMARTBILL_SERIES_NAME"])
     if bill.series != "GAM" or env["SMARTBILL_VAT_MODE"]!="non_vat":
         raise ValueError("Expected verified GAM fiscal profile")
     if operation == "invoice":
+        product = data.get("product_code","STANDARD")
         return bill.invoice_package(data["billing"],data["hours"],reference=data["reference"],
-                                    non_vat=True,issue=True)
+                                    non_vat=True,issue=True,amount=int(data["amount"]),
+                                    product_name=("CloudGaming.ro · Founder Pack · 10 ore"
+                                                  if product == "FOUNDER" else None))
     if operation == "invoice_pdf":
         if data["series"]!=bill.series or not re.fullmatch(r"[0-9]{1,20}",str(data["number"])):
             raise ValueError("Unexpected invoice identifier")
@@ -89,7 +97,8 @@ def dispatch(env, operation, data):
         msg["To"] = recipient
         msg["Subject"] = f"Factura ta CloudGaming.ro – comanda #{reference}"
         msg["Message-ID"] = f"<invoice-{reference}@cloudgaming.ro>"
-        msg.set_content(f"Îți mulțumim că ai ales CloudGaming.ro!\n\nAchiziția ta de {int(data['hours'])} ore este confirmată.\n"
+        product = "Founder Pack · 10 ore" if data.get("product_code") == "FOUNDER" else f"{int(data['hours'])} ore"
+        msg.set_content(f"Îți mulțumim că ai ales CloudGaming.ro!\n\nAchiziția ta ({product}) este confirmată.\n"
                         f"Sumă: {int(data['amount'])//100} lei. Factura: GAM {data['number']}.\n"
                         f"Comanda: {reference}\nCont: https://cloudgaming.ro/cont#ore\n")
         msg.add_attachment(pdf,maintype="application",subtype="pdf",filename="factura-cloudgaming.pdf")

@@ -3,65 +3,171 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="robots" content="noindex">
-<title>{{ 'Solicită acces' if signup else 'Conectare' }} · CloudGaming.ro</title>
-<link rel="icon" href="/static/art/cloudgaming-icon-green.png" type="image/png" sizes="64x64">
-<link rel="stylesheet" href="/static/main.css?v=palette-2027">
-<link rel="stylesheet" href="/static/landing.css?v=palette-2027">
-<script defer src="/static/session-state.js"></script>
-<script defer src="/static/main.js?v={{ main_js_version }}"></script>
-<script defer src="/static/landing.js?v=1"></script>
+<meta name="robots" content="noindex, nofollow">
+<title>{{ 'Creează-ți contul' if signup else 'Bine ai revenit' }} · CloudGaming.ro</title>
+<meta name="description" content="{{ 'Creează un cont CloudGaming.ro pentru gaming direct din browser.' if signup else 'Intră în contul CloudGaming.ro.' }}">
+<link rel="icon" href="/static/art/cloudgaming-2027.png" type="image/png">
+<link rel="stylesheet" href="/static/storefront.css?v=2027-12-07-1">
+<script defer src="/static/storefront.js?v=2027-12-07-1"></script>
 {% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
-<link rel="stylesheet" href="/static/footer.css?v=palette-2027">
-<link rel="stylesheet" href="/static/platform-2027.css?v=1">
 </head>
-<body class="premium account-entry" data-account-entry="1">
-{% from 'site-navigation.html' import site_header %}
-{% set entry = 'signup' if signup else 'login' %}
-<a class="skip-link" href="#content">Sari la conținut</a>
-{{ site_header(entry) }}
-<main class="wrap entry-content" id="content" tabindex="-1">
-  <a class="entry-back" href="/"><span aria-hidden="true">←</span> Înapoi la pagina principală</a>
-  <p id="notice" class="notice" role="status" hidden></p>
-    {% if not signup %}
-    <section class="surface login-card" id="login">
-      <div><h1>Intră în cont</h1><p class="muted">Deschide biblioteca, verifică orele disponibile și continuă o sesiune activă.</p></div>
-      <form id="login-form" method="post">
-        <label>Adresă de email<input name="email" type="email" autocomplete="username" maxlength="254" required></label>
-        <label>Parolă<input name="password" type="password" autocomplete="current-password" required></label>
-        <button class="button button-primary" type="submit">Intră în cont <span aria-hidden="true">→</span></button>
-        {% if google_enabled %}<button type="button" class="button button-quiet" id="google-login">Conectează-te cu Google</button>{% endif %}
-        <p><a href="/reseteaza-parola">Ai uitat parola?</a></p>
-        <p id="login-message" class="form-message" role="status"></p>
-        <a class="button action-outline" href="{{ '/solicita-acces' if registration_enabled else '/contact' }}">{{ 'Creează cont' if registration_enabled else 'Contact' }}</a>
-      </form>
-    </section>
-    {% elif registration_enabled %}
-    <section class="surface login-card" id="cont-nou">
-      <div>
-        <h1>Solicită acces</h1>
-        <p class="muted">Înscrierea se face pe baza unei cereri de acces. Contul se activează după aprobare.</p>
-        <p class="muted">Completează formularul și confirmă adresa de email. Apoi cererea ta ajunge la administrator.</p>
-        {% if not mail_configured %}<p class="muted">Poți trimite cererea acum. Confirmarea prin email va fi disponibilă după activarea serviciului de email.</p>{% endif %}
+<body class="storefront auth-page" data-auth-page="{{ 'signup' if signup else 'login' }}">
+<a class="cg-skip" href="#content">Sari la conținut</a>
+<div class="auth-shell">
+  <header class="auth-header">
+    <a class="cg-brand" href="/" aria-label="CloudGaming.ro – pagina principală">
+      <span class="cg-logo" aria-hidden="true"><i></i></span>
+      <span>CloudGaming<span>.ro</span></span>
+    </a>
+    <a class="auth-back" href="/"><span aria-hidden="true">←</span> Pagina principală</a>
+  </header>
+
+  <main id="content" class="auth-main">
+    <section class="auth-visual" aria-label="CloudGaming.ro direct în browser">
+      <div class="auth-visual-image">
+        <img src="/static/art/cloudgaming-hero.webp" alt="Scenă de joc redată pe CloudGaming.ro" width="1440" height="810">
+        <div class="auth-visual-shade"></div>
+        <div class="auth-player"><span><i></i>CloudGaming.ro</span><b>Player</b></div>
       </div>
-      <form id="register" method="post">
-        <label>Adresă de email<input type="email" name="email" autocomplete="email" maxlength="254" required></label>
-        <label>Parolă<input name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
-        <label>Confirmă parola<input name="password_confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required></label>
-        <label>Mesaj pentru administrator<textarea name="message" rows="3" maxlength="1000" required>Bună, Paul! Te rog să-mi aprobi cererea de acces la platformă.</textarea></label>
-        <label class="terms-check"><input type="checkbox" name="terms" value="{{ terms_version }}" required><span>Accept <a href="/termeni">termenii și condițiile</a> și am citit <a href="/confidentialitate">politica de confidențialitate</a>.</span></label>
-        {% if turnstile_site_key %}<div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-action="register" data-size="flexible" data-language="ro"></div>{% endif %}
-        <button class="button button-primary">Trimite cererea</button>
-        {% if google_enabled %}<button type="button" class="button button-quiet" id="google-signup">Solicită acces cu Google</button>{% endif %}
-        {% if mail_configured %}<button type="button" class="button button-quiet" id="resend">Retrimite confirmarea emailului</button>{% endif %}
-        <p class="form-message" id="register-message" role="status"></p>
-      </form>
+      <div class="auth-quote">
+        <p>Jocurile tale preferate.<br>Pe laptopul pe care îl ai deja.</p>
+        <ul>
+          <li><span aria-hidden="true"></span>NVIDIA GeForce RTX</li>
+          <li><span aria-hidden="true"></span>Direct în browser</li>
+          <li><span aria-hidden="true"></span>Fără instalarea jocurilor</li>
+        </ul>
+      </div>
     </section>
-    {% else %}
-    <section class="surface login-card"><div><h1>Solicită acces</h1><p class="muted">Înscrierile sunt momentan închise.</p><a class="button action-outline" href="/contact">Contact</a></div></section>
-    {% endif %}
-</main>
-{% from 'site-footer.html' import site_footer %}
-{{ site_footer() }}
+
+    <section class="auth-panel">
+      <div class="auth-heading">
+        {% if signup %}
+        <p class="cg-eyebrow">CONT NOU</p>
+        <h1>Creează-ți contul</h1>
+        <p>Primul pas către o nouă experiență de gaming.</p>
+        {% else %}
+        <p class="cg-eyebrow">CONTUL TĂU</p>
+        <h1>Bine ai revenit!</h1>
+        <p>Jocurile tale preferate te așteaptă.</p>
+        {% endif %}
+      </div>
+
+      <div id="auth-message" class="auth-message" role="status" hidden></div>
+
+      {% if signup and registration_enabled %}
+      <form id="signup-form" class="auth-form" novalidate>
+        <div class="field-group">
+          <label for="signup-email">Adresă de email</label>
+          <input id="signup-email" name="email" type="email" autocomplete="email" inputmode="email" maxlength="254" required aria-describedby="signup-email-error">
+          <span class="field-error" id="signup-email-error" aria-live="polite"></span>
+        </div>
+
+        <div class="field-group">
+          <label for="signup-phone-national">Număr de telefon{% if settings.require_phone_number %} <span>(necesar în perioada beta)</span>{% endif %}</label>
+          <div class="phone-field">
+            <label class="sr-only" for="signup-phone-prefix">Prefix internațional</label>
+            <select id="signup-phone-prefix" name="phone_prefix" autocomplete="tel-country-code" aria-label="Prefix internațional">
+              <option value="+40" selected>+40 RO</option>
+              <option value="+1">+1 US/CA</option>
+              <option value="+44">+44 UK</option>
+              <option value="+49">+49 DE</option>
+              <option value="+33">+33 FR</option>
+              <option value="+39">+39 IT</option>
+              <option value="+34">+34 ES</option>
+              <option value="+31">+31 NL</option>
+              <option value="+36">+36 HU</option>
+              <option value="+359">+359 BG</option>
+            </select>
+            <input id="signup-phone-national" name="phone_national" type="tel" autocomplete="tel-national" inputmode="tel" maxlength="18"
+                   {% if settings.require_phone_number %}required{% endif %} aria-describedby="signup-phone-help signup-phone-error">
+          </div>
+          <span class="field-help" id="signup-phone-help">{% if settings.enable_feedback_contact and settings.beta_registration_mode %}Te putem contacta pentru feedback în perioada beta.{% else %}Folosim numărul exclusiv pentru administrarea contului.{% endif %}</span>
+          <span class="field-error" id="signup-phone-error" aria-live="polite"></span>
+        </div>
+
+        <div class="field-group password-group">
+          <label for="signup-password">Parolă</label>
+          <div class="password-field">
+            <input id="signup-password" name="password" type="password" autocomplete="new-password" minlength="12" maxlength="128" required aria-describedby="password-rules signup-password-error">
+            <button class="password-toggle" type="button" data-password-toggle="signup-password" aria-label="Afișează parola"><span aria-hidden="true"></span></button>
+          </div>
+          <div class="password-rules" id="password-rules" aria-live="polite"><span data-password-length><i aria-hidden="true"></i>Minimum 12 caractere</span></div>
+          <span class="field-error" id="signup-password-error" aria-live="polite"></span>
+        </div>
+
+        <div class="field-group">
+          <label for="signup-password-confirmation">Confirmă parola</label>
+          <div class="password-field">
+            <input id="signup-password-confirmation" name="password_confirmation" type="password" autocomplete="new-password" minlength="12" maxlength="128" required aria-describedby="signup-confirm-error">
+            <button class="password-toggle" type="button" data-password-toggle="signup-password-confirmation" aria-label="Afișează parola"><span aria-hidden="true"></span></button>
+          </div>
+          <span class="field-error" id="signup-confirm-error" aria-live="polite"></span>
+        </div>
+
+        {% if settings.beta_registration_mode %}
+        <aside class="beta-note">
+          <span class="beta-note-icon" aria-hidden="true"><i></i></span>
+          <div>
+            <h2>Acces anticipat la CloudGaming.ro</h2>
+            <p>În această perioadă, oferim acces unui număr limitat de utilizatori pentru a testa experiența de gaming și a îmbunătăți platforma înainte de lansarea oficială.</p>
+            <p>După confirmarea adresei de email, contul tău va fi verificat și aprobat de un administrator.</p>
+            <p>Solicităm numărul de telefon pentru a te putea contacta în legătură cu experiența ta pe platformă și pentru a colecta feedback. Numărul nu va fi utilizat pentru comunicări de marketing fără acordul tău separat.</p>
+            <p>Îți mulțumim că ne ajuți să construim o experiență de gaming cât mai bună!</p>
+          </div>
+        </aside>
+        {% endif %}
+
+        <label class="terms-check">
+          <input id="signup-terms" name="terms" type="checkbox" value="{{ terms_version }}" required>
+          <span>Am citit și accept <a href="/termeni" target="_blank">Termenii și condițiile</a> și am luat la cunoștință <a href="/confidentialitate" target="_blank">Politica de confidențialitate</a>.</span>
+        </label>
+        <span class="field-error terms-error" id="signup-terms-error" aria-live="polite"></span>
+
+        {% if turnstile_site_key %}<div class="cf-turnstile" data-sitekey="{{ turnstile_site_key }}" data-action="register" data-size="flexible" data-language="ro"></div>{% endif %}
+        <button class="cg-button cg-button-primary auth-submit" type="submit" id="signup-submit">
+          <span class="button-label">Creează cont</span><span class="button-spinner" aria-hidden="true"></span>
+        </button>
+        <p class="auth-switch">Ai deja un cont? <a href="/conectare">Intră în cont</a></p>
+      </form>
+      {% elif signup %}
+      <div class="auth-closed">
+        <h2>Înscrierile sunt momentan închise.</h2>
+        <p>Poți consulta pagina de contact pentru informații despre disponibilitate.</p>
+        <a class="cg-button cg-button-primary" href="/contact">Contactează-ne</a>
+      </div>
+      {% else %}
+      <form id="login-form" class="auth-form" novalidate>
+        <div class="field-group">
+          <label for="login-email">Adresă de email</label>
+          <input id="login-email" name="email" type="email" autocomplete="username" inputmode="email" maxlength="254" required aria-describedby="login-email-error">
+          <span class="field-error" id="login-email-error" aria-live="polite"></span>
+        </div>
+        <div class="field-group">
+          <div class="label-row"><label for="login-password">Parolă</label><a href="/reseteaza-parola">Ai uitat parola?</a></div>
+          <div class="password-field">
+            <input id="login-password" name="password" type="password" autocomplete="current-password" required aria-describedby="login-password-error">
+            <button class="password-toggle" type="button" data-password-toggle="login-password" aria-label="Afișează parola"><span aria-hidden="true"></span></button>
+          </div>
+          <span class="field-error" id="login-password-error" aria-live="polite"></span>
+        </div>
+        <button class="cg-button cg-button-primary auth-submit" type="submit" id="login-submit">
+          <span class="button-label">Intră în cont</span><span class="button-spinner" aria-hidden="true"></span>
+        </button>
+        {% if google_enabled %}<button class="cg-button cg-button-secondary auth-google" type="button" id="google-login">Continuă cu Google</button>{% endif %}
+        <p class="auth-switch">Nu ai încă un cont? <a href="/creeaza-cont">Creează cont</a></p>
+      </form>
+      {% endif %}
+
+      <div class="auth-trust">
+        <span><i aria-hidden="true"></i>Date protejate</span>
+        <span><i aria-hidden="true"></i>Fără abonament obligatoriu</span>
+      </div>
+    </section>
+  </main>
+  <footer class="auth-footer">
+    <span>© {{ footer_year() }} CloudGaming.ro</span>
+    <span>Gaming direct din browser, pe infrastructură NVIDIA RTX.</span>
+  </footer>
+</div>
 </body>
 </html>

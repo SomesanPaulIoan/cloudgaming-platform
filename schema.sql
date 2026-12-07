@@ -62,6 +62,18 @@ ALTER TABLE accounts ADD COLUMN IF NOT EXISTS email text UNIQUE;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS terms_version text;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS terms_accepted_at timestamptz;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS phone_number text;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS access_state text NOT NULL DEFAULT 'APPROVED';
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS access_updated_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS approved_at timestamptz;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS approved_by bigint REFERENCES accounts(id);
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS rejected_at timestamptz;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS rejected_by bigint REFERENCES accounts(id);
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS rejection_reason text;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS suspended_at timestamptz;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS suspended_by bigint REFERENCES accounts(id);
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS suspension_reason text;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS access_status text NOT NULL DEFAULT 'PENDING'
     CHECK (access_status IN ('PENDING','APPROVED','SUSPENDED','REJECTED'));
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS access_decided_at timestamptz;
