@@ -728,6 +728,8 @@ $folders = @"
         result = self.invoke(rf'''
 try {{
 $ErrorActionPreference = 'Stop'
+$mountClock = [Diagnostics.Stopwatch]::StartNew()
+$mountMarks = [ordered]@{{}}
 . '{SCRIPTS}\Get-CustomerSteamRoot.ps1'
 $steam = Get-CustomerSteamRoot
 $steamExe = Join-Path $steam 'steam.exe'
@@ -757,6 +759,7 @@ if (Get-Process -Name steam -ErrorAction SilentlyContinue) {{
         throw 'Steam must stop before the catalog library is mounted.'
     }}
 }}
+$mountMarks['steam-stop'] = $mountClock.Elapsed.TotalSeconds
 $disk = $null
 for ($attempt=0; $attempt -lt 15; ++$attempt) {{
     $disks = @(Get-Disk | Where-Object {{
@@ -806,6 +809,7 @@ if (!$driveReady) {{
     if ($lastDriveError) {{ throw $lastDriveError }}
     throw 'The catalog game drive could not be assigned letter G.'
 }}
+$mountMarks['drive-ready'] = $mountClock.Elapsed.TotalSeconds
 $manifest = 'G:\SteamLibrary\steamapps\{spec.manifest_name}'
 $game = '{spec.executable_path}'
 for ($attempt=0; $attempt -lt 30; ++$attempt) {{
@@ -815,6 +819,7 @@ for ($attempt=0; $attempt -lt 30; ++$attempt) {{
 if (![IO.File]::Exists($game) -or ![IO.File]::Exists($manifest)) {{
     throw 'The verified catalog game files are not visible.'
 }}
+$mountMarks['files-visible'] = $mountClock.Elapsed.TotalSeconds
 $content = [IO.File]::ReadAllText($manifest)
 $id = [regex]::Match($content, '"appid"\s+"([0-9]+)"').Groups[1].Value
 $build = [regex]::Match($content, '"buildid"\s+"([0-9]+)"').Groups[1].Value
@@ -828,20 +833,24 @@ $gameHash = (Get-FileHash -LiteralPath $game -Algorithm SHA256).Hash
 if ($gameHash -ne '{executable_sha256.upper()}') {{
     throw 'Catalog executable does not match the approved digest.'
 }}
+$mountMarks['executable-hash'] = $mountClock.Elapsed.TotalSeconds
 $prerequisites = & '{SCRIPTS}\Prepare-SteamCommonRedist.ps1' -SteamRoot $steam
 if ($prerequisites -cne 'STEAM_COMMON_REDIST_READY') {{
     throw 'Steam common redistributables did not provision cleanly.'
 }}
+$mountMarks['prerequisites'] = $mountClock.Elapsed.TotalSeconds
 if ('{self.app_id}' -in @('578080', '236390')) {{
     $antiCheat = & '{SCRIPTS}\Prepare-GameAntiCheat.ps1' -AppId {self.app_id}
     if ($antiCheat -cne 'GAME_ANTICHEAT_READY') {{
         throw 'The official game anti-cheat service did not provision cleanly.'
     }}
 }}
+$mountMarks['anti-cheat'] = $mountClock.Elapsed.TotalSeconds
 $firewall = & '{SCRIPTS}\Prepare-GameFirewall.ps1' -AppId {self.app_id}
 if ($firewall -cne 'GAME_FIREWALL_READY') {{
     throw 'The official game firewall rules did not provision cleanly.'
 }}
+$mountMarks['firewall'] = $mountClock.Elapsed.TotalSeconds
 $pins = Join-Path '{SCRIPTS}' 'capture-executables.json'
 $current = if (Test-Path -LiteralPath $pins) {{
     Get-Content -LiteralPath $pins -Raw | ConvertFrom-Json
@@ -886,6 +895,7 @@ if (Test-Path -LiteralPath $pins -PathType Leaf) {{
 }} else {{
     [IO.File]::Move($pending, $pins)
 }}
+$mountMarks['capture-pins'] = $mountClock.Elapsed.TotalSeconds
 $steamApps = Join-Path $steam 'steamapps'
 $null = [IO.Directory]::CreateDirectory($steamApps)
 $primary = $steam.Replace('\','\\')
@@ -908,6 +918,9 @@ $folders = @"
 }}
 "@
 [IO.File]::WriteAllText((Join-Path $steamApps 'libraryfolders.vdf'), $folders, [Text.UTF8Encoding]::new($false))
+$mountMarks['steam-library'] = $mountClock.Elapsed.TotalSeconds
+Add-Content -LiteralPath (Join-Path $env:ProgramData 'CloudGamingV2\mount-timing.log') `
+    -Value (($mountMarks | ConvertTo-Json -Compress)) -ErrorAction SilentlyContinue
 'CATALOG_LIBRARY_READY'
 }} catch {{
     'CATALOG_LIBRARY_ERROR: ' + $_.Exception.Message +
