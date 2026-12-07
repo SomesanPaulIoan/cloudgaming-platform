@@ -95,7 +95,10 @@ if ($RequireNvidiaOutput) {
     })
     if ($outputs.Count -ne 1 -or $outputs[0].adapter.Vendor -ne 4318 -or
             $outputs[0].adapter.Software -or $outputs[0].adapter.D3D12 -ne '0x00000000' -or
-            $outputs[0].output.Width -ne 1920 -or $outputs[0].output.Height -ne 1080) {
+            -not ((($outputs[0].output.Width -eq 1920) -and
+                    ($outputs[0].output.Height -eq 1080)) -or
+                (($outputs[0].output.Width -eq 2560) -and
+                    ($outputs[0].output.Height -eq 1440)))) {
         Write-LaunchReceipt 'NVIDIA_OUTPUT_NOT_READY'
         exit 1
     }

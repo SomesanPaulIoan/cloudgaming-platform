@@ -1,0 +1,287 @@
+#!/usr/bin/env python3
+"""Provision and qualify the signed VDD 26.12.3 display on one Windows canary."""
+from argparse import ArgumentParser
+from hashlib import sha256
+from pathlib import Path
+from zipfile import ZipFile
+import json
+import sys
+
+from windows_save_qga import WindowsSaveQga, powershell, ready_agent
+
+
+ZIP_SHA256 = "9238068c6288e05445381e7bfb111d71e1a554d44f5f9293d5156d181c83c066"
+FILES = {
+    "MttVDD.cat": "ee3501e3120210e16cf198b57cac55b23f4ad41a58f597199d99c47d6a5f5ac8",
+    "MttVDD.dll": "b0e39e6ea01171f1dca7b047d09100400f40883ce6a4fe1b37eb80ac095d7828",
+    "MttVDD.inf": "2cb2bbf71a3174bc37e5e12be245eb8b767b6b3aac0ab2b36da55ccc61f943b9",
+    "vdd_settings.xml": "f2d9d56cb62ab7f406b47b0c351aebe8b22486e7567953d591f69d439e03a535",
+}
+ROOT = r"C:\VirtualDisplayDriver"
+DEVICE_NAME = "CloudGaming VDD 26.12.3"
+DEVICE_HARDWARE_ID = r"Root\MttVDD"
+
+
+def run(agent, code, timeout=90):
+    with ready_agent(agent, timeout=30) as send:
+        return powershell(send, [
+            "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
+            "-Command", "$ErrorActionPreference='Stop';" + code,
+        ], timeout=timeout)
+
+
+def inspect(agent):
+    return run(agent, r"""
+[ordered]@{
+  os=(Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,BuildNumber)
+  displays=@(Get-CimInstance Win32_VideoController | Select-Object Name,DriverVersion,
+    CurrentHorizontalResolution,CurrentVerticalResolution,CurrentRefreshRate,Status,PNPDeviceID)
+  vdd=@(Get-PnpDevice -Class Display -ErrorAction SilentlyContinue |
+    Where-Object { $_.FriendlyName -match 'VDD|Virtual Display' -or
+      $_.InstanceId -like 'ROOT\DISPLAY\*' } |
+    Select-Object FriendlyName,InstanceId,Status,Problem)
+  iddcx=(Get-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\GraphicsDrivers' `
+    -ErrorAction SilentlyContinue).IddCxVersion
+} | ConvertTo-Json -Depth 5
+""")
+
+
+def install(agent, archive):
+    raw = archive.read_bytes()
+    if sha256(raw).hexdigest() != ZIP_SHA256:
+        raise RuntimeError("VDD release archive digest mismatch")
+    with ZipFile(archive) as package:
+        contents = {}
+        for name, expected in FILES.items():
+            content = package.read(name)
+            if sha256(content).hexdigest() != expected:
+                raise RuntimeError(f"VDD package digest mismatch for {name}")
+            contents[name] = content
+
+    run(agent, rf"""
+$root='{ROOT}'
+if (Test-Path -LiteralPath $root) {{
+    $item=Get-Item -LiteralPath $root -Force
+    if (!$item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {{
+        throw 'Unexpected VDD staging path'
+    }}
+}} else {{
+    $null=[IO.Directory]::CreateDirectory($root)
+}}
+""")
+    with ready_agent(agent, timeout=30) as send:
+        for name, content in contents.items():
+            WindowsSaveQga._write(send, ROOT + "\\" + name, content)
+
+    receipt = run(agent, rf"""
+$root='{ROOT}'
+foreach ($name in @('MttVDD.cat','MttVDD.dll','MttVDD.inf','vdd_settings.xml')) {{
+    if (!(Test-Path -LiteralPath (Join-Path $root $name) -PathType Leaf)) {{
+        throw "Missing VDD artifact $name"
+    }}
+}}
+$cat=Get-AuthenticodeSignature -LiteralPath (Join-Path $root 'MttVDD.cat')
+$dll=Get-AuthenticodeSignature -LiteralPath (Join-Path $root 'MttVDD.dll')
+if ($cat.Status -ne 'Valid' -or $dll.Status -ne 'Valid') {{
+    throw "VDD Authenticode failure: cat=$($cat.Status) dll=$($dll.Status)"
+}}
+if ($cat.SignerCertificate.Subject -notmatch 'SignPath Foundation' -or
+    $dll.SignerCertificate.Subject -notmatch 'SignPath Foundation') {{
+    throw 'Unexpected VDD signer'
+}}
+$publisher=Join-Path $env:ProgramData ('vdd-publisher-' + [Guid]::NewGuid().ToString('N') + '.cer')
+try {{
+    [IO.File]::WriteAllBytes($publisher, $cat.SignerCertificate.Export('Cert'))
+    & certutil.exe -addstore -f TrustedPublisher $publisher | Out-Null
+    if ($LASTEXITCODE -ne 0) {{ throw 'Could not trust the verified VDD publisher certificate' }}
+}} finally {{
+    if ([IO.File]::Exists($publisher)) {{ [IO.File]::Delete($publisher) }}
+}}
+$output=& pnputil.exe /add-driver (Join-Path $root 'MttVDD.inf') /install 2>&1
+$exit=$LASTEXITCODE
+if ($exit -notin @(0, 259)) {{
+    throw "pnputil failed ($exit): $($output -join ' ')"
+}}
+'VDD_DRIVER_PACKAGE_ADDED'
+""", timeout=120)
+    if receipt != "VDD_DRIVER_PACKAGE_ADDED":
+        raise RuntimeError(receipt)
+
+    created = run(agent, rf"""
+Add-Type -TypeDefinition @'
+using System;
+using System.ComponentModel;
+using System.Runtime.InteropServices;
+using System.Text;
+public static class CloudGamingVddDevice {{
+  [StructLayout(LayoutKind.Sequential)]
+  public struct SP_DEVINFO_DATA {{
+    public uint cbSize; public Guid ClassGuid; public uint DevInst; public UIntPtr Reserved;
+  }}
+  [DllImport("setupapi.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+  static extern IntPtr SetupDiCreateDeviceInfoList(ref Guid ClassGuid, IntPtr hwndParent);
+  [DllImport("setupapi.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+  static extern bool SetupDiCreateDeviceInfo(IntPtr set, string name, ref Guid cls,
+    string description, IntPtr parent, uint flags, ref SP_DEVINFO_DATA data);
+  [DllImport("setupapi.dll", SetLastError=true)]
+  static extern bool SetupDiSetDeviceRegistryProperty(IntPtr set, ref SP_DEVINFO_DATA data,
+    uint property, byte[] buffer, uint size);
+  [DllImport("setupapi.dll", SetLastError=true)]
+  static extern bool SetupDiCallClassInstaller(uint function, IntPtr set,
+    ref SP_DEVINFO_DATA data);
+  [DllImport("setupapi.dll", SetLastError=true)]
+  static extern bool SetupDiGetDeviceInstanceId(IntPtr set, ref SP_DEVINFO_DATA data,
+    StringBuilder id, uint size, out uint required);
+  [DllImport("setupapi.dll", SetLastError=true)]
+  static extern bool SetupDiDestroyDeviceInfoList(IntPtr set);
+  [DllImport("newdev.dll", CharSet=CharSet.Unicode, SetLastError=true)]
+  static extern bool UpdateDriverForPlugAndPlayDevices(IntPtr parent, string hardwareId,
+    string inf, uint flags, out bool reboot);
+  public static string Create(string inf) {{
+    Guid display=new Guid("4D36E968-E325-11CE-BFC1-08002BE10318");
+    IntPtr set=SetupDiCreateDeviceInfoList(ref display,IntPtr.Zero);
+    if(set==new IntPtr(-1)) throw new Win32Exception(Marshal.GetLastWin32Error());
+    SP_DEVINFO_DATA data=new SP_DEVINFO_DATA();
+    data.cbSize=(uint)Marshal.SizeOf(data);
+    try {{
+      if(!SetupDiCreateDeviceInfo(set,"{DEVICE_NAME}",ref display,
+          "{DEVICE_NAME}",IntPtr.Zero,1,ref data))
+        throw new Win32Exception(Marshal.GetLastWin32Error());
+      byte[] ids=Encoding.Unicode.GetBytes("{DEVICE_HARDWARE_ID}\0\0");
+      if(!SetupDiSetDeviceRegistryProperty(set,ref data,1,ids,(uint)ids.Length))
+        throw new Win32Exception(Marshal.GetLastWin32Error());
+      if(!SetupDiCallClassInstaller(0x19,set,ref data))
+        throw new Win32Exception(Marshal.GetLastWin32Error());
+      uint needed;
+      SetupDiGetDeviceInstanceId(set,ref data,null,0,out needed);
+      StringBuilder id=new StringBuilder((int)needed);
+      if(!SetupDiGetDeviceInstanceId(set,ref data,id,(uint)id.Capacity,out needed))
+        throw new Win32Exception(Marshal.GetLastWin32Error());
+      bool reboot;
+      if(!UpdateDriverForPlugAndPlayDevices(IntPtr.Zero,"{DEVICE_HARDWARE_ID}",inf,3,out reboot))
+        throw new Win32Exception(Marshal.GetLastWin32Error());
+      return id.ToString()+(reboot?":REBOOT":"");
+    }} finally {{ SetupDiDestroyDeviceInfoList(set); }}
+  }}
+}}
+'@
+$existing=Get-PnpDevice -Class Display -PresentOnly -ErrorAction SilentlyContinue |
+    Where-Object {{ $_.InstanceId -like 'ROOT\MttVDD\*' -or
+      ($_.FriendlyName -eq '{DEVICE_NAME}' -and $_.Status -eq 'OK') }}
+if ($existing) {{
+    'VDD_DEVICE_PRESENT:' + $existing[0].InstanceId
+}} else {{
+    'VDD_DEVICE_CREATED:' + [CloudGamingVddDevice]::Create(
+        (Join-Path '{ROOT}' 'MttVDD.inf'))
+}}
+""", timeout=180)
+    return {"install": receipt, "device": created, "inspect": inspect(agent)}
+
+
+def remove(agent):
+    return run(agent, r"""
+$devices=@(Get-PnpDevice -Class Display -PresentOnly -ErrorAction SilentlyContinue |
+    Where-Object { $_.InstanceId -like 'ROOT\MttVDD\*' -or
+      $_.FriendlyName -eq 'CloudGaming VDD 26.12.3' })
+foreach ($device in $devices) {
+    & pnputil.exe /remove-device $device.InstanceId | Out-Null
+    if ($LASTEXITCODE -notin @(0, 3010)) {
+        throw "Could not remove $($device.InstanceId): $LASTEXITCODE"
+    }
+}
+$packages=& pnputil.exe /enum-drivers
+$text=$packages -join "`n"
+if ($text -match 'MttVDD\.inf') {
+    $published=[regex]::Matches($text,'(?ms)Published Name:\s*(\S+\.inf).*?Original Name:\s*MttVDD\.inf') |
+        ForEach-Object { $_.Groups[1].Value } | Select-Object -Unique
+    foreach ($name in $published) {
+        & pnputil.exe /delete-driver $name /uninstall /force | Out-Null
+        if ($LASTEXITCODE -notin @(0, 3010)) {
+            throw "Could not delete VDD driver package $name: $LASTEXITCODE"
+        }
+    }
+}
+if ($devices.Count) { 'VDD_REMOVED' } else { 'VDD_ALREADY_ABSENT' }
+""", timeout=180)
+
+
+def set_mode(agent, width, height):
+    return run(agent, rf"""
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class CloudGamingDisplayMode {{
+  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+  public struct DISPLAY_DEVICE {{
+    public int cb;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string DeviceName;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst=128)] public string DeviceString;
+    public int StateFlags;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst=128)] public string DeviceID;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst=128)] public string DeviceKey;
+  }}
+  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+  public struct DEVMODE {{
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmDeviceName;
+    public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+    public int dmFields;
+    public int dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
+    public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmFormName;
+    public short dmLogPixels;
+    public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags,
+      dmDisplayFrequency, dmICMMethod, dmICMIntent, dmMediaType, dmDitherType,
+      dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+  }}
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+  static extern bool EnumDisplayDevices(string device, uint number,
+    ref DISPLAY_DEVICE info, uint flags);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+  static extern int ChangeDisplaySettingsEx(string device, ref DEVMODE mode,
+    IntPtr hwnd, uint flags, IntPtr parameters);
+  public static string Apply(int width, int height) {{
+    for (uint i=0;;i++) {{
+      DISPLAY_DEVICE display=new DISPLAY_DEVICE(); display.cb=Marshal.SizeOf(display);
+      if(!EnumDisplayDevices(null,i,ref display,0)) break;
+      if((display.StateFlags&1)==0 || (
+          display.DeviceString.IndexOf("Virtual Display Driver",StringComparison.OrdinalIgnoreCase)<0 &&
+          display.DeviceString.IndexOf("CloudGaming VDD",StringComparison.OrdinalIgnoreCase)<0)) continue;
+      DEVMODE mode=new DEVMODE(); mode.dmSize=(short)Marshal.SizeOf(mode);
+      mode.dmFields=0x00080000|0x00100000|0x00040000|0x00400000;
+      mode.dmPelsWidth=width; mode.dmPelsHeight=height;
+      mode.dmDisplayFrequency=60; mode.dmBitsPerPel=32;
+      int result=ChangeDisplaySettingsEx(display.DeviceName,ref mode,IntPtr.Zero,
+        0x00000001|0x00000010,IntPtr.Zero);
+      return display.DeviceName+":"+result;
+    }}
+    return "MISSING";
+  }}
+}}
+'@
+$result=[CloudGamingDisplayMode]::Apply({width},{height})
+if ($result -eq 'MISSING') {{ throw 'VDD display output was not found' }}
+'DISPLAY_MODE:' + $result
+""", timeout=45)
+
+
+def main():
+    parser = ArgumentParser()
+    parser.add_argument("agent", type=Path)
+    parser.add_argument("action", choices=("inspect", "install", "mode", "remove"))
+    parser.add_argument("archive", nargs="?", type=Path)
+    args = parser.parse_args()
+    if args.action == "inspect":
+        print(inspect(args.agent))
+    elif args.action == "install":
+        if args.archive is None:
+            parser.error("install requires the reviewed driver archive")
+        print(json.dumps(install(args.agent, args.archive), indent=2))
+    elif args.action == "mode":
+        print(json.dumps({"mode": set_mode(args.agent, 2560, 1440),
+                          "inspect": inspect(args.agent)}, indent=2))
+    else:
+        print(remove(args.agent))
+
+
+if __name__ == "__main__":
+    main()

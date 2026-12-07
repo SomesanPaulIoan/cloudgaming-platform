@@ -17,7 +17,9 @@ $game = @(Get-Process -Name GTA5_Enhanced -ErrorAction SilentlyContinue |
 if ($session -eq 0 -or $game.Count -ne 1) { throw 'Expected one installed GTA Enhanced window.' }
 $inventory = Get-Content -Raw -LiteralPath (Join-Path $env:TEMP 'cloudgaming-qa-graphics.json') | ConvertFrom-Json
 $screenNames = @($inventory | Where-Object {$_.Vendor -eq 4318} | ForEach-Object {
-    $_.Outputs | Where-Object {$_.Attached -and $_.Width -eq 1920 -and $_.Height -eq 1080}
+    $_.Outputs | Where-Object {$_.Attached -and (
+        ($_.Width -eq 1920 -and $_.Height -eq 1080) -or
+        ($_.Width -eq 2560 -and $_.Height -eq 1440))}
 } | ForEach-Object { [regex]::Match($_.Name, 'DISPLAY\d+$').Value })
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type @'
@@ -37,7 +39,7 @@ public static class QAPlacement {
 $target = @([Windows.Forms.Screen]::AllScreens | Where-Object {
     [regex]::Match($_.DeviceName, 'DISPLAY\d+$').Value -in $screenNames
 })
-if ($target.Count -ne 1) { throw 'Expected one active 1080p NVIDIA monitor.' }
+if ($target.Count -ne 1) { throw 'Expected one active qualified NVIDIA monitor.' }
 if ($ExternalOnly) {
     $device = $target[0].DeviceName
     $changedDisplay = $true
