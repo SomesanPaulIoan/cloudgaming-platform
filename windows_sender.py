@@ -1085,6 +1085,11 @@ if (!$media.WaitForExit(2500)) {
                     ) from error
                 LOG.warning("Windows sender cleanup agent was busy; retrying once")
                 sleep(1)
+            except RuntimeError as error:
+                if "INVALID_RECEIPT:" not in str(error) or attempt:
+                    raise
+                LOG.warning("Windows sender cleanup returned an empty receipt; retrying once")
+                sleep(1)
         self.runtime.windows_sender_process = None
         return True
 

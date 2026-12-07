@@ -27,6 +27,23 @@ class WindowsCS2PilotTests(TestCase):
         self.assertTrue(sender.stop())
         self.assertEqual(check.call_count, 2)
 
+    def test_sender_cleanup_retries_an_empty_guest_receipt(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+
+        runtime = SimpleNamespace(sockets=Path("/unused"), windows_sender_process=(7, 11))
+        sender = WindowsSender(runtime, "pcg-client", IPv4Network("172.31.22.0/30"))
+        with patch.object(
+                sender, "process_check",
+                side_effect=[
+                    RuntimeError("Windows sender process verification failed: "
+                                 "INVALID_RECEIPT: "),
+                    False,
+                ]) as check, patch("windows_sender.sleep"):
+            self.assertTrue(sender.stop())
+        self.assertEqual(check.call_count, 2)
+        self.assertIsNone(runtime.windows_sender_process)
+
     def test_webrtc_media_uses_the_rig_transport_port_ranges(self):
         self.assertEqual(WEBRTC_UDP_PORT_RANGES, {
             "rig1": (50000, 50999),
