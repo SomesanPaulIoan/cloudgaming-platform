@@ -83,7 +83,7 @@ public sealed class QAInputHttp : WebClient {
 if (-not ('QAPilotInput' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'QAPilotSendInput.cs') }
 $description = if ($Pipeline) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Pipeline)) }
 if ($GameOnlyWindow) {
-    $showCursor = if ($CustomerPhase -eq 'auth' -or $CustomerAppId -in @(730, 2357570)) {
+    $showCursor = if ($CustomerPhase -eq 'auth' -or $CustomerAppId -in @(730, 230410, 2357570)) {
         'true'
     } else {
         'false'

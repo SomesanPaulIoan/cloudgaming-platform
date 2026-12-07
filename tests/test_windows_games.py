@@ -266,7 +266,7 @@ class WindowsGameCatalogTests(TestCase):
             input_script,
         )
         self.assertIn(
-            "$CustomerPhase -eq 'auth' -or $CustomerAppId -in @(730, 2357570)",
+            "$CustomerPhase -eq 'auth' -or $CustomerAppId -in @(730, 230410, 2357570)",
             input_script,
         )
 
