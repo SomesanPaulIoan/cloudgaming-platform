@@ -437,7 +437,7 @@ class WarmMultiGameTests(TestCase):
             lease.session, 1, "pcg-client", False, 730)
 
         self.assertTrue(lease.cleanup())
-        library.detach.assert_not_called()
+        library.detach.assert_called_once_with()
         volume.switch_console.assert_called_with(
             "pcg-client", "pcg-idle", portable_target=False, reboot=False)
         volume.bind_user_profile.assert_called_with("pcg-client", bind=False)
@@ -467,7 +467,7 @@ class WarmMultiGameTests(TestCase):
         sender.install_capture_scripts.assert_called_once_with()
         sender.mount_standard_library.assert_called_once_with(
             "27045800", "a" * 64)
-        interactive.start_steam.assert_called_once_with(runtime, app_id=730)
+        interactive.start_steam.assert_called_once_with(runtime)
 
         sender.launch_authenticated_game.return_value = "CS2_LAUNCH_DISPATCHED"
         self.assertTrue(lease.launch_game())
