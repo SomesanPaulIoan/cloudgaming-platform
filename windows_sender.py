@@ -507,6 +507,41 @@ if (Test-Path -LiteralPath '{SCRIPTS}\story-mode' -PathType Leaf) {{ $arguments 
             raise RuntimeError("Unexpected post-authentication launch receipt")
         return result
 
+    def launch_gta_executable(self):
+        """Fallback to the verified executable after a silent Steam handoff failure."""
+        if self.app_id != 3240220:
+            raise ValueError("Direct executable launch is only valid for GTA Enhanced")
+        command = rf"""
+$principal = Get-LocalUser -Name '{self.username}'
+$active = Get-ItemProperty -LiteralPath (
+    'Registry::HKEY_USERS\' + $principal.SID.Value + '\Software\Valve\Steam\ActiveProcess'
+) -ErrorAction SilentlyContinue
+if (!$active -or !$active.ActiveUser) {{ 'WAITING_FOR_STEAM'; return }}
+$game = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
+$signature = Get-AuthenticodeSignature -LiteralPath $game
+if ($signature.Status -ne 'Valid' -or
+    $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)(?:CN|O)="?(?:Rockstar Games|Take-Two)') {{
+    throw 'The GTA executable did not pass Rockstar signature verification.'
+}}
+$pins = Get-Content -LiteralPath '{SCRIPTS}\capture-executables.json' -Raw | ConvertFrom-Json
+if ($pins.GTA5_Enhanced.sha256 -ne (Get-FileHash -LiteralPath $game).Hash) {{
+    throw 'The GTA executable does not match the approved capture manifest.'
+}}
+if (@(Get-Process -Name GTA5_Enhanced -ErrorAction SilentlyContinue | Where-Object {{
+    $_.SessionId -ne 0 -and $_.Path -eq $game
+}}).Count) {{ 'ALREADY_LAUNCHING'; return }}
+Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
+$id = [CustomerConsole]::Run($principal.SID.Value, $game, '-nobattleye', 0)
+$process = Get-Process -Id $id -ErrorAction Stop
+if ($process.SessionId -eq 0) {{ throw 'GTA did not start in the customer console.' }}
+'GTA_EXECUTABLE_DISPATCHED'
+"""
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            result = launch_receipt(send, command)
+        if result not in ("WAITING_FOR_STEAM", "ALREADY_LAUNCHING", "GTA_EXECUTABLE_DISPATCHED"):
+            raise RuntimeError("Unexpected verified GTA launch receipt")
+        return result
+
     def cs2_launch_diagnostics(self):
         """Report launch state without exporting Steam log lines or account data."""
         return self.invoke(rf"""
@@ -1201,6 +1236,7 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
     deadline = started + 240
     next_launch_check = None
     launch_attempts = 0
+    direct_launch_attempted = False
     cs2_silent_dispatch = False
     initial_launch_pending = not setup and launch_game is not None
     next_steam_check = started
@@ -1219,6 +1255,7 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                 phase = None
                 deadline = monotonic() + 240
                 launch_attempts = 0
+                direct_launch_attempted = False
                 cs2_silent_dispatch = False
                 game_capture_retry_used = False
                 next_launch_check = None
@@ -1257,15 +1294,27 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                 raise TimeoutError("Official Windows authentication timed out")
             if not target:
                 if (not setup and not initial_launch_pending and next_launch_check is not None
-                        and launch_attempts < 2 and monotonic() >= next_launch_check):
-                    if sender.app_id == 730 and cs2_silent_dispatch:
-                        result = sender.launch_authenticated_game(use_cs2_uri=True)
+                        and (launch_attempts < 2 or not direct_launch_attempted)
+                        and monotonic() >= next_launch_check):
+                    if launch_attempts < 2:
+                        if sender.app_id == 730 and cs2_silent_dispatch:
+                            result = sender.launch_authenticated_game(use_cs2_uri=True)
+                        else:
+                            result = sender.launch_authenticated_game()
+                        direct_launch_attempted = False
+                    elif sender.app_id != 3240220:
+                        break
                     else:
-                        result = sender.launch_authenticated_game()
+                        result = sender.launch_gta_executable()
+                        direct_launch_attempted = result in (
+                            "GTA_EXECUTABLE_DISPATCHED", "ALREADY_LAUNCHING")
                     if result in {"GTA_LAUNCH_DISPATCHED", "CS2_LAUNCH_DISPATCHED",
                                   "STEAM_LAUNCH_DISPATCHED"}:
                         launch_attempts += 1
                         deadline = max(deadline, monotonic() + 90)
+                    elif result == "GTA_EXECUTABLE_DISPATCHED":
+                        deadline = max(deadline, monotonic() + 90)
+                    next_launch_check = monotonic() + 8
                     LOG.info("%s: Windows game launch status %s", network.session, result)
                     if result == "CS2_LAUNCH_DISPATCHED":
                         try:

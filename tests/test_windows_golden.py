@@ -40,6 +40,25 @@ class GoldenCatalogLaunchTests(TestCase):
         launch.assert_called_once_with()
         self.assertEqual(sender.launch_authenticated_game.call_count, 2)
 
+    def test_uses_the_verified_executable_after_two_steam_handoffs(self):
+        sender = Mock()
+        sender.app_id = 3240220
+        sender.steam_authenticated.return_value = True
+        sender.observe.return_value = None
+        sender.launch_authenticated_game.return_value = "GTA_LAUNCH_DISPATCHED"
+        sender.launch_gta_executable.return_value = "GTA_EXECUTABLE_DISPATCHED"
+        launch = Mock()
+        with patch("windows_sender.WindowsMediaExchange"), patch("windows_sender.sleep"), \
+                patch("windows_sender.monotonic", side_effect=range(300)):
+            self.assertFalse(run_golden(
+                sender, Mock(), Mock(), 1,
+                lambda: sender.launch_gta_executable.called,
+                launch_game=launch,
+            ))
+        launch.assert_called_once_with()
+        self.assertEqual(sender.launch_authenticated_game.call_count, 2)
+        sender.launch_gta_executable.assert_called_once_with()
+
 
     def test_retries_one_window_observer_timeout(self):
         sender = Mock()

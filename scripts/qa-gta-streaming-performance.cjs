@@ -228,8 +228,17 @@ async function main() {
 
     let firstDecoded = null;
     let firstPresented = null;
+    let reconnectClicked = false;
     const firstFrameDeadline = Date.now() + Number(auth.startup_timeout_seconds || 300) * 1000;
     while (Date.now() < firstFrameDeadline) {
+      if (!reconnectClicked) {
+        const reconnect = page.locator('#stage-enter');
+        if (await reconnect.isVisible().catch(() => false)
+            && await reconnect.isEnabled().catch(() => false)) {
+          await reconnect.click().catch(() => {});
+          reconnectClicked = true;
+        }
+      }
       const current = await page.evaluate(() => {
         const video = document.querySelector('#windows-video');
         const probe = window.__pcgStreamingProbe;
