@@ -312,7 +312,8 @@ Set-SeatNic '{egress_mac.replace(':', '-')}' '{self.egress.network_address + 2}'
         names = ("Control-CustomerGta.ps1", "Get-CustomerStreamWindow.ps1", "QAPilotSendInput.cs",
                  "PilotGst.cs", "Test-GameCapture.ps1", "Test-QAWebRtc.ps1",
                  "Run-QAPilotInput.ps1", "Start-QAGame.ps1",
-                 "Get-CustomerSteamRoot.ps1", "Observe-CustomerWindow.ps1", "Start-CS2Gsi.ps1")
+                 "Get-CustomerSteamRoot.ps1", "Observe-CustomerWindow.ps1", "Start-CS2Gsi.ps1",
+                 "CustomerConsole.cs")
         if self.app_id != 3240220:
             # The on-demand golden predates these process and console owner checks.
             names += ("Get-QAGameImage.ps1", "CustomerConsole.cs")
@@ -1309,9 +1310,10 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                         direct_launch_attempted = result in (
                             "GTA_EXECUTABLE_DISPATCHED", "ALREADY_LAUNCHING")
                     if result in {"GTA_LAUNCH_DISPATCHED", "CS2_LAUNCH_DISPATCHED",
-                                  "STEAM_LAUNCH_DISPATCHED"}:
+                                  "STEAM_LAUNCH_DISPATCHED", "ALREADY_LAUNCHING"}:
                         launch_attempts += 1
-                        deadline = max(deadline, monotonic() + 90)
+                        if result != "ALREADY_LAUNCHING":
+                            deadline = max(deadline, monotonic() + 90)
                     elif result == "GTA_EXECUTABLE_DISPATCHED":
                         deadline = max(deadline, monotonic() + 90)
                     next_launch_check = monotonic() + 8

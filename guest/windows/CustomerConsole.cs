@@ -21,10 +21,20 @@ public static class CustomerConsole {
         public int pid, tid;
     }
 
-    [DllImport("kernel32.dll")]
-    static extern uint WTSGetActiveConsoleSessionId();
+    [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+    struct SessionInfo {
+        public int SessionId;
+        public IntPtr StationName;
+        public int State;
+    }
+
     [DllImport("wtsapi32.dll", SetLastError=true)]
     static extern bool WTSQueryUserToken(uint session, out IntPtr token);
+    [DllImport("wtsapi32.dll", SetLastError=true)]
+    static extern bool WTSEnumerateSessions(IntPtr server, int reserved, int version,
+        out IntPtr sessions, out int count);
+    [DllImport("wtsapi32.dll")]
+    static extern void WTSFreeMemory(IntPtr memory);
     [DllImport("wtsapi32.dll", SetLastError=true)]
     static extern bool WTSLogoffSession(IntPtr server, uint session, bool wait);
     [DllImport("userenv.dll", SetLastError=true)]
@@ -44,22 +54,52 @@ public static class CustomerConsole {
     [DllImport("kernel32.dll")]
     static extern bool TerminateProcess(IntPtr process, uint code);
 
+    static bool IsSeatToken(IntPtr token, string seatSid) {
+        using (var identity = new WindowsIdentity(token)) {
+            return identity.User != null && identity.User.Value == seatSid &&
+                !new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+        }
+    }
+
+    static uint FindSeatSession(string seatSid) {
+        IntPtr buffer;
+        int count;
+        if (!WTSEnumerateSessions(IntPtr.Zero, 0, 1, out buffer, out count))
+            throw new Win32Exception(Marshal.GetLastWin32Error());
+        uint selected = UInt32.MaxValue;
+        try {
+            int size = Marshal.SizeOf(typeof(SessionInfo));
+            for (int index = 0; index < count; index++) {
+                var session = (SessionInfo)Marshal.PtrToStructure(
+                    new IntPtr(buffer.ToInt64() + index * size), typeof(SessionInfo));
+                if (session.SessionId == 0 || session.State != 0) continue;
+                IntPtr token;
+                if (!WTSQueryUserToken((uint)session.SessionId, out token)) continue;
+                try {
+                    if (IsSeatToken(token, seatSid) && (uint)session.SessionId > selected)
+                        selected = (uint)session.SessionId;
+                } finally {
+                    CloseHandle(token);
+                }
+            }
+        } finally {
+            WTSFreeMemory(buffer);
+        }
+        return selected;
+    }
+
     public static string DescribeConsole(string seatSid) {
         using (var caller = WindowsIdentity.GetCurrent()) {
             if (!caller.IsSystem) throw new InvalidOperationException("LocalSystem console controller required");
         }
-        uint session = WTSGetActiveConsoleSessionId();
-        if (session == 0 || session == UInt32.MaxValue) return "no-active-console";
+        uint session = FindSeatSession(seatSid);
+        if (session == UInt32.MaxValue) return "no-active-console";
         IntPtr token;
         if (!WTSQueryUserToken(session, out token))
             return "session-" + session + "-token-error-" + Marshal.GetLastWin32Error();
         try {
-            using (var identity = new WindowsIdentity(token)) {
-                if (identity.User == null) return "session-" + session + "-no-sid";
-                if (identity.User.Value != seatSid) return "session-" + session + "-different-user";
-                return new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator)
-                    ? "session-" + session + "-administrator" : "session-" + session + "-verified";
-            }
+            return IsSeatToken(token, seatSid)
+                ? "session-" + session + "-verified" : "session-" + session + "-different-user";
         } finally { CloseHandle(token); }
     }
 
@@ -67,8 +107,8 @@ public static class CustomerConsole {
         using (var caller = WindowsIdentity.GetCurrent()) {
             if (!caller.IsSystem) throw new InvalidOperationException("LocalSystem console controller required");
         }
-        uint session = WTSGetActiveConsoleSessionId();
-        if (session == 0 || session == UInt32.MaxValue) return false;
+        uint session = FindSeatSession(seatSid);
+        if (session == UInt32.MaxValue) return false;
         IntPtr token;
         if (!WTSQueryUserToken(session, out token)) {
             int error = Marshal.GetLastWin32Error();
@@ -76,9 +116,7 @@ public static class CustomerConsole {
             throw new Win32Exception(error);
         }
         try {
-            using (var identity = new WindowsIdentity(token))
-                return identity.User != null && identity.User.Value == seatSid &&
-                    !new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator);
+            return IsSeatToken(token, seatSid);
         } finally { CloseHandle(token); }
     }
 
@@ -86,8 +124,8 @@ public static class CustomerConsole {
         using (var caller = WindowsIdentity.GetCurrent()) {
             if (!caller.IsSystem) throw new InvalidOperationException("LocalSystem console controller required");
         }
-        uint session = WTSGetActiveConsoleSessionId();
-        if (session == 0 || session == UInt32.MaxValue)
+        uint session = FindSeatSession(seatSid);
+        if (session == UInt32.MaxValue)
             throw new InvalidOperationException("Could not verify the Windows console");
         IntPtr token;
         if (!WTSQueryUserToken(session, out token)) {
@@ -110,17 +148,14 @@ public static class CustomerConsole {
         using (var caller = WindowsIdentity.GetCurrent()) {
             if (!caller.IsSystem) throw new InvalidOperationException("LocalSystem console controller required");
         }
-        uint session = WTSGetActiveConsoleSessionId();
-        if (session == 0 || session == UInt32.MaxValue)
+        uint session = FindSeatSession(seatSid);
+        if (session == UInt32.MaxValue)
             throw new InvalidOperationException("An active Windows console is required");
         IntPtr token;
         if (!WTSQueryUserToken(session, out token)) throw new Win32Exception(Marshal.GetLastWin32Error());
         try {
-            using (var identity = new WindowsIdentity(token)) {
-                if (identity.User == null || identity.User.Value != seatSid ||
-                    new WindowsPrincipal(identity).IsInRole(WindowsBuiltInRole.Administrator))
-                    throw new InvalidOperationException("The active console does not belong to the limited seat");
-            }
+            if (!IsSeatToken(token, seatSid))
+                throw new InvalidOperationException("The active console does not belong to the limited seat");
             IntPtr environment;
             if (!CreateEnvironmentBlock(out environment, token, false))
                 throw new Win32Exception(Marshal.GetLastWin32Error());

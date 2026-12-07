@@ -45,7 +45,7 @@ class GoldenCatalogLaunchTests(TestCase):
         sender.app_id = 3240220
         sender.steam_authenticated.return_value = True
         sender.observe.return_value = None
-        sender.launch_authenticated_game.return_value = "GTA_LAUNCH_DISPATCHED"
+        sender.launch_authenticated_game.return_value = "ALREADY_LAUNCHING"
         sender.launch_gta_executable.return_value = "GTA_EXECUTABLE_DISPATCHED"
         launch = Mock()
         with patch("windows_sender.WindowsMediaExchange"), patch("windows_sender.sleep"), \
