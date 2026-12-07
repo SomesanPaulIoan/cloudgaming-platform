@@ -217,6 +217,9 @@ def main():
                         help="Restart only this systemd instance suffix")
     parser.add_argument("--skip-ready", action="store_true",
                         help="Skip slots that already report six apps and a fresh heartbeat")
+    parser.add_argument(
+        "--allow-active-elsewhere", action="store_true",
+        help="Allow a non-terminal session on a slot not selected for this rollout")
     arguments = parser.parse_args()
     requested = set(arguments.slot)
     unknown = requested - set(SLOTS_BY_UNIT)
@@ -228,7 +231,7 @@ def main():
             """SELECT count(*) AS count FROM sessions
                WHERE state NOT IN ('FAILED','COMPLETED')"""
         ).fetchone()["count"]
-    if active:
+    if active and not arguments.allow_active_elsewhere:
         raise SystemExit(f"Refusing rollout with {active} non-terminal sessions")
 
     for rig, unit, bdf in SLOTS:
@@ -237,6 +240,8 @@ def main():
         gpu = RIG_SLOTS[rig][bdf].uuid
         with psycopg.connect(DSN, row_factory=dict_row) as conn:
             current = slot_row(conn, gpu)
+        if current and current["state"] != "idle":
+            raise SystemExit(f"Refusing to restart non-idle slot {unit}: {current['state']}")
         if arguments.skip_ready and healthy(current):
             print(json.dumps({"slot": unit, "result": "ALREADY_HEALTHY"},
                              separators=(",", ":")), flush=True)
