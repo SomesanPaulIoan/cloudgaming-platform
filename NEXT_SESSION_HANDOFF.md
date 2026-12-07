@@ -1,5 +1,30 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-07 21:08 UTC` — external EULA verified; 1440p still blocked
+
+External browser streaming is now proven on Rig 2 RTX 4090. Session
+`6a16fbec-48c7-4748-bbe4-d7282b847194` selected direct UDP (`host/prflx`),
+decoded H.264 at 1920x1080, reported 2,187 decoded frames with zero packet loss
+and zero dropped frames at the sampling point, and exposed both input data
+channels as open. The official Steam/Rockstar EULA was visible with a cursor
+and actionable `Acceptă`/`Anulează` buttons. The legal EULA was not accepted.
+
+Evidence:
+`docs/evidence/cloudgaming-steam-eula-20261207.png`.
+
+The active customer release is again the stable
+`/opt/cloudgaming-windows-all-20261207T1825Z`. The VDD-capable code remains in
+the branch and has dedicated tests, but it is not active on customer workers.
+
+VDD 26.12.3.103 was installed successfully in an isolated canary and enumerated
+native 2560x1440@60 with Authenticode verification. Two Windows transition
+failures block qualification: fast user switching with the IDD active loses
+QGA, and boot-time portable-profile login remains on LogonUI. Titan is therefore
+the active display; no upscaled output is represented as 1440p.
+
+See `docs/STREAMING_PERFORMANCE_20261207.md` for the measured comparison,
+remaining blockers, rollback and personal test procedure.
+
 ## Update `2026-12-07 18:15 UTC` — GTA streaming canary
 
 Work is isolated on branch `streaming-performance-20261207` and the Rig 2

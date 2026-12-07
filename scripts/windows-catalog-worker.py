@@ -204,7 +204,10 @@ def install_canary_virtual_display(runtime, spec):
             check=True, capture_output=True, text=True, timeout=240,
             env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])},
         )
-        return json.loads(result.stdout)
+        try:
+            return json.loads(result.stdout)
+        except json.JSONDecodeError:
+            return result.stdout.strip()
 
     if invoke("remove-active-titan") != "TITAN_DEVICE_REMOVED":
         raise RuntimeError("The active Titan fallback device could not be removed")
@@ -634,7 +637,9 @@ if ($active.Count -ne 1) {
                                           # catalog slot. A broad ICE range can select
                                           # an unreachable port even when STUN succeeds.
                                           ice_port_range=(slot.media_port, slot.media_port),
-                                          portable_login_reboot=cfg.get("portable_login_reboot") is True,
+                                          portable_login_reboot=(
+                                              cfg.get("portable_login_reboot") is True
+                                              or virtual_display is not None),
                                           repair_portable_profile=cfg.get("repair_portable_profile") is True,
                                           steam_local_vdf=steam_local_vdf)
                 mining.start_idle(machine, 1)
