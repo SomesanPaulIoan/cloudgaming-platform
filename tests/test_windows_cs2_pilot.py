@@ -110,6 +110,8 @@ class WindowsCS2PilotTests(TestCase):
         self.assertIn("Set-Disk -Number $disk.Number -IsOffline $false", command)
         self.assertIn("StartsWith('pcg-games')", command)
         self.assertIn("Get-Volume -Partition $partition[0]", command)
+        self.assertIn("[pscustomobject]@{}", command)
+        self.assertIn("steamwebhelper.exe", command)
         self.assertIn("Update-HostStorageCache", command)
 
     def test_launch_receipt_writes_a_real_newline_after_ok(self):

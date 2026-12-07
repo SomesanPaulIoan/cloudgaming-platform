@@ -778,8 +778,19 @@ if ($id -ne '3240220' -or $build -ne '{game_build}') {{
     throw "The Enhanced manifest does not match approved build {game_build}. Observed build: '$build'."
 }}
 $pins = Join-Path '{SCRIPTS}' 'capture-executables.json'
-$current = Get-Content -LiteralPath $pins -Raw | ConvertFrom-Json
+$current = if (Test-Path -LiteralPath $pins -PathType Leaf) {{
+    Get-Content -LiteralPath $pins -Raw | ConvertFrom-Json
+}} else {{
+    [pscustomobject]@{{}}
+}}
 $current | Add-Member -NotePropertyName steam -NotePropertyValue @{{sha256=(Get-FileHash -LiteralPath $steamExe).Hash}} -Force
+$webhelper = Join-Path $steam 'bin\cef\cef.win64\steamwebhelper.exe'
+if (Test-Path -LiteralPath $webhelper -PathType Leaf) {{
+    $current | Add-Member -NotePropertyName steamwebhelper -NotePropertyValue @{{
+        sha256=(Get-FileHash -LiteralPath $webhelper).Hash
+        titles=@('Sign in to Steam','Steam Sign In','Steam Login','Steam Guard')
+    }} -Force
+}}
 $current | Add-Member -NotePropertyName GTA5_Enhanced -NotePropertyValue @{{sha256=$gameHash}} -Force
 $pending = $pins + '.new'
 [IO.File]::WriteAllText($pending, ($current | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))

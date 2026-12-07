@@ -15,7 +15,10 @@ $components = @(
     },
     @{
         Installer = 'Rockstar-Games-Launcher.exe'
-        Arguments = '/s /t'
+        # Rockstar added /f as the installer's non-blocking silent path in
+        # Launcher 1.0.105. The legacy /t process can remain resident until
+        # the service deadline even after the product is installed.
+        Arguments = '/s /f'
         Product = 'Launcher\Launcher.exe'
         Key = 'Launcher'
         Version = '101103150'
@@ -73,7 +76,9 @@ $null = New-ItemProperty -LiteralPath $gameKey -Name InstallFolderSteam -Value (
 $pins = Join-Path $PSScriptRoot 'capture-executables.json'
 $manifest = Get-Content -LiteralPath $pins -Raw | ConvertFrom-Json
 $helper = Join-Path $env:ProgramFiles 'Rockstar Games\Social Club\SocialClubHelper.exe'
-$manifest.SocialClubHelper.sha256 = (Get-FileHash -LiteralPath $helper).Hash
+$manifest | Add-Member -NotePropertyName SocialClubHelper -NotePropertyValue @{
+    sha256=(Get-FileHash -LiteralPath $helper).Hash
+} -Force
 [IO.File]::WriteAllText(($pins + '.new'), ($manifest | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 [IO.File]::Replace(($pins + '.new'), $pins, [NullString]::Value)
 'GTA_PREREQUISITES_READY'
