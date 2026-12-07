@@ -60,7 +60,6 @@ def warm_configuration(base):
             "height": 1440,
         }
         configuration["gta_video_kbps"] = 25000
-        configuration["portable_login_reboot"] = True
     return configuration
 
 

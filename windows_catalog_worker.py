@@ -18,7 +18,8 @@ LOG = logging.getLogger(__name__)
 
 class WindowsCatalogWorker:
     def __init__(self, backend, worker, gpu, request, username, *, stopping, audio=False,
-                 gpu_scope=nullcontext, warm_runtime=None, cs2_worker=None):
+                 gpu_scope=nullcontext, warm_runtime=None, cs2_worker=None,
+                 virtual_display=None, display_mode=None):
         self.backend = backend
         self.worker = worker
         self.gpu = gpu
@@ -29,6 +30,8 @@ class WindowsCatalogWorker:
         self.gpu_scope = gpu_scope
         self.warm_runtime = warm_runtime
         self.cs2_worker = cs2_worker
+        self.virtual_display = virtual_display
+        self.display_mode = display_mode
         self.next_health_check = 0
 
     def serve(self, stop_event, wait_seconds=2):
@@ -162,6 +165,8 @@ class WindowsCatalogWorker:
         customer_stopped = False
 
         def cleanup():
+            if self.display_mode is not None:
+                self.display_mode(False)
             control("stop")
             return lease.cleanup()
 
@@ -201,6 +206,9 @@ class WindowsCatalogWorker:
                         sender, network = lease.prepare()
                         timing["guest_ready"] = monotonic() - pipeline_started
                         if not stopping():
+                            if self.display_mode is not None:
+                                self.display_mode(True)
+                                timing["virtual_display"] = monotonic() - pipeline_started
                             control("advance", "PREPARING_STREAM")
                             timing["stream_state"] = monotonic() - pipeline_started
                             ready = run_golden(sender, network, media, generation, stopping,

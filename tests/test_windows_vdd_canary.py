@@ -14,6 +14,8 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         helper = Path("scripts/windows-vdd-canary.py").read_text()
         self.assertIn("SetupDiSetDeviceRegistryProperty", helper)
         self.assertIn('CharSet=CharSet.Unicode', helper)
+        self.assertIn("def create_device", helper)
+        self.assertIn("def remove_device", helper)
         with ZipFile(archive) as package:
             self.assertIn(
                 b"<D3D12SwapChain>true</D3D12SwapChain>",
@@ -25,6 +27,21 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         )
         self.assertIn("/disable-device", helper)
         self.assertIn("CustomerConsole]::Run", helper)
+        worker = Path("scripts/windows-catalog-worker.py").read_text()
+        self.assertIn('invoke("remove-vdd")', worker)
+        self.assertIn('invoke_canary_vdd(runtime, "create-vdd")', worker)
+        self.assertIn('invoke_canary_vdd(runtime, "remove-vdd")', worker)
+
+    def test_vdd_device_is_absent_across_profile_transitions(self):
+        lifecycle = Path("windows_catalog_worker.py").read_text()
+        self.assertLess(
+            lifecycle.index("self.display_mode(False)"),
+            lifecycle.index("return lease.cleanup()"),
+        )
+        self.assertLess(
+            lifecycle.index("sender, network = lease.prepare()"),
+            lifecycle.index("self.display_mode(True)"),
+        )
 
     def test_native_1440p_capture_and_sender_are_explicit(self):
         capture = Path("guest/windows/Test-QAWebRtc.ps1").read_text()

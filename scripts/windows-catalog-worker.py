@@ -187,30 +187,33 @@ def install_game_only_capture(runtime, spec):
         raise RuntimeError("Windows did not compile the Game-Only capture assembly")
 
 
+def invoke_canary_vdd(runtime, action, *arguments):
+    helper = Path(__file__).with_name("windows-vdd-canary.py")
+    result = subprocess.run(
+        [sys.executable, "-B", str(helper), str(runtime.sockets / "agent.sock"),
+         action, *map(str, arguments)],
+        check=True, capture_output=True, text=True, timeout=240,
+        env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])},
+    )
+    try:
+        return json.loads(result.stdout)
+    except json.JSONDecodeError:
+        return result.stdout.strip()
+
+
 def install_canary_virtual_display(runtime, spec):
-    """Install the signed VDD package and select its native canary mode."""
+    """Install the signed VDD package while leaving it dormant between leases."""
     if (not isinstance(spec, dict)
             or set(spec) != {"driver", "width", "height"}
             or type(spec["width"]) is not int or type(spec["height"]) is not int
             or (spec["width"], spec["height"]) not in ((1920, 1080), (2560, 1440))):
         raise RuntimeError("The canary virtual display specification is invalid")
     archive = trusted_file(spec["driver"])
-    helper = Path(__file__).with_name("windows-vdd-canary.py")
     agent = runtime.sockets / "agent.sock"
 
     def invoke(action, *arguments):
-        result = subprocess.run(
-            [sys.executable, "-B", str(helper), str(agent), action, *map(str, arguments)],
-            check=True, capture_output=True, text=True, timeout=240,
-            env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])},
-        )
-        try:
-            return json.loads(result.stdout)
-        except json.JSONDecodeError:
-            return result.stdout.strip()
+        return invoke_canary_vdd(runtime, action, *arguments)
 
-    if invoke("remove-active-titan") != "TITAN_DEVICE_REMOVED":
-        raise RuntimeError("The active Titan fallback device could not be removed")
     installed = invoke("install", archive)
     if "REBOOT" in installed["device"]:
         with ready_agent(agent, timeout=30) as send:
@@ -243,14 +246,46 @@ def install_canary_virtual_display(runtime, spec):
     deadline = monotonic() + 120
     while monotonic() < deadline:
         try:
-            selected = invoke("mode")
+            if invoke("enable-vdd") != "VDD_ENABLED":
+                raise RuntimeError("The VDD device did not enable")
+            selected = invoke("mode-dormant")
             if selected.get("mode", "").endswith(":0"):
+                if invoke("disable-vdd") != "VDD_DISABLED":
+                    raise RuntimeError("The VDD device did not return to dormant state")
+                if invoke("remove-vdd") != "VDD_DEVICE_ABSENT":
+                    raise RuntimeError("The VDD device instance remained attached")
                 return selected
             last_error = RuntimeError("The virtual display mode was rejected")
         except (subprocess.CalledProcessError, json.JSONDecodeError, OSError) as error:
             last_error = error
         sleep(3)
     raise RuntimeError("The canary virtual display mode could not be selected") from last_error
+
+
+def set_canary_virtual_display(runtime, spec, enabled):
+    """Attach VDD only after logon; remove it before any console transition."""
+    if (not isinstance(spec, dict)
+            or set(spec) != {"driver", "width", "height"}):
+        raise RuntimeError("The canary virtual display specification is invalid")
+    if enabled:
+        created = invoke_canary_vdd(runtime, "create-vdd")
+        if not str(created).startswith("VDD_DEVICE_"):
+            raise RuntimeError("The VDD device instance did not attach")
+        last_error = None
+        deadline = monotonic() + 30
+        while monotonic() < deadline:
+            try:
+                selected = invoke_canary_vdd(runtime, "mode")
+                if selected.get("mode", "").endswith(":0"):
+                    return selected
+                last_error = RuntimeError("The VDD 1440p mode was rejected")
+            except (subprocess.CalledProcessError, json.JSONDecodeError, OSError) as error:
+                last_error = error
+            sleep(0.5)
+        raise RuntimeError("The VDD 1440p mode did not activate") from last_error
+    if invoke_canary_vdd(runtime, "remove-vdd") != "VDD_DEVICE_ABSENT":
+        raise RuntimeError("The VDD device instance did not detach")
+    return "VDD_DEVICE_ABSENT"
 
 
 def qemu_owns_workspace(workspace):
@@ -637,9 +672,7 @@ if ($active.Count -ne 1) {
                                           # catalog slot. A broad ICE range can select
                                           # an unreachable port even when STUN succeeds.
                                           ice_port_range=(slot.media_port, slot.media_port),
-                                          portable_login_reboot=(
-                                              cfg.get("portable_login_reboot") is True
-                                              or virtual_display is not None),
+                                          portable_login_reboot=cfg.get("portable_login_reboot") is True,
                                           repair_portable_profile=cfg.get("repair_portable_profile") is True,
                                           steam_local_vdf=steam_local_vdf)
                 mining.start_idle(machine, 1)
@@ -647,7 +680,12 @@ if ($active.Count -ne 1) {
 
             with WindowsWarmBootstrap(worker, request(machine), gpu_scope, provision).running() as warm:
                 service = WindowsCatalogWorker(backend, worker, slot_data.uuid, request, username,
-                    stopping=stop.is_set, audio=cfg.get("audio") is True, warm_runtime=warm)
+                    stopping=stop.is_set, audio=cfg.get("audio") is True, warm_runtime=warm,
+                    virtual_display=virtual_display,
+                    display_mode=(
+                        lambda enabled: set_canary_virtual_display(
+                            warm.runtime, virtual_display, enabled)
+                        if virtual_display is not None else None))
                 logging.info("Permanent Windows catalog worker ready for leases")
                 service.serve(stop)
             return
