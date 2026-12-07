@@ -109,6 +109,8 @@ app.register_blueprint(commerce_blueprint)
 def authenticate():
     if request.path == "/api/windows-ipv4/prove" and request.method in ("GET", "HEAD"):
         return
+    if request.path == "/intrare" and request.method in ("GET", "HEAD"):
+        return
     if request.path == COMMERCE_WEBHOOK and request.method == "POST":
         return
     if request.path == "/internal/game-save" or request.path.startswith("/internal/rig-worker/"):
@@ -119,7 +121,7 @@ def authenticate():
                         "/api/resend-email", "/api/password-reset/request", "/api/password-reset/confirm",
                         "/reseteaza-parola", "/api/catalog-availability", "/api/contact", "/confirma-email", "/termeni",
                         "/confidentialitate", "/cookies", "/contact", "/robots.txt", "/sitemap.xml", "/api/google/start",
-                        "/auth/google/callback"} or request.path.startswith("/static/"):
+                        "/auth/google/callback", "/api/session-invite", "/intrare"} or request.path.startswith("/static/"):
         return
     if public_missing_page():
         return
@@ -1100,8 +1102,47 @@ def game_library():
                 games.append({"rig": rig, "app_id": app_id, "build": build,
                               "state": catalog_state,
                               "free_to_play": free_to_play,
+                              "commercial_authorized": bool(
+                                  status and status["commercial_authorized"]),
+                              "account_provider": {
+                                  2357570: "Battle.net",
+                                  230410: "Warframe",
+                              }.get(app_id),
                               "gpus": [gpu for slot_rig, gpu in slots if slot_rig == rig]})
     return jsonify(games)
+
+
+@app.get("/intrare")
+def session_entry():
+    response = app.make_response(render_template("session-entry.html"))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.post("/api/session-invite")
+def consume_session_invite():
+    token = body().get("token")
+    if not isinstance(token, str) or not re.fullmatch(r"[A-Za-z0-9_-]{43}", token):
+        abort(404, "Linkul de sesiune nu este valid.")
+    with db() as conn:
+        invite = conn.execute("""SELECT i.game_app_id,i.rig,i.gpu,i.duration_seconds,
+                a.id AS account_id,a.email_verified_at,a.access_status
+            FROM session_invites i JOIN accounts a ON a.id=i.account_id
+            WHERE i.token_hash=%s AND i.consumed_at IS NULL
+              AND i.expires_at>clock_timestamp() FOR UPDATE OF i,a""",
+            (digest(token),)).fetchone()
+        if not invite:
+            abort(404, "Linkul de sesiune a expirat sau a fost folosit.")
+        if not invite["email_verified_at"] or invite["access_status"] != "APPROVED":
+            abort(403, "Contul CloudGaming nu este încă activ.")
+        conn.execute("""UPDATE session_invites SET consumed_at=clock_timestamp()
+            WHERE token_hash=%s""", (digest(token),))
+        response = authenticated_response(conn, invite["account_id"], jsonify(
+            game_app_id=invite["game_app_id"], rig=invite["rig"], gpu=invite["gpu"],
+            duration_seconds=invite["duration_seconds"],
+        ))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 @app.get("/api/game-saves")

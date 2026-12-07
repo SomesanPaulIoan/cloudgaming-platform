@@ -81,6 +81,30 @@ const catalogStateLabels = {
   READY: 'Pregătit',
   INCOMPATIBLE: 'Indisponibil',
 };
+const externalOnboarding = {
+  2357570: {
+    provider: 'Battle.net',
+    signup: 'https://account.battle.net/creation/flow/creation-full',
+    copy: 'Creează-ți contul Battle.net în pagina oficială, apoi revino aici și autentifică-te în fereastra Blizzard din sesiune.',
+    steps: [
+      'Deschide înregistrarea oficială Battle.net într-un tab separat.',
+      'Finalizează emailul, CAPTCHA și eventuala verificare 2FA direct la Blizzard.',
+      'Revino aici, pornește sesiunea și autentifică-te în fereastra oficială a jocului.',
+      'După autentificare, CloudGaming.ro trece automat la captura jocului.',
+    ],
+  },
+  230410: {
+    provider: 'Warframe',
+    signup: 'https://www.warframe.com/signup',
+    copy: 'Creează-ți contul Warframe pe site-ul oficial Digital Extremes, apoi autentifică-te în clientul oficial din sesiune.',
+    steps: [
+      'Deschide înregistrarea oficială Warframe într-un tab separat.',
+      'Confirmă emailul și finalizează verificările Digital Extremes.',
+      'Revino aici și pornește sesiunea Warframe.',
+      'Autentifică-te în launcherul oficial; când clientul apare, captura comută automat.',
+    ],
+  },
+};
 let pendingBooking;
 const pendingPackages = new Map();
 
@@ -765,7 +789,12 @@ function renderGameCards() {
     edition.className = 'game-card-caption';
     edition.append(title);
     const feature = document.createElement('small');
-    feature.textContent = (gameFeatures[id] || 'Joc Steam')
+    const onboarding = externalOnboarding[id];
+    feature.textContent = (onboarding
+      ? (buildsForGame[0]?.state === 'AUTHENTICATION_REQUIRED'
+        ? 'Cont ' + onboarding.provider + ' necesar'
+        : 'Cont ' + onboarding.provider)
+      : (gameFeatures[id] || 'Joc Steam'))
       + (freeGames.has(id) ? ' · Gratuit' : '')
       + ' · ' + (catalogStateLabels[buildsForGame[0]?.state] || 'Instalat');
     edition.append(feature);
@@ -796,8 +825,31 @@ function updateGameControls() {
   const builds = gameBuilds.filter(build => build.app_id === selectedGame);
   details.hidden = !profile || !builds.length;
   if (details.hidden) return;
+  const onboardingConfig = externalOnboarding[selectedGame];
+  const onboarding = byId('game-onboarding');
+  if (onboarding) {
+    onboarding.hidden = !onboardingConfig;
+    if (onboardingConfig) {
+      byId('game-onboarding-title').textContent =
+        'Începe cu un cont ' + onboardingConfig.provider;
+      byId('game-onboarding-copy').textContent = onboardingConfig.copy;
+      byId('game-onboarding-steps').replaceChildren(...onboardingConfig.steps.map(step => {
+        const item = document.createElement('li');
+        item.textContent = step;
+        return item;
+      }));
+      const signup = byId('game-create-account');
+      signup.href = onboardingConfig.signup;
+      signup.textContent = 'Creează cont ' + onboardingConfig.provider;
+    }
+  }
   const controls = byId('game-launch-controls');
   if (controls) controls.hidden = !profile.game_access;
+  const startGame = byId('start-game');
+  if (startGame) {
+    startGame.firstChild.textContent = onboardingConfig
+      ? 'Pornește autentificarea ' : 'Joacă ';
+  }
   const saveLine = byId('game-save-status');
   const saved = gameSaves.find(save => save.app_id === selectedGame);
   if (saveLine) {

@@ -189,6 +189,13 @@
           <h2 id="game-title"></h2>
           <p class="muted game-steam">Intră în joc cu propriul cont Steam.</p>
           <p id="game-save-status" class="game-save-status" hidden></p>
+          <aside id="game-onboarding" class="surface onboarding-card" hidden aria-labelledby="game-onboarding-title">
+            <p class="eyebrow">Cont publisher</p>
+            <h3 id="game-onboarding-title"></h3>
+            <p id="game-onboarding-copy" class="muted"></p>
+            <ol id="game-onboarding-steps"></ol>
+            <a id="game-create-account" class="button button-quiet" target="_blank" rel="noopener noreferrer"></a>
+          </aside>
           <div id="game-launch-controls">
           {% if scheduling_enabled %}
           <div id="play-plan">

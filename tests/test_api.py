@@ -1,4 +1,5 @@
 import os
+import secrets
 import unittest
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
@@ -34,6 +35,31 @@ class TelemetrySanitizerTests(unittest.TestCase):
 
 @unittest.skipUnless(os.environ.get("TEST_DATABASE_URL"), "dedicated PostgreSQL database required")
 class ApiTests(unittest.TestCase):
+    def test_session_invite_is_one_time_and_sets_login_cookie(self):
+        os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
+        os.environ["APP_ORIGIN"] = ORIGIN
+        email = "invite-" + uuid4().hex + "@example.test"
+        token = secrets.token_urlsafe(32)
+        with db() as conn:
+            conn.execute(Path("schema.sql").read_text())
+            conn.execute(Path("migrations/session-invites.sql").read_text())
+            account = conn.execute("""INSERT INTO accounts
+                (username,password,email,email_verified_at,access_status)
+                VALUES (%s,%s,%s,now(),'APPROVED') RETURNING id""",
+                (email, generate_password_hash(PASSWORD), email)).fetchone()["id"]
+            conn.execute("""INSERT INTO session_invites
+                (token_hash,account_id,game_app_id,rig,gpu,duration_seconds,expires_at)
+                VALUES (encode(digest(%s,'sha256'),'hex'),%s,2357570,'rig4',
+                        'GPU-invite',3600,clock_timestamp()+interval '1 hour')""",
+                (token, account))
+        client = app.test_client()
+        accepted = client.post("/api/session-invite", headers=HEADERS, json={"token": token})
+        self.assertEqual(accepted.status_code, 200)
+        self.assertEqual(accepted.json["game_app_id"], 2357570)
+        self.assertIsNotNone(client.get_cookie("gaming_auth"))
+        reused = client.post("/api/session-invite", headers=HEADERS, json={"token": token})
+        self.assertEqual(reused.status_code, 404)
+
     def test_stream_telemetry_is_owned_sanitized_and_rate_limited(self):
         os.environ["DATABASE_URL"] = os.environ["TEST_DATABASE_URL"]
         os.environ["APP_ORIGIN"] = ORIGIN
