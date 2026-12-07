@@ -76,8 +76,8 @@ class WindowsCS2PilotTests(TestCase):
             "PCG_GTA_HEIGHT": "1440",
         }):
             profile = gta_media_profile()
-        self.assertEqual((profile["PCG_GTA_WIDTH"], profile["PCG_GTA_HEIGHT"]), (2560, 1440))
-        self.assertEqual(profile["PCG_GTA_VIDEO_KBPS"], 25000)
+        self.assertEqual((profile["PCG_CS2_WIDTH"], profile["PCG_CS2_HEIGHT"]), (2560, 1440))
+        self.assertEqual(profile["PCG_CS2_VIDEO_KBPS"], 25000)
         with patch.dict(os.environ, {
             "PCG_GTA_WIDTH": "2560",
             "PCG_GTA_HEIGHT": "1080",

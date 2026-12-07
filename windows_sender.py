@@ -71,7 +71,15 @@ def gta_media_profile():
     if (values["PCG_GTA_WIDTH"], values["PCG_GTA_HEIGHT"]) not in (
             (1920, 1080), (2560, 1440)):
         raise ValueError("Unsupported GTA resolution")
-    return values
+    return {
+        "PCG_CS2_VIDEO_KBPS": values["PCG_GTA_VIDEO_KBPS"],
+        "PCG_CS2_VIDEO_FEC_PERCENT": values["PCG_GTA_VIDEO_FEC_PERCENT"],
+        "PCG_CS2_AUDIO_KBPS": values["PCG_GTA_AUDIO_KBPS"],
+        "PCG_CS2_AUDIO_FRAME_MS": values["PCG_GTA_AUDIO_FRAME_MS"],
+        "PCG_CS2_PLAYOUT_MAX_MS": values["PCG_GTA_PLAYOUT_MAX_MS"],
+        "PCG_CS2_WIDTH": values["PCG_GTA_WIDTH"],
+        "PCG_CS2_HEIGHT": values["PCG_GTA_HEIGHT"],
+    }
 
 
 class WindowsSender:
