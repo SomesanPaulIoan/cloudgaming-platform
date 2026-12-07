@@ -120,6 +120,11 @@ class WindowsGameCatalogTests(TestCase):
         self.assertTrue(sender.mount_standard_library("24129523", "a" * 64))
         sender._ensure_script_bundle.assert_called_once()
         sender._ensure_redistributables.assert_called_once_with()
+        sender_source = (
+            Path(__file__).resolve().parents[1] / "windows_sender.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn("redist-bundle-", sender_source)
+        self.assertIn("if current.strip() == \"READY\"", sender_source)
         self.assertIn(
             "$gameHash -ne '" + "A" * 64 + "'",
             sender.invoke.call_args.args[0],

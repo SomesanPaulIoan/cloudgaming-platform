@@ -108,19 +108,41 @@ if ($missing.Count -eq 0 -and (Test-Path -LiteralPath $marker -PathType Leaf)) {
     def _ensure_redistributables(self):
         """Stage signed Microsoft runtimes in the guest once per system image."""
         root = Path("/var/lib/pcg-windows-catalog/assets/redist")
+        identity = sha256("\0".join(
+            f"{name}={digest}"
+            for name, digest in sorted(WINDOWS_REDIST_ASSETS.items())
+        ).encode("ascii")).hexdigest()
+        bundle = SCRIPTS / "WindowsRedist"
+        marker = SCRIPTS / f"redist-bundle-{identity}.sha256"
+        names = ", ".join(f"'{name}'" for name in sorted(WINDOWS_REDIST_ASSETS))
         assets = {}
-        for name, expected in WINDOWS_REDIST_ASSETS.items():
-            path = root / name
-            metadata = path.lstat()
-            content = path.read_bytes()
-            if (not path.is_file() or path.is_symlink() or metadata.st_mode & 0o022
-                    or sha256(content).hexdigest() != expected):
-                raise RuntimeError(f"Invalid Windows redistributable asset {name}")
-            assets[name] = content
         with ready_agent(self.runtime.sockets / "agent.sock") as send:
-            bundle = SCRIPTS / "WindowsRedist"
             powershell(send, ["-NoProfile", "-NonInteractive", "-Command",
                               f"$null = [IO.Directory]::CreateDirectory('{bundle}')"], timeout=15)
+            current = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
+$root = '{bundle}'
+$names = @({names})
+$marker = '{marker}'
+$missing = @($names | Where-Object {{
+    !(Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf)
+}})
+if ($missing.Count -eq 0 -and (Test-Path -LiteralPath $marker -PathType Leaf) -and
+        [IO.File]::ReadAllText($marker).Trim() -ceq '{identity}') {{
+    'READY'
+}} else {{
+    'MISSING'
+}}
+"""], timeout=20)
+            if current.strip() == "READY":
+                return
+            for name, expected in WINDOWS_REDIST_ASSETS.items():
+                path = root / name
+                metadata = path.lstat()
+                content = path.read_bytes()
+                if (not path.is_file() or path.is_symlink() or metadata.st_mode & 0o022
+                        or sha256(content).hexdigest() != expected):
+                    raise RuntimeError(f"Invalid Windows redistributable asset {name}")
+                assets[name] = content
             for name, content in assets.items():
                 target = bundle / name
                 current = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
@@ -130,6 +152,7 @@ if (Test-Path -LiteralPath '{target}' -PathType Leaf) {{
 """], timeout=30)
                 if current.strip() != WINDOWS_REDIST_ASSETS[name]:
                     WindowsSaveQga._write(send, target, content)
+            WindowsSaveQga._write(send, marker, identity.encode("ascii"))
 
     def ensure_steam_client_service(self):
         """Keep the machine-wide Steam service in sync with the portable client."""
