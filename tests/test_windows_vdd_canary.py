@@ -16,6 +16,7 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn('CharSet=CharSet.Unicode', helper)
         self.assertIn("def create_device", helper)
         self.assertIn("def remove_device", helper)
+        self.assertIn("did not initialize", helper)
         with ZipFile(archive) as package:
             self.assertIn(
                 b"<D3D12SwapChain>true</D3D12SwapChain>",
@@ -31,6 +32,7 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn('invoke("remove-vdd")', worker)
         self.assertIn('invoke_canary_vdd(runtime, "create-vdd")', worker)
         self.assertIn('invoke_canary_vdd(runtime, "remove-vdd")', worker)
+        self.assertIn("Windows VDD {action} failed", worker)
 
     def test_vdd_device_is_absent_across_profile_transitions(self):
         lifecycle = Path("windows_catalog_worker.py").read_text()

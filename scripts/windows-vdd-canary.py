@@ -106,15 +106,27 @@ public static class CloudGamingVddDevice {{
   }}
 }}
 '@
-$existing=Get-PnpDevice -Class Display -PresentOnly -ErrorAction SilentlyContinue |
+$existing=Get-PnpDevice -Class Display -ErrorAction SilentlyContinue |
     Where-Object {{ $_.InstanceId -like 'ROOT\MttVDD\*' -or
-      ($_.FriendlyName -eq '{DEVICE_NAME}' -and $_.Status -eq 'OK') }}
+      $_.InstanceId -like 'ROOT\CLOUDGAMING_VDD_26.12.3\*' -or
+      $_.FriendlyName -in @('Virtual Display Driver','{DEVICE_NAME}') }}
 if ($existing) {{
-    'VDD_DEVICE_PRESENT:' + $existing[0].InstanceId
+    $target=$existing[0].InstanceId
+    $created='VDD_DEVICE_PRESENT:' + $target
 }} else {{
-    'VDD_DEVICE_CREATED:' + [CloudGamingVddDevice]::Create(
-        (Join-Path '{ROOT}' 'MttVDD.inf'))
+    $created=[CloudGamingVddDevice]::Create((Join-Path '{ROOT}' 'MttVDD.inf'))
+    $target=$created -replace ':REBOOT$',''
+    $created='VDD_DEVICE_CREATED:' + $target
 }}
+for ($attempt=0; $attempt -lt 120; ++$attempt) {{
+    $device=Get-PnpDevice -InstanceId $target -ErrorAction SilentlyContinue
+    if ($device.Status -eq 'OK' -and $device.Problem -eq 0) {{
+        $created
+        return
+    }}
+    Start-Sleep -Milliseconds 250
+}}
+throw "VDD device $target did not initialize: status=$($device.Status) problem=$($device.Problem)"
 """, timeout=180)
 
 

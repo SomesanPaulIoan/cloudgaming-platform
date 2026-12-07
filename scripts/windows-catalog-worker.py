@@ -192,9 +192,12 @@ def invoke_canary_vdd(runtime, action, *arguments):
     result = subprocess.run(
         [sys.executable, "-B", str(helper), str(runtime.sockets / "agent.sock"),
          action, *map(str, arguments)],
-        check=True, capture_output=True, text=True, timeout=240,
+        check=False, capture_output=True, text=True, timeout=240,
         env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])},
     )
+    if result.returncode != 0:
+        detail = (result.stderr or result.stdout).strip()[-3000:]
+        raise RuntimeError(f"Windows VDD {action} failed: {detail}")
     try:
         return json.loads(result.stdout)
     except json.JSONDecodeError:
@@ -256,7 +259,7 @@ def install_canary_virtual_display(runtime, spec):
                     raise RuntimeError("The VDD device instance remained attached")
                 return selected
             last_error = RuntimeError("The virtual display mode was rejected")
-        except (subprocess.CalledProcessError, json.JSONDecodeError, OSError) as error:
+        except (RuntimeError, json.JSONDecodeError, OSError) as error:
             last_error = error
         sleep(3)
     raise RuntimeError("The canary virtual display mode could not be selected") from last_error
@@ -269,6 +272,7 @@ def set_canary_virtual_display(runtime, spec, enabled):
         raise RuntimeError("The canary virtual display specification is invalid")
     if enabled:
         created = invoke_canary_vdd(runtime, "create-vdd")
+        logging.info("VDD device attach result: %s", created)
         if not str(created).startswith("VDD_DEVICE_"):
             raise RuntimeError("The VDD device instance did not attach")
         last_error = None
@@ -279,7 +283,7 @@ def set_canary_virtual_display(runtime, spec, enabled):
                 if selected.get("mode", "").endswith(":0"):
                     return selected
                 last_error = RuntimeError("The VDD 1440p mode was rejected")
-            except (subprocess.CalledProcessError, json.JSONDecodeError, OSError) as error:
+            except (RuntimeError, json.JSONDecodeError, OSError) as error:
                 last_error = error
             sleep(0.5)
         raise RuntimeError("The VDD 1440p mode did not activate") from last_error
