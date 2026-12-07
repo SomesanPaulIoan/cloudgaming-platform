@@ -191,6 +191,42 @@ public static class CustomerDisplayMode {
         . (Join-Path $PSScriptRoot 'Get-CustomerStreamWindow.ps1')
         $target = Get-CustomerStreamWindow -Stage $CustomerPhase -Focus -AppId $CustomerAppId
         if (!$target) { throw 'No approved customer window in the foreground.' }
+        if ($PilotWidth -eq 2560 -and $PilotHeight -eq 1440) {
+            Add-Type -AssemblyName System.Windows.Forms
+            Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class QACustomerWindowPlacement {
+    [StructLayout(LayoutKind.Sequential)]
+    public struct Rect { public int Left, Top, Right, Bottom; }
+    [DllImport("user32.dll")] static extern bool GetClientRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll")] static extern bool GetWindowRect(IntPtr window, out Rect rect);
+    [DllImport("user32.dll", SetLastError=true)]
+    static extern bool SetWindowPos(IntPtr window, IntPtr after,
+        int x, int y, int width, int height, uint flags);
+    public static bool FitClient(IntPtr window, int x, int y, int width, int height) {
+        Rect client, outer;
+        if (!GetClientRect(window, out client) || !GetWindowRect(window, out outer)) return false;
+        int borderX = (outer.Right - outer.Left) - (client.Right - client.Left);
+        int borderY = (outer.Bottom - outer.Top) - (client.Bottom - client.Top);
+        return SetWindowPos(window, IntPtr.Zero, x - client.Left, y - client.Top,
+            width + borderX, height + borderY, 0x0040);
+    }
+}
+'@
+            $screen = [Windows.Forms.Screen]::AllScreens | Where-Object {
+                $_.Bounds.Width -eq 2560 -and $_.Bounds.Height -eq 1440
+            } | Select-Object -First 1
+            if (!$screen) { throw 'The native 1440p customer display is unavailable.' }
+            $bounds = $screen.Bounds
+            if (![QACustomerWindowPlacement]::FitClient($target.Handle,
+                    $bounds.X, $bounds.Y, $bounds.Width, $bounds.Height)) {
+                throw 'The customer window could not be resized to native 1440p.'
+            }
+            Start-Sleep -Milliseconds 750
+            $target = Get-CustomerStreamWindow -Stage $CustomerPhase -Focus -AppId $CustomerAppId
+            if (!$target) { throw 'The native 1440p customer window was lost.' }
+        }
         Write-CatalogSenderLog ('WINDOW_READY title=' + $target.Title)
         Trace-Startup 'authorized-window-ready'
         $window = @($target.Process)
@@ -323,7 +359,7 @@ if ($PatternWindowPid) {
             $traceDxgi + @('!', 'videorate', 'drop-only=true')
     }
     $source = @('d3d11screencapturesrc') + $capture + $capturePacing + @(
-        '!', 'video/x-raw(memory:D3D11Memory),framerate=60/1')
+        '!', "video/x-raw(memory:D3D11Memory),width=$PilotWidth,height=$PilotHeight,framerate=60/1")
     $conversion = @('!', 'd3d11convert')
     if ($CustomerPhase -eq 'auth') { $conversion += 'add-borders=false' }
     $outputCaps = "video/x-raw(memory:D3D11Memory),format=NV12,width=$PilotWidth,height=$PilotHeight"

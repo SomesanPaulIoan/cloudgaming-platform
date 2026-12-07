@@ -57,6 +57,14 @@ def install(agent, archive):
             if sha256(content).hexdigest() != expected:
                 raise RuntimeError(f"VDD package digest mismatch for {name}")
             contents[name] = content
+        try:
+            settings = contents["vdd_settings.xml"]
+            contents["vdd_settings.xml"] = settings.replace(
+                b"<D3D12SwapChain>true</D3D12SwapChain>",
+                b"<D3D12SwapChain>false</D3D12SwapChain>",
+            )
+        except KeyError:
+            raise RuntimeError("VDD settings are missing") from None
 
     run(agent, rf"""
 $root='{ROOT}'
@@ -123,13 +131,13 @@ public static class CloudGamingVddDevice {{
   [DllImport("setupapi.dll", CharSet=CharSet.Unicode, SetLastError=true)]
   static extern bool SetupDiCreateDeviceInfo(IntPtr set, string name, ref Guid cls,
     string description, IntPtr parent, uint flags, ref SP_DEVINFO_DATA data);
-  [DllImport("setupapi.dll", SetLastError=true)]
+  [DllImport("setupapi.dll", CharSet=CharSet.Unicode, SetLastError=true)]
   static extern bool SetupDiSetDeviceRegistryProperty(IntPtr set, ref SP_DEVINFO_DATA data,
     uint property, byte[] buffer, uint size);
   [DllImport("setupapi.dll", SetLastError=true)]
   static extern bool SetupDiCallClassInstaller(uint function, IntPtr set,
     ref SP_DEVINFO_DATA data);
-  [DllImport("setupapi.dll", SetLastError=true)]
+  [DllImport("setupapi.dll", CharSet=CharSet.Unicode, SetLastError=true)]
   static extern bool SetupDiGetDeviceInstanceId(IntPtr set, ref SP_DEVINFO_DATA data,
     StringBuilder id, uint size, out uint required);
   [DllImport("setupapi.dll", SetLastError=true)]
@@ -147,7 +155,7 @@ public static class CloudGamingVddDevice {{
       if(!SetupDiCreateDeviceInfo(set,"{DEVICE_NAME}",ref display,
           "{DEVICE_NAME}",IntPtr.Zero,1,ref data))
         throw new Win32Exception(Marshal.GetLastWin32Error());
-      byte[] ids=Encoding.Unicode.GetBytes("{DEVICE_HARDWARE_ID}\0\0");
+      byte[] ids=Encoding.Unicode.GetBytes("Root\\MttVDD\0\0");
       if(!SetupDiSetDeviceRegistryProperty(set,ref data,1,ids,(uint)ids.Length))
         throw new Win32Exception(Marshal.GetLastWin32Error());
       if(!SetupDiCallClassInstaller(0x19,set,ref data))
@@ -158,7 +166,7 @@ public static class CloudGamingVddDevice {{
       if(!SetupDiGetDeviceInstanceId(set,ref data,id,(uint)id.Capacity,out needed))
         throw new Win32Exception(Marshal.GetLastWin32Error());
       bool reboot;
-      if(!UpdateDriverForPlugAndPlayDevices(IntPtr.Zero,"{DEVICE_HARDWARE_ID}",inf,3,out reboot))
+      if(!UpdateDriverForPlugAndPlayDevices(IntPtr.Zero,@"Root\MttVDD",inf,3,out reboot))
         throw new Win32Exception(Marshal.GetLastWin32Error());
       return id.ToString()+(reboot?":REBOOT":"");
     }} finally {{ SetupDiDestroyDeviceInfoList(set); }}
@@ -197,7 +205,7 @@ if ($text -match 'MttVDD\.inf') {
     foreach ($name in $published) {
         & pnputil.exe /delete-driver $name /uninstall /force | Out-Null
         if ($LASTEXITCODE -notin @(0, 3010)) {
-            throw "Could not delete VDD driver package $name: $LASTEXITCODE"
+            throw "Could not delete VDD driver package ${name}: $LASTEXITCODE"
         }
     }
 }
@@ -205,8 +213,24 @@ if ($devices.Count) { 'VDD_REMOVED' } else { 'VDD_ALREADY_ABSENT' }
 """, timeout=180)
 
 
+def disable_titan(agent):
+    """Keep Titan installed but inactive while the reviewed VDD is selected."""
+    return run(agent, r"""
+$titan = @(Get-PnpDevice -Class Display -PresentOnly -ErrorAction SilentlyContinue |
+    Where-Object { $_.FriendlyName -eq 'Titan Virtual Display Studio' -and $_.Status -eq 'OK' })
+foreach ($device in $titan) {
+    & pnputil.exe /disable-device $device.InstanceId | Out-Null
+    if ($LASTEXITCODE -notin @(0, 3010)) {
+        throw "Could not disable Titan fallback $($device.InstanceId): $LASTEXITCODE"
+    }
+}
+'TITAN_DISABLED'
+""", timeout=60)
+
+
 def set_mode(agent, width, height):
-    return run(agent, rf"""
+    script = rf"""
+$ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -260,14 +284,52 @@ public static class CloudGamingDisplayMode {{
 '@
 $result=[CloudGamingDisplayMode]::Apply({width},{height})
 if ($result -eq 'MISSING') {{ throw 'VDD display output was not found' }}
-'DISPLAY_MODE:' + $result
-""", timeout=45)
+$result | Set-Content -LiteralPath (
+    Join-Path $env:TEMP 'cloudgaming-vdd-mode.result') -Encoding UTF8
+"""
+    customer_console = Path(__file__).resolve().parents[1] / "guest" / "windows" / "CustomerConsole.cs"
+    source = customer_console.read_bytes()
+    mode_script = r"C:\ProgramData\CloudGamingV2\CloudGamingVddMode.ps1"
+    customer_console_path = r"C:\ProgramData\CloudGamingV2\CustomerConsole.cs"
+    with ready_agent(agent, timeout=30) as send:
+        WindowsSaveQga._write(send, customer_console_path, source)
+        WindowsSaveQga._write(send, mode_script, script.encode("utf-8-sig"))
+    return run(agent, r"""
+$ErrorActionPreference = 'Stop'
+$consoleSource = 'C:\ProgramData\CloudGamingV2\CustomerConsole.cs'
+$modeScript = 'C:\ProgramData\CloudGamingV2\CloudGamingVddMode.ps1'
+& icacls.exe $consoleSource /grant '*S-1-5-32-545:RX' | Out-Null
+& icacls.exe $modeScript /grant '*S-1-5-32-545:RX' | Out-Null
+Add-Type -Path $consoleSource
+$seat = @('pcg-client', 'pcg-idle') | ForEach-Object {
+    $account = Get-LocalUser -Name $_ -ErrorAction SilentlyContinue
+    if (!$account -or !$account.Enabled) { return }
+    if ([CustomerConsole]::DescribeConsole($account.SID.Value).EndsWith('-verified')) {
+        [pscustomobject]@{ Name = $_; Sid = $account.SID.Value }
+    }
+} | Select-Object -First 1
+if (!$seat) { throw 'No verified interactive seat owns the console' }
+$result = "C:\Users\$($seat.Name)\AppData\Local\Temp\cloudgaming-vdd-mode.result"
+[IO.File]::Delete($result)
+$arguments = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File ' +
+    $modeScript
+$exit = [CustomerConsole]::Run($seat.Sid,
+    'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe',
+    $arguments, 45000)
+if ($exit -ne 0) {
+    throw "Interactive VDD mode process failed with exit code $exit"
+}
+if (!(Test-Path -LiteralPath $result -PathType Leaf)) {
+    throw 'Interactive VDD mode process produced no result'
+}
+'DISPLAY_MODE:' + [IO.File]::ReadAllText($result).Trim()
+""", timeout=60)
 
 
 def main():
     parser = ArgumentParser()
     parser.add_argument("agent", type=Path)
-    parser.add_argument("action", choices=("inspect", "install", "mode", "remove"))
+    parser.add_argument("action", choices=("inspect", "install", "mode", "disable-titan", "remove"))
     parser.add_argument("archive", nargs="?", type=Path)
     args = parser.parse_args()
     if args.action == "inspect":
@@ -279,6 +341,8 @@ def main():
     elif args.action == "mode":
         print(json.dumps({"mode": set_mode(args.agent, 2560, 1440),
                           "inspect": inspect(args.agent)}, indent=2))
+    elif args.action == "disable-titan":
+        print(disable_titan(args.agent))
     else:
         print(remove(args.agent))
 

@@ -52,6 +52,14 @@ def warm_configuration(base):
         "miner_binary": MINER_BINARY,
         "miner_config": f"/opt/cloudgaming-warm-miner/{bdf[5:7]}.json",
     }
+    if bdf == "0000:01:00.0":
+        configuration["virtual_display"] = {
+            "driver": "/opt/cloudgaming-windows-all-current/"
+                      "guest/windows/assets/vdd-26.12.3-driver.zip",
+            "width": 2560,
+            "height": 1440,
+        }
+        configuration["gta_video_kbps"] = 25000
     return configuration
 
 

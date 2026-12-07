@@ -16,7 +16,7 @@ import stat
 import subprocess
 import sys
 from threading import Event
-from time import sleep
+from time import monotonic, sleep
 from urllib.parse import urlsplit
 from urllib.error import HTTPError
 from urllib.request import Request as HttpRequest, build_opener
@@ -187,6 +187,69 @@ def install_game_only_capture(runtime, spec):
         raise RuntimeError("Windows did not compile the Game-Only capture assembly")
 
 
+def install_canary_virtual_display(runtime, spec):
+    """Install the signed VDD package and select its native canary mode."""
+    if (not isinstance(spec, dict)
+            or set(spec) != {"driver", "width", "height"}
+            or type(spec["width"]) is not int or type(spec["height"]) is not int
+            or (spec["width"], spec["height"]) not in ((1920, 1080), (2560, 1440))):
+        raise RuntimeError("The canary virtual display specification is invalid")
+    archive = trusted_file(spec["driver"])
+    helper = Path(__file__).with_name("windows-vdd-canary.py")
+    agent = runtime.sockets / "agent.sock"
+
+    def invoke(action, *arguments):
+        result = subprocess.run(
+            [sys.executable, "-B", str(helper), str(agent), action, *map(str, arguments)],
+            check=True, capture_output=True, text=True, timeout=240,
+            env={**os.environ, "PYTHONPATH": str(Path(__file__).resolve().parents[1])},
+        )
+        return json.loads(result.stdout)
+
+    installed = invoke("install", archive)
+    if "REBOOT" in installed["device"]:
+        with ready_agent(agent, timeout=30) as send:
+            boot = powershell(send, [
+                "-NoProfile", "-NonInteractive", "-Command",
+                "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToFileTimeUtc()",
+            ], timeout=20).strip()
+            send("guest-exec", {
+                "path": r"C:\Windows\System32\shutdown.exe",
+                "arg": ["/r", "/f", "/t", "0"],
+                "capture-output": False,
+            })
+        deadline = monotonic() + 300
+        while monotonic() < deadline:
+            sleep(4)
+            try:
+                with ready_agent(agent, timeout=10) as send:
+                    current = powershell(send, [
+                        "-NoProfile", "-NonInteractive", "-Command",
+                        "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToFileTimeUtc()",
+                    ], timeout=20).strip()
+                    if current != boot:
+                        break
+            except (OSError, TimeoutError, RuntimeError):
+                continue
+        else:
+            raise RuntimeError("The canary virtual display reboot did not complete")
+
+    last_error = None
+    deadline = monotonic() + 120
+    while monotonic() < deadline:
+        try:
+            selected = invoke("mode")
+            if selected.get("mode", "").endswith(":0"):
+                if invoke("disable-titan") != "TITAN_DISABLED":
+                    raise RuntimeError("Titan fallback could not be disabled")
+                return selected
+            last_error = RuntimeError("The virtual display mode was rejected")
+        except (subprocess.CalledProcessError, json.JSONDecodeError, OSError) as error:
+            last_error = error
+        sleep(3)
+    raise RuntimeError("The canary virtual display mode could not be selected") from last_error
+
+
 def qemu_owns_workspace(workspace):
     marker = str(Path(workspace).resolve()).encode()
     for process in Path("/proc").glob("[0-9]*/cmdline"):
@@ -281,6 +344,15 @@ def run(configuration):
         raise RuntimeError("The Windows broker requires access to its network namespace")
     cfg = json.loads(trusted_file(configuration, secret=True).read_text())
     rig, bdf = cfg["rig"], cfg["bdf"]
+    virtual_display = cfg.get("virtual_display")
+    if virtual_display is not None:
+        if (not isinstance(virtual_display, dict)
+                or set(virtual_display) != {"driver", "width", "height"}):
+            raise RuntimeError("The canary virtual display specification is invalid")
+        os.environ.setdefault("PCG_GTA_WIDTH", str(virtual_display["width"]))
+        os.environ.setdefault("PCG_GTA_HEIGHT", str(virtual_display["height"]))
+        if cfg.get("gta_video_kbps") is not None:
+            os.environ.setdefault("PCG_GTA_VIDEO_KBPS", str(cfg["gta_video_kbps"]))
     slot_data = RIG_SLOTS.get(rig, {}).get(bdf)
     expected_host = {"rig1": "rig-ai-1", "rig2": "rig-ai-2",
                      "rig3": "rig-ai-3", "rig4": "rig-ai-4"}.get(rig)
@@ -539,6 +611,9 @@ if ($active.Count -ne 1) {
                         "Permanent Windows Game-Only capture plugin verified on %s", bdf)
                 prepare_display(runtime, cfg["display_assets"])
                 install_idle_miner(runtime, idle_user, miner_binary, miner_config)
+                if virtual_display is not None:
+                    install_canary_virtual_display(runtime, virtual_display)
+                    logging.info("Permanent Windows 1440p virtual display verified on %s", bdf)
                 if not sender.configure():
                     raise RuntimeError(
                         "The permanent Windows network was lost during console recovery")

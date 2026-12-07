@@ -1147,6 +1147,11 @@ Add-Content -LiteralPath (Join-Path $env:ProgramData 'CloudGamingV2\mount-timing
                 f'{"-PilotSeparateAudioSync " if media["PCG_CS2_SEPARATE_AUDIO_SYNC"] else ""}'
                 f'-PilotWidth {media["PCG_CS2_WIDTH"]} '
                 f'-PilotHeight {media["PCG_CS2_HEIGHT"]} -DurationSeconds {duration}')
+        if media["PCG_CS2_WIDTH"] == 2560 and media["PCG_CS2_HEIGHT"] == 1440:
+            # The virtual display is driven by the IDD, while WGC resolves the
+            # actual rendering adapter from the captured window. Keeping -1
+            # here avoids selecting an unrelated physical NVIDIA connector.
+            args += " -UseWindowAdapter"
         if self.ice_port_range:
             args += f' -IceMinPort {self.ice_port_range[0]} -IceMaxPort {self.ice_port_range[1]}'
         if sender_turn is not None:

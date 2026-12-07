@@ -24,6 +24,9 @@ if (!/^https:\/\/(?:cloudgaming\.ro|31\.97\.46\.227)$/.test(origin)
 const executablePath = process.env.PCG_QA_CHROME
   || '/ms-playwright/chromium-1194/chrome-linux/chrome';
 const sleep = milliseconds => new Promise(resolve => setTimeout(resolve, milliseconds));
+const trace = message => {
+  if (process.env.PCG_QA_TRACE === '1') process.stderr.write(`[qa] ${message}\n`);
+};
 const statsSnapshot = page => page.evaluate(async () => {
   const rows = [];
   for (const peer of window.__pcgQualification?.peers || []) {
@@ -148,7 +151,9 @@ async function main() {
 
   let session;
   try {
+    trace('opening account page');
     await page.goto(origin + '/cont', {waitUntil: 'domcontentloaded', timeout: 30000});
+    trace('starting Windows session');
     session = await page.evaluate(async ({duration, rig, gpu}) => {
       const data = {
         game_app_id: 3240220,
@@ -182,6 +187,7 @@ async function main() {
     }, {duration: durationSeconds, rig, gpu});
 
     const sessionPath = `/gaming/session/${session.id}`;
+    trace(`session ${session.id}; opening player`);
     const navigation = performance.now();
     let firstFrameNavigationMs = null;
     await page.goto(origin + sessionPath + (transport === 'relay' ? '?transport=relay' : ''),
@@ -198,6 +204,7 @@ async function main() {
       }
       await sleep(1000);
     }
+    trace(`first visible frame after ${firstFrameNavigationMs} ms`);
     if (firstFrameNavigationMs === null) {
       throw new Error('No first video frame was published within the qualification deadline');
     }
@@ -205,7 +212,70 @@ async function main() {
       const video = document.querySelector('#windows-video');
       return video && video.videoWidth > 0 && video.readyState >= 2;
     }, undefined, {timeout: 120000});
-    await sleep(10000);
+    const firstVisualState = await page.evaluate(async () => {
+      const video = document.querySelector('#windows-video');
+      const rows = [];
+      for (const peer of window.__pcgQualification?.peers || []) {
+        rows.push(...[...await peer.getStats()].map(item => item[1])
+          .filter(row => row.type === 'inbound-rtp'));
+      }
+      const stats = rows.find(row => row.kind === 'video');
+      return {
+        atMs: Math.round(performance.now()),
+        video: video && {
+          width: video.videoWidth,
+          height: video.videoHeight,
+          readyState: video.readyState,
+          paused: video.paused,
+          currentTime: video.currentTime,
+        },
+        videoStats: stats && {
+          packetsReceived: stats.packetsReceived || 0,
+          packetsLost: stats.packetsLost || 0,
+          framesDecoded: stats.framesDecoded || 0,
+          framesDropped: stats.framesDropped || 0,
+          frameWidth: stats.frameWidth || null,
+          frameHeight: stats.frameHeight || null,
+        },
+      };
+    });
+    const firstVideoFrame = await page.evaluate(() => {
+      const video = document.querySelector('#windows-video');
+      if (!video || video.videoWidth <= 0 || video.videoHeight <= 0) return null;
+      const canvas = document.createElement('canvas');
+      canvas.width = Math.min(1280, video.videoWidth);
+      canvas.height = Math.round(canvas.width * video.videoHeight / video.videoWidth);
+      const context = canvas.getContext('2d');
+      context.drawImage(video, 0, 0, canvas.width, canvas.height);
+      return canvas.toDataURL('image/png');
+    });
+    const continuity = [];
+    for (let index = 0; index < 12; index++) {
+      await sleep(5000);
+      continuity.push(await page.evaluate(async () => {
+        const video = document.querySelector('#windows-video');
+        const rows = [];
+        for (const peer of window.__pcgQualification?.peers || []) {
+          rows.push(...[...await peer.getStats()].map(item => item[1])
+            .filter(row => row.type === 'inbound-rtp' && row.kind === 'video'));
+        }
+        const stats = rows.at(-1);
+        return {
+          atMs: Math.round(performance.now()),
+          width: video?.videoWidth || 0,
+          height: video?.videoHeight || 0,
+          readyState: video?.readyState || 0,
+          paused: video?.paused ?? true,
+          currentTime: video?.currentTime || 0,
+          framesDecoded: stats?.framesDecoded || 0,
+          packetsReceived: stats?.packetsReceived || 0,
+          packetsLost: stats?.packetsLost || 0,
+          framesDropped: stats?.framesDropped || 0,
+          connectionState: window.__pcgQualification?.peers.at(-1)?.connectionState,
+          iceConnectionState: window.__pcgQualification?.peers.at(-1)?.iceConnectionState,
+        };
+      }));
+    }
     const baseline = await statsSnapshot(page);
     await sleep(12000);
 
@@ -275,7 +345,6 @@ async function main() {
         },
       };
     });
-    const screenshot = await page.screenshot({type: 'png'});
     await page.evaluate(async id => {
       await fetch('/api/sessions/' + id + '/stop', {method: 'POST'});
     }, session.id).catch(() => {});
@@ -309,6 +378,9 @@ async function main() {
       requestedAt: new Date().toISOString(),
       sessionId: session.id,
       firstFrameNavigationMs,
+      firstVisualState,
+      firstVideoFrame,
+      continuity,
       sample,
       audio,
       video,
@@ -316,7 +388,6 @@ async function main() {
       videoDelta,
       errors,
       passed,
-      screenshotPngBase64: screenshot.toString('base64'),
     };
   } catch (error) {
     if (session?.id) {
