@@ -96,7 +96,7 @@ handoff = json.loads((runs[0] / "handoff.json").read_text())
 if handoff.get("phase") not in ("idle", "mining"):
     raise SystemExit(f"Unexpected warm phase: {handoff.get('phase')}")
 
-deadline = monotonic() + 480
+deadline = monotonic() + 900
 last = None
 while monotonic() < deadline:
     with ready_agent(agent, timeout=60) as send:
@@ -173,7 +173,11 @@ def healthy(row):
 def verify_slot(rig, unit, gpu, started):
     service = f"pcg-v2-windows-catalog@{unit}.service"
     configuration = f"/etc/pcg-windows-catalog-{unit}.json"
-    deadline = monotonic() + 480
+    # First-time Windows prerequisite and indirect-display servicing can take
+    # longer than eight minutes on a fresh permanent boot. Keep the rollout
+    # strictly sequential, but do not restart an otherwise progressing slot
+    # merely because that one-time provisioning phase crossed the old limit.
+    deadline = monotonic() + 1200
     ready = False
     row = None
     while monotonic() < deadline:

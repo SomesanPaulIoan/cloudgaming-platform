@@ -19,6 +19,27 @@ so every non-CS2 game-phase click discarded its coordinates. The current code
 accepts validated absolute coordinates for every reviewed catalog game while
 retaining foreground, process-path, owner-SID and signed-window checks.
 
+Rig 3 `warm-rig3-01` also completed a real Dota qualification in session
+`89a7d65a-3e82-40c8-916c-b2a72dc59e87`. The capture reached a live 5v5 match,
+the gameplay clock passed 4:52, and a verified right-click moved the
+`pcg-client`-owned `dota2.exe` character. Final WebRTC telemetry reported
+1920x1080, 8,210 decoded frames, zero dropped frames, zero lost packets and
+30 ms RTT. Cleanup took 44.97 seconds and the session settled as `COMPLETED`.
+
+The remaining Rig 3 input blocker was exact:
+`C:\Windows\System32\PickerHost.Exe FirewallNotificationDialogServer`
+occupied the interactive foreground and hid the Dota window from QAPilot.
+Windows Firewall operational event 2097 showed that the prompt created
+`TCP/UDP Query User ... powershell.exe` block rules. QAPilot itself is hosted
+by the trusted PowerShell executable, so its reviewed ICE traffic generated
+the prompt. The fixed provisioning removes only those prompt-generated
+PowerShell blocks, installs program- and port-scoped inbound TCP/UDP rules
+for ports 50000-52999, validates the protected PowerShell path, and stops only
+the firewall notification PickerHost. It does not disable UAC, grant customer
+admin rights or broaden the rule beyond the reviewed QAPilot process and ICE
+range. After this cleanup, browser DataChannel clicks at validated absolute
+positions operated the real Dota menu.
+
 Dota now has permanent, program-scoped Windows firewall provisioning in
 `Prepare-GameFirewall.ps1`. It validates the Valve Authenticode signer and
 creates only the four TCP/UDP rules for the reviewed `dota2.exe`; it does not
@@ -32,11 +53,36 @@ behavior failed a valid Rig 3 Dota reservation because `profile.qcow2`
 vanished between rsync's scan and transfer. The 771 GB combined game image is
 not involved in this retry.
 
-The deployed code-only runtime remains
+The previous code-only runtime was
 `/opt/cloudgaming-windows-all-20261206T2035Z` with `SHA256SUMS` SHA-256
 `e54f5047dc3f27be3adf664fc1e8b81bb6977dc5b241d229222dc27d9dfc8817`.
 The input, Dota-firewall and profile retry changes above require a new
-code-only release and one-at-a-time worker rollout after this handoff update.
+code-only release and one-at-a-time worker rollout; that release is recorded
+below.
+
+The replacement code-only runtime
+`/opt/cloudgaming-windows-all-20261206T2225Z` has `SHA256SUMS` SHA-256
+`7b2c49b064b1baf6a21084ee298ce4bb3ec5145f49b19c12b0be84b647367f01`.
+It is root-owned, non-group/world-writable, copied and hash-verified on all
+four rigs. The rollout of the 19 workers against this release is sequential;
+no game image was retransmitted.
+
+The sequential rollout completed at `2026-12-07 01:40 UTC`. All 19 slot
+services are active, all 19 slots are `idle`, all advertise the same 11 AppIDs,
+all have a heartbeat no older than 30 seconds and zero non-terminal game
+sessions remain. Each slot independently reached
+`MINER_SHARE_ACCEPTED` during the rollout. One pre-existing Rig 1 DirectX
+installer timeout was not hidden: the slot was restarted alone, the installed
+prerequisite files were verified, and the retry completed. Rig 3 `81` also
+required a longer, non-failing wait for its first accepted share; it was not
+restarted and the share was subsequently accepted.
+
+Performance work remains deliberately separate from this infrastructure
+commit. The current Windows display is the signed Titan Virtual Display
+`0.1.1.0`, whose binary identifies itself as `Virtual Display 1080p` and only
+exposes 1920x1080 at 60 Hz. The existing WebRTC code has a 2560x1440 path, but
+true 1440p requires replacing this display driver or its output capability;
+upscaling the current 1080p surface is not accepted as 1440p qualification.
 
 ## Update `2026-12-06 17:05 UTC` — final runtime and War Thunder blocker
 
