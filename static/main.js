@@ -85,22 +85,22 @@ const externalOnboarding = {
   2357570: {
     provider: 'Battle.net',
     signup: 'https://account.battle.net/creation/flow/creation-full',
-    copy: 'Creează-ți contul Battle.net în pagina oficială, apoi revino aici și autentifică-te în fereastra Blizzard din sesiune.',
+    copy: 'Apasă Pornește autentificarea. Pornim Overwatch 2 și îți afișăm automat dialogul oficial Battle.net, unde te poți autentifica sau crea un cont.',
     steps: [
-      'Deschide înregistrarea oficială Battle.net într-un tab separat.',
+      'Apasă Pornește autentificarea; jocul și fereastra oficială sunt pregătite automat.',
+      'Alege Autentificare sau Creează cont în dialogul Battle.net.',
       'Finalizează emailul, CAPTCHA și eventuala verificare 2FA direct la Blizzard.',
-      'Revino aici, pornește sesiunea și autentifică-te în fereastra oficială a jocului.',
       'După autentificare, CloudGaming.ro trece automat la captura jocului.',
     ],
   },
   230410: {
     provider: 'Warframe',
     signup: 'https://www.warframe.com/signup',
-    copy: 'Creează-ți contul Warframe pe site-ul oficial Digital Extremes, apoi autentifică-te în clientul oficial din sesiune.',
+    copy: 'Apasă Pornește autentificarea. Pornim Warframe și îți afișăm automat fereastra oficială Digital Extremes pentru autentificare sau creare de cont.',
     steps: [
-      'Deschide înregistrarea oficială Warframe într-un tab separat.',
+      'Apasă Pornește autentificarea; launcherul oficial este pregătit automat.',
+      'Alege Autentificare sau Creează cont în fereastra Digital Extremes.',
       'Confirmă emailul și finalizează verificările Digital Extremes.',
-      'Revino aici și pornește sesiunea Warframe.',
       'Autentifică-te în launcherul oficial; când clientul apare, captura comută automat.',
     ],
   },
@@ -840,7 +840,7 @@ function updateGameControls() {
       }));
       const signup = byId('game-create-account');
       signup.href = onboardingConfig.signup;
-      signup.textContent = 'Creează cont ' + onboardingConfig.provider;
+      signup.textContent = 'Deschide site-ul oficial ' + onboardingConfig.provider;
     }
   }
   const controls = byId('game-launch-controls');

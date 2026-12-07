@@ -12,7 +12,7 @@ const enhancedStages = {
   STOPPING_MINER: ['Pregătim sistemul alocat…', 'Resursele vor fi disponibile imediat ce sunt eliberate.'],
   PREPARING_GPU: ['Pregătim sistemul alocat…', 'Verificăm resursele pentru joc.'],
   BOOTING_VM: ['Pornim sistemul de gaming…', 'Pregătirea poate dura câteva minute.'],
-  PREPARING_STREAM: ['Pregătim conexiunea…', 'Verificăm dacă sesiunea se poate deschide în browser.'],
+  PREPARING_STREAM: ['Pornim jocul…', 'Când apare fereastra oficială de autentificare a jocului, o afișăm automat aici. Nu trebuie să deschizi Steam.'],
   READY: ['Sesiunea este pregătită', 'Apasă pentru a deschide sesiunea.'],
 };
 const fullscreenSettings = document.getElementById('fullscreen-settings');
