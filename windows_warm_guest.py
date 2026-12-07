@@ -255,8 +255,12 @@ if ((Test-Path -LiteralPath '{marker}' -PathType Leaf) -and
         if not self.restore_verified:
             raise RuntimeError("GTA launch requires a verified Vault restore")
         self.launch_attempted = True
-        if not self.interactive.start(self.session, self.token, self.host.runtime):
-            raise RuntimeError("Windows did not dispatch GTA")
+        result = self.sender.launch_gta_executable()
+        if result == "WAITING_FOR_STEAM":
+            if not self.interactive.start(self.session, self.token, self.host.runtime):
+                raise RuntimeError("Windows did not dispatch GTA")
+        elif result not in ("GTA_EXECUTABLE_DISPATCHED", "ALREADY_LAUNCHING"):
+            raise RuntimeError("Windows did not dispatch the verified GTA executable")
         return True
 
     def cleanup(self):

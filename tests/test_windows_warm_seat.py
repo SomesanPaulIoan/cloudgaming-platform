@@ -376,6 +376,25 @@ class WarmMultiGameTests(TestCase):
                              ("nvme", "warm-library"))
             self.assertEqual(controller["drive"], library.node)
 
+    def test_gta_launch_uses_the_verified_executable_before_steam_handoff(self):
+        from types import SimpleNamespace
+        from windows_warm_guest import _CustomerLease
+
+        runtime = Mock()
+        sender = Mock()
+        sender.launch_gta_executable.return_value = "GTA_EXECUTABLE_DISPATCHED"
+        interactive = Mock()
+        host = SimpleNamespace(runtime=runtime, egress=IPv4Network("172.31.22.0/30"),
+                               games={3240220: {}})
+        lease = _CustomerLease(host, uuid4(), 1, "pcg-client", False)
+        lease.sender = sender
+        lease.interactive = interactive
+        lease.restore_verified = True
+
+        self.assertTrue(lease.launch_game())
+        sender.launch_gta_executable.assert_called_once_with()
+        interactive.start.assert_not_called()
+
     def test_warm_library_accepts_only_the_approved_delta_backing(self):
         with TemporaryDirectory() as directory:
             base = Path(directory) / "steam-library.qcow2"
