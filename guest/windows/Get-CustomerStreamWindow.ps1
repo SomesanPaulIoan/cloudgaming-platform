@@ -129,7 +129,10 @@ function Get-CustomerStreamWindow {
         } elseif ($AppId -eq 570) {
             @{ dota2 = 'G:\SteamLibrary\steamapps\common\dota 2 beta\game\bin\win64\dota2.exe' }
         } elseif ($AppId -eq 2357570) {
-            @{ Overwatch = 'G:\SteamLibrary\steamapps\common\Overwatch\Overwatch.exe' }
+            @{
+                Overwatch = 'G:\SteamLibrary\steamapps\common\Overwatch\Overwatch.exe'
+                BlizzardBrowser = 'G:\SteamLibrary\steamapps\common\Overwatch\BlizzardBrowser\BlizzardBrowser.exe'
+            }
         } elseif ($AppId -eq 578080) {
             @{ TslGame = 'G:\SteamLibrary\steamapps\common\PUBG\TslGame\Binaries\Win64\TslGame.exe' }
         } elseif ($AppId -eq 236390) {
@@ -150,6 +153,7 @@ function Get-CustomerStreamWindow {
         }
         if ($AppId -eq 2357570) {
             $authentication.Overwatch = 'G:\SteamLibrary\steamapps\common\Overwatch\Overwatch.exe'
+            $authentication.BlizzardBrowser = 'G:\SteamLibrary\steamapps\common\Overwatch\BlizzardBrowser\BlizzardBrowser.exe'
         }
         if ($AppId -in @(271590,3240220,1174180)) {
             $authentication.SocialClubHelper = Join-Path $env:ProgramFiles 'Rockstar Games\Social Club\SocialClubHelper.exe'

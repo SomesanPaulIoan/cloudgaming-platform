@@ -894,6 +894,20 @@ $current | Add-Member -NotePropertyName '{spec.process_name}' -NotePropertyValue
         @('{spec.title}')
     }}
 }} -Force
+if ({self.app_id} -eq 2357570) {{
+    $browser = 'G:\SteamLibrary\steamapps\common\Overwatch\BlizzardBrowser\BlizzardBrowser.exe'
+    $browserSignature = Get-AuthenticodeSignature -LiteralPath $browser
+    if (!(Test-Path -LiteralPath $browser -PathType Leaf) -or
+            $browserSignature.Status -ne 'Valid' -or
+            $browserSignature.SignerCertificate.Subject -notmatch
+            '(?:^|,\s*)(?:CN|O)="?(?:Blizzard Entertainment|Blizzard)') {{
+        throw 'The Overwatch official browser did not pass publisher validation.'
+    }}
+    $current | Add-Member -NotePropertyName BlizzardBrowser -NotePropertyValue @{{
+        sha256=(Get-FileHash -LiteralPath $browser -Algorithm SHA256).Hash
+        titles=@('Overwatch','Overwatch 2','Battle.net','Blizzard Login')
+    }} -Force
+}}
 if ({self.app_id} -eq 230410) {{
     $launcher = 'G:\SteamLibrary\steamapps\common\Warframe\Tools\Launcher.exe'
     $launcherSignature = Get-AuthenticodeSignature -LiteralPath $launcher

@@ -17,7 +17,7 @@ const sdp = [
   '',
 ].join('\r\n');
 
-function setup(options = {}, intercept = () => {}, clock = performance) {
+function setup(options = {}, intercept = () => {}, clock = performance, localSdp = sdp) {
   const document = Object.assign(new EventTarget(), {hidden: false, hasFocus: () => true,
     exitPointerLock() { this.pointerLockElement = null; }});
   const video = Object.assign(new EventTarget(), {readyState: 0, videoWidth: 0,
@@ -42,7 +42,7 @@ function setup(options = {}, intercept = () => {}, clock = performance) {
     async setRemoteDescription() {}
     async createAnswer() { return {}; }
     async setLocalDescription() {
-      this.localDescription = {sdp};
+      this.localDescription = {sdp: localSdp};
       this.iceGatheringState = 'complete';
     }
     close() { this.closed = true; }
@@ -51,7 +51,7 @@ function setup(options = {}, intercept = () => {}, clock = performance) {
     constructor() { super(); setMaxListeners(25, this.signal); }
   }
   const fetch = async (endpoint, request) => {
-    assert.equal(endpoint, '/api/sessions/fixture/windows-signal');
+    assert.ok(endpoint.startsWith('/api/sessions/fixture/windows-signal'));
     const response = intercept(request);
     if (response) return response;
     if (request.method === 'POST') {
@@ -177,6 +177,30 @@ test('Windows player submits only the highest-priority approved UDP destination 
   }
   assert.equal(peer().closed, true);
   assert.equal(video.srcObject, null);
+});
+
+test('relay mode preserves only the reviewed TURN candidate', async () => {
+  const relaySdp = sdp.replace(
+    'a=candidate:srflx 1 udp 10 203.0.113.55 40102 typ srflx',
+    'a=candidate:relay 1 udp 10 31.97.46.227 49205 typ relay',
+  );
+  const {player, video, posts} = setup(
+    {ice_transport_policy: 'relay'}, () => {}, performance, relaySdp);
+  player.endpoint = '/api/sessions/fixture/windows-signal?transport=relay';
+  const connected = player.connect();
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual(posts[0].answer.split('\r\n')
+      .filter(line => line.startsWith('a=candidate:')),
+    ['a=candidate:relay 1 udp 10 31.97.46.227 49205 typ relay']);
+    video.readyState = 2;
+    video.videoWidth = 1920;
+    video.dispatchEvent(new Event('loadeddata'));
+    await connected;
+  } finally {
+    player.close();
+    await connected.catch(() => {});
+  }
 });
 
 test('CS2 routes a separately negotiated audio track outside the video element', async () => {

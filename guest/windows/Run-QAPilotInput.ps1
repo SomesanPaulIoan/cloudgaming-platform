@@ -292,7 +292,7 @@ try {
                 $null = [QAPilotInput]::TryFocus($handle,$game.Id)
             }
         }
-        if ($CustomerPhase -eq 'auth' -and $state.seq -gt $last -and $state.authClick -and
+        if ($CustomerPhase -eq 'auth' -and $state.seq -gt $last -and $state.absolute -and
             [QAPilotInput]::WindowVisible($handle,$game.Id) -and
             [QAPilotInput]::WindowTitle($handle) -ceq $target.Title -and
             (!$target.Agreement -or (Test-CustomerSteamAgreement)) -and

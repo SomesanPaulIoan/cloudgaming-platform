@@ -233,6 +233,16 @@ class WindowsGameCatalogTests(TestCase):
         self.assertIn("-LocalPort 3478-3479,5060,5062,6250,12000-64000", setup)
         self.assertIn("Get-NetFirewallRule -Name 'TCP Query User*'", setup)
         self.assertIn("$authentication.Overwatch", window)
+        self.assertIn("$authentication.BlizzardBrowser", window)
+        self.assertIn(
+            "Overwatch\\BlizzardBrowser\\BlizzardBrowser.exe",
+            window,
+        )
+        self.assertIn("-NotePropertyName BlizzardBrowser", sender)
+        self.assertIn(
+            "The Overwatch official browser did not pass publisher validation.",
+            sender,
+        )
         self.assertIn("Battle.net", sender)
         self.assertIn(
             "titles=@('Sign in to Steam','Steam Sign In','Steam Login','Steam Guard')",
@@ -247,6 +257,13 @@ class WindowsGameCatalogTests(TestCase):
         self.assertIn(
             "$firewall = & '{SCRIPTS}\\Prepare-GameFirewall.ps1' -AppId {self.app_id}",
             sender,
+        )
+        input_script = (
+            root / "guest" / "windows" / "Run-QAPilotInput.ps1"
+        ).read_text(encoding="utf-8")
+        self.assertIn(
+            "$CustomerPhase -eq 'auth' -and $state.seq -gt $last -and $state.absolute",
+            input_script,
         )
 
     def test_dota_firewall_is_program_scoped_and_signed(self):
