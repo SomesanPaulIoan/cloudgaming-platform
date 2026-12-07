@@ -195,7 +195,9 @@ def remove_device(agent):
     """Remove only the VDD device instance; retain the signed driver package."""
     return run(agent, r"""
 $devices=@(Get-PnpDevice -Class Display -ErrorAction SilentlyContinue |
-    Where-Object { $_.InstanceId -like 'ROOT\MttVDD\*' })
+    Where-Object { $_.InstanceId -like 'ROOT\MttVDD\*' -or
+      $_.InstanceId -like 'ROOT\CLOUDGAMING_VDD_26.12.3\*' -or
+      $_.FriendlyName -in @('Virtual Display Driver','CloudGaming VDD 26.12.3') })
 foreach ($device in $devices) {
     & pnputil.exe /disable-device $device.InstanceId | Out-Null
     if ($LASTEXITCODE -notin @(0, 3010)) {
@@ -211,7 +213,9 @@ foreach ($device in $devices) {
 }
 for ($attempt = 0; $attempt -lt 40; ++$attempt) {
     $remaining=@(Get-PnpDevice -Class Display -ErrorAction SilentlyContinue |
-        Where-Object { $_.InstanceId -like 'ROOT\MttVDD\*' })
+        Where-Object { $_.InstanceId -like 'ROOT\MttVDD\*' -or
+          $_.InstanceId -like 'ROOT\CLOUDGAMING_VDD_26.12.3\*' -or
+          $_.FriendlyName -in @('Virtual Display Driver','CloudGaming VDD 26.12.3') })
     if ($remaining.Count -eq 0) { 'VDD_DEVICE_ABSENT'; return }
     Start-Sleep -Milliseconds 250
 }
