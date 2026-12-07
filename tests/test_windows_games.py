@@ -117,6 +117,14 @@ class WindowsGameCatalogTests(TestCase):
         self.assertIn("while ($true)", source)
         self.assertIn("Monitor: connected", source)
 
+    def test_catalog_ice_is_pinned_to_the_slot_router_mapping(self):
+        source = (
+            Path(__file__).resolve().parents[1]
+            / "scripts" / "windows-catalog-worker.py"
+        ).read_text(encoding="utf-8")
+        self.assertIn("ice_port_range=(slot.media_port, slot.media_port)", source)
+        self.assertNotIn("ice_port_range=WEBRTC_UDP_PORT_RANGES[rig]", source)
+
     def test_standard_library_mount_verifies_the_configured_executable_digest(self):
         sender = WindowsSender(
             SimpleNamespace(sockets=Path("/unused")),

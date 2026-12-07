@@ -555,7 +555,10 @@ if ($active.Count -ne 1) {
                                           games=games, qemu_uid=identity.pw_uid,
                                           qemu_gid=qemu_gid, verify_owner=verify_owner,
                                           idle_username=idle_user, username=username,
-                                          ice_port_range=WEBRTC_UDP_PORT_RANGES[rig],
+                                          # The router forwards one exact UDP port per
+                                          # catalog slot. A broad ICE range can select
+                                          # an unreachable port even when STUN succeeds.
+                                          ice_port_range=(slot.media_port, slot.media_port),
                                           portable_login_reboot=cfg.get("portable_login_reboot") is True,
                                           repair_portable_profile=cfg.get("repair_portable_profile") is True,
                                           steam_local_vdf=steam_local_vdf)

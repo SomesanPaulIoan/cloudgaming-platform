@@ -40,6 +40,16 @@ Canary `warm-rig3-41` confirmed the sequence on runtime release
   `host+srflx` WebRTC offer;
 - the session cleanup completed in 34.45 seconds and Pearl returned.
 
+The first customer retry exposed one remaining transport defect. GStreamer was
+allowed to choose any port in the broad rig range and selected UDP `52969` on
+Rig 3 slot 41, while the router forwards the slot's exact media port `52001`.
+STUN succeeded and the offer had `srflx`, but no browser check could reach the
+VM. The worker now pins `IceMinPort` and `IceMaxPort` to
+`slot.media_port`, the same reviewed port used by the egress policy and router
+mapping. This is runtime release
+`/opt/cloudgaming-windows-all-20261207T0825Z`, `SHA256SUMS` SHA-256
+`4810d9cfb242798c4fb91d1bb21376eb6bcd487f53b80ee5c17321770e43a5da`.
+
 The authenticated library copy now explains that pressing
 `Pornește autentificarea` starts the game and surfaces the official publisher
 dialog automatically. The separate publisher-site button remains only as an
