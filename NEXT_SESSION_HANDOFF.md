@@ -3,6 +3,26 @@
 Data: `2026-12-05 12:40 UTC`. Scop: serviciu comercial de cloud gaming în
 browser, Windows 11 Pro pe KVM/VFIO, fără pilot/beta. Nu există încă aprobare GO.
 
+## Update `2026-12-07 10:43 UTC` — validated publisher relay and input
+
+Overwatch passed an end-to-end relay test through the production player:
+1920x1080 video and Opus audio decoded, 447 frames in 5.44 seconds of WebRTC
+video, zero lost packets and zero dropped frames, 59.88 effective FPS, 45 ms RTT,
+P95/P99 presentation spacing 33.4/50 ms, and 15.96 ms input-to-next-displayed
+frame. The session reached `READY` with `observed_frame=true`.
+
+Two client defects were found during that test. The browser player discarded
+every TURN `relay` candidate because its answer validator only admitted direct
+`host`/`srflx` candidates, and the publisher onboarding entry did not force the
+already-supported relay transport. Relay mode now admits only the reviewed TURN
+host and relay-port range, publisher onboarding opens relay directly, and a
+direct first-frame timeout falls back to relay automatically.
+
+The authentication cursor failure was separate. Windows input dropped absolute
+pointer samples unless the customer window was already foreground; only clicks
+requested focus. Any validated pointer movement during `auth` now first focuses
+the signed customer window and then injects the absolute position.
+
 ## Update `2026-12-07 08:14 UTC` — one-click publisher login surface
 
 The Overwatch session exposed a product-flow defect rather than only a game
