@@ -206,6 +206,8 @@ def install_canary_virtual_display(runtime, spec):
         )
         return json.loads(result.stdout)
 
+    if invoke("remove-active-titan") != "TITAN_DEVICE_REMOVED":
+        raise RuntimeError("The active Titan fallback device could not be removed")
     installed = invoke("install", archive)
     if "REBOOT" in installed["device"]:
         with ready_agent(agent, timeout=30) as send:
@@ -240,8 +242,6 @@ def install_canary_virtual_display(runtime, spec):
         try:
             selected = invoke("mode")
             if selected.get("mode", "").endswith(":0"):
-                if invoke("disable-titan") != "TITAN_DISABLED":
-                    raise RuntimeError("Titan fallback could not be disabled")
                 return selected
             last_error = RuntimeError("The virtual display mode was rejected")
         except (subprocess.CalledProcessError, json.JSONDecodeError, OSError) as error:

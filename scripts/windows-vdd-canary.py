@@ -228,6 +228,29 @@ foreach ($device in $titan) {
 """, timeout=60)
 
 
+def remove_active_titan(agent):
+    """Remove only the active Titan device; its signed package remains installed."""
+    return run(agent, r"""
+$titan = @(Get-PnpDevice -Class Display -PresentOnly -ErrorAction SilentlyContinue |
+    Where-Object { $_.FriendlyName -eq 'Titan Virtual Display Studio' })
+$task = Get-ScheduledTask -TaskPath '\CloudGamingV2\' -TaskName 'PersistentVirtualDisplay' `
+    -ErrorAction SilentlyContinue
+if ($task) {
+    if ($task.State -eq 'Running') {
+        Stop-ScheduledTask -InputObject $task
+    }
+    Disable-ScheduledTask -InputObject $task | Out-Null
+}
+foreach ($device in $titan) {
+    & pnputil.exe /remove-device $device.InstanceId /force | Out-Null
+    if ($LASTEXITCODE -notin @(0, 3010)) {
+        throw "Could not remove active Titan $($device.InstanceId): $LASTEXITCODE"
+    }
+}
+'TITAN_DEVICE_REMOVED'
+""", timeout=90)
+
+
 def set_mode(agent, width, height):
     script = rf"""
 $ErrorActionPreference = 'Stop'
@@ -329,7 +352,8 @@ if (!(Test-Path -LiteralPath $result -PathType Leaf)) {
 def main():
     parser = ArgumentParser()
     parser.add_argument("agent", type=Path)
-    parser.add_argument("action", choices=("inspect", "install", "mode", "disable-titan", "remove"))
+    parser.add_argument("action", choices=(
+        "inspect", "install", "mode", "disable-titan", "remove-active-titan", "remove"))
     parser.add_argument("archive", nargs="?", type=Path)
     args = parser.parse_args()
     if args.action == "inspect":
@@ -343,6 +367,8 @@ def main():
                           "inspect": inspect(args.agent)}, indent=2))
     elif args.action == "disable-titan":
         print(disable_titan(args.agent))
+    elif args.action == "remove-active-titan":
+        print(remove_active_titan(args.agent))
     else:
         print(remove(args.agent))
 
