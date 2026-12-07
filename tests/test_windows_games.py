@@ -265,6 +265,10 @@ class WindowsGameCatalogTests(TestCase):
             "$CustomerPhase -eq 'auth' -and $state.seq -gt $last -and $state.absolute",
             input_script,
         )
+        self.assertIn(
+            "$CustomerPhase -eq 'auth' -or $CustomerAppId -in @(730, 2357570)",
+            input_script,
+        )
 
     def test_dota_firewall_is_program_scoped_and_signed(self):
         root = Path(__file__).resolve().parents[1]

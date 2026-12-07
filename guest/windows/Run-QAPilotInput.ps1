@@ -83,7 +83,11 @@ public sealed class QAInputHttp : WebClient {
 if (-not ('QAPilotInput' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'QAPilotSendInput.cs') }
 $description = if ($Pipeline) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Pipeline)) }
 if ($GameOnlyWindow) {
-    $showCursor = if ($CustomerAppId -eq 730 -and $CustomerPhase -eq 'game') { 'true' } else { 'false' }
+    $showCursor = if ($CustomerPhase -eq 'auth' -or $CustomerAppId -in @(730, 2357570)) {
+        'true'
+    } else {
+        'false'
+    }
     $windowSource = "d3d11screencapturesrc capture-api=wgc adapter=-?\d+ window-handle=$GameOnlyWindow window-capture-mode=client show-cursor=$showCursor !"
     if ($handle.ToInt64() -ne $GameOnlyWindow) { throw 'The verified GTA window changed before startup.' }
     if ([regex]::Matches($description,'\bd3d11screencapturesrc\b').Count -ne 1 -or

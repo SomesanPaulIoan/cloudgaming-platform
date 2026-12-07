@@ -301,7 +301,11 @@ if ($PatternWindowPid) {
     $probeLog = Join-Path $env:TEMP 'cloudgaming-wgc-probe.stderr'
     $capture = @('capture-api=wgc',"adapter=$AdapterIndex","window-handle=$($handle.ToInt64())")
     if ($PilotGameOnly) {
-        $showCursor = if ($CustomerAppId -eq 730 -and $CustomerPhase -eq 'game') { 'true' } else { 'false' }
+        $showCursor = if ($CustomerPhase -eq 'auth' -or $CustomerAppId -in @(730, 2357570)) {
+            'true'
+        } else {
+            'false'
+        }
         $capture += @('window-capture-mode=client',"show-cursor=$showCursor")
     }
     $capturePacing = @()
