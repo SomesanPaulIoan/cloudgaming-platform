@@ -587,12 +587,80 @@ if (Get-Process -Name steam -ErrorAction SilentlyContinue) {{
     }}
     if (Get-Process -Name steam -ErrorAction SilentlyContinue) {{ throw 'Steam must be stopped during library setup.' }}
 }}
-for ($attempt=0; $attempt -lt 12; ++$attempt) {{
-    $library = @(Get-Volume -FileSystemLabel 'PCG-WIN-GAMES' -ErrorAction SilentlyContinue | Where-Object FileSystem -eq NTFS)
-    if ($library.Count -gt 1 -or ($library.Count -eq 1 -and $library[0].DriveLetter)) {{ break }}
-    Start-Sleep -Seconds 1
+$disk = $null
+for ($attempt=0; $attempt -lt 40; ++$attempt) {{
+    $disks = @(Get-Disk | Where-Object {{
+        $_.SerialNumber -and (
+            $_.SerialNumber.Trim() -ceq 'pcg-games' -or
+            ($_.BusType -eq 'NVMe' -and $_.SerialNumber.Trim().StartsWith('pcg-games')))
+    }})
+    if ($disks.Count -gt 1) {{ throw 'Ambiguous warm game disk.' }}
+    if ($disks.Count -eq 1) {{ $disk = $disks[0]; break }}
+    Start-Sleep -Milliseconds 250
 }}
-if ($library.Count -ne 1 -or !$library[0].DriveLetter) {{ throw 'Missing or ambiguous Windows game volume.' }}
+if (!$disk) {{
+    $observed = @(Get-Disk | ForEach-Object {{
+        "$($_.Number):$($_.BusType):$($_.OperationalStatus):offline=$($_.IsOffline):serial=$($_.SerialNumber)"
+    }}) -join '; '
+    throw "Warm game disk was not enumerated. Observed disks: $observed"
+}}
+if ($disk.IsBoot -or $disk.IsSystem) {{
+    throw 'The warm game disk matched a protected Windows disk.'
+}}
+if ($disk.IsOffline) {{
+    # Windows persists the offline attribute for a disk with the same unique
+    # identity. detach() deliberately clears drive access by taking a writable
+    # overlay offline before removal, so the next lease must bring it online.
+    Set-Disk -Number $disk.Number -IsOffline $false -ErrorAction Stop
+    for ($attempt=0; $attempt -lt 20; ++$attempt) {{
+        $disk = Get-Disk -Number $disk.Number
+        if (!$disk.IsOffline -and $disk.OperationalStatus -eq 'Online') {{ break }}
+        Start-Sleep -Milliseconds 250
+    }}
+    if (!$disk -or $disk.IsOffline -or $disk.OperationalStatus -ne 'Online') {{
+        throw 'The warm game disk did not come online.'
+    }}
+    Update-HostStorageCache -ErrorAction Stop
+}}
+$library = @()
+$partition = @()
+for ($attempt=0; $attempt -lt 40; ++$attempt) {{
+    $partition = @(Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue |
+        Sort-Object Size -Descending | Select-Object -First 1)
+    if ($partition.Count -eq 1 -and $partition[0].DriveLetter) {{
+        $library = @(Get-Volume -DriveLetter $partition[0].DriveLetter -ErrorAction SilentlyContinue |
+            Where-Object FileSystemLabel -eq 'PCG-WIN-GAMES' | Where-Object FileSystem -eq NTFS)
+    }} else {{
+        $library = @(Get-Volume -FileSystemLabel 'PCG-WIN-GAMES' -ErrorAction SilentlyContinue |
+            Where-Object FileSystem -eq NTFS)
+    }}
+    if ($library.Count -gt 1) {{ throw 'Ambiguous Windows game volume.' }}
+    if ($library.Count -eq 1) {{ break }}
+    Start-Sleep -Milliseconds 250
+}}
+if ($library.Count -ne 1) {{
+    $volumes = @(Get-Volume | ForEach-Object {{
+        "$($_.DriveLetter):$($_.FileSystemLabel):$($_.FileSystem):$($_.HealthStatus)"
+    }}) -join '; '
+    $partitions = @(Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue |
+        ForEach-Object {{ "$($_.PartitionNumber):$($_.DriveLetter):$($_.Type):$($_.Size)" }}) -join '; '
+    throw "Missing Windows game volume. Disks: $($disk.Number):$($disk.BusType):$($disk.OperationalStatus). Partitions: $partitions. Volumes: $volumes"
+}}
+if (!$library[0].DriveLetter) {{
+    if ($partition.Count -ne 1) {{ throw 'The Windows game disk has no usable partition.' }}
+    if (Get-Volume -DriveLetter G -ErrorAction SilentlyContinue) {{ throw 'The game drive letter is already occupied.' }}
+    Set-Partition -InputObject $partition[0] -NewDriveLetter G
+    Update-HostStorageCache
+    for ($attempt=0; $attempt -lt 20; ++$attempt) {{
+        $library = @(Get-Volume -FileSystemLabel 'PCG-WIN-GAMES' -ErrorAction SilentlyContinue |
+            Where-Object FileSystem -eq NTFS)
+        if ($library.Count -eq 1 -and $library[0].DriveLetter) {{ break }}
+        Start-Sleep -Milliseconds 250
+    }}
+}}
+if ($library.Count -ne 1 -or !$library[0].DriveLetter) {{
+    throw 'The Windows game volume did not receive a drive letter.'
+}}
 $partition = Get-Partition -DriveLetter $library[0].DriveLetter
 $disk = Get-Disk -Number $partition.DiskNumber
 $nvme = $disk.BusType -eq 'NVMe' -and $disk.Model -eq 'QEMU NVMe Ctrl' -and

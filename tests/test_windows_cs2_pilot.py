@@ -67,6 +67,22 @@ class WindowsCS2PilotTests(TestCase):
             r"P:\Profile\Windows\Documents\Rockstar Games\GTAV Enhanced\Profiles",
         )
 
+    def test_warm_gta_brings_the_persistently_offline_game_disk_online(self):
+        from pathlib import Path
+        from types import SimpleNamespace
+
+        runtime = SimpleNamespace(sockets=Path("/unused"))
+        sender = WindowsSender(runtime, "pcg-client", IPv4Network("172.31.22.0/30"))
+        with patch.object(sender, "invoke",
+                          return_value="WINDOWS_LIBRARY_READY") as invoke:
+            self.assertTrue(sender.mount_library("25971420"))
+
+        command = invoke.call_args.args[0]
+        self.assertEqual(invoke.call_args.kwargs, {"command_timeout": 130})
+        self.assertIn("Set-Disk -Number $disk.Number -IsOffline $false", command)
+        self.assertIn("StartsWith('pcg-games')", command)
+        self.assertIn("Update-HostStorageCache", command)
+
     def test_launch_receipt_writes_a_real_newline_after_ok(self):
         from windows_interactive import launch_receipt
 
