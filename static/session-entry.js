@@ -49,9 +49,7 @@ async function start() {
     session = await request('/api/sessions', {...payload, windows_ipv4_proof: proof.proof});
   }
   status.textContent = 'Sesiunea a fost pornită. Deschidem jocul…';
-  const relayOnboarding = [2357570, 230410].includes(invite.game_app_id);
-  location.replace('/gaming/session/' + session.id
-    + (relayOnboarding ? '?transport=relay' : ''));
+  location.replace('/gaming/session/' + session.id);
 }
 
 start().catch(error => {
