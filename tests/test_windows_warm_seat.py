@@ -376,14 +376,14 @@ class WarmMultiGameTests(TestCase):
                              ("nvme", "warm-library"))
             self.assertEqual(controller["drive"], library.node)
 
-    def test_gta_launch_uses_the_verified_executable_before_steam_handoff(self):
+    def test_gta_launch_uses_the_official_steam_handoff(self):
         from types import SimpleNamespace
         from windows_warm_guest import _CustomerLease
 
         runtime = Mock()
         sender = Mock()
-        sender.launch_gta_executable.return_value = "GTA_EXECUTABLE_DISPATCHED"
         interactive = Mock()
+        interactive.start.return_value = True
         host = SimpleNamespace(runtime=runtime, egress=IPv4Network("172.31.22.0/30"),
                                games={3240220: {}})
         lease = _CustomerLease(host, uuid4(), 1, "pcg-client", False)
@@ -392,8 +392,8 @@ class WarmMultiGameTests(TestCase):
         lease.restore_verified = True
 
         self.assertTrue(lease.launch_game())
-        sender.launch_gta_executable.assert_called_once_with()
-        interactive.start.assert_not_called()
+        sender.launch_gta_executable.assert_not_called()
+        interactive.start.assert_called_once_with(lease.session, lease.token, runtime)
 
     def test_warm_library_accepts_only_the_approved_delta_backing(self):
         with TemporaryDirectory() as directory:

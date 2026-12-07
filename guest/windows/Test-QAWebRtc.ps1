@@ -39,7 +39,7 @@ param(
     [ValidateRange(90,14700)][int]$DurationSeconds = 90
 )
 $ErrorActionPreference = 'Stop'
-$diagnosticDirectory = Join-Path $env:LOCALAPPDATA 'CloudGaming'
+$diagnosticDirectory = Join-Path $env:SystemRoot 'Temp\CloudGaming'
 $null = [IO.Directory]::CreateDirectory($diagnosticDirectory)
 $diagnosticPath = Join-Path $diagnosticDirectory 'catalog-sender.log'
 function Write-CatalogSenderLog([string]$Message) {
@@ -52,7 +52,7 @@ trap {
     Write-CatalogSenderLog ('ERROR ' + $_.Exception.ToString())
     if ($GtaEnhanced) {
         [IO.File]::WriteAllText(
-            (Join-Path $env:TEMP 'cloudgaming-gta-probe.failure'),
+            (Join-Path $diagnosticDirectory 'cloudgaming-gta-probe.failure'),
             ($_.Exception.Message -replace '/[a-zA-Z0-9_-]{32}/','/[probe]/'))
     }
     exit 1
@@ -71,7 +71,7 @@ if ($CustomerAppId -ne 3240220 -and (!$CustomerPhase -or !$PilotGameOnly -or !$P
 $root = [Environment]::GetEnvironmentVariable('GSTREAMER_1_0_ROOT_MSVC_X86_64','Machine')
 if (-not $root) { $root = 'C:\gstreamer\1.0\msvc_x86_64' }
 $launch = Join-Path $root 'bin\gst-launch-1.0.exe'
-$probeLog = Join-Path $env:ProgramData 'CloudGamingV2\webrtc-probe.stderr'
+$probeLog = Join-Path $env:SystemRoot 'Temp\cloudgaming-webrtc-probe.stderr'
 Write-CatalogSenderLog 'VALIDATED'
 if ($PilotDxgi -and (!$GtaEnhanced -or !$PilotLowDelay -or $UseWindowAdapter)) { throw 'DXGI requires the private GTA pilot.' }
 if ($PilotGameOnly -and (!$GtaEnhanced -or !$PilotDataChannel -or $PilotDxgi -or $PilotGcc1ms)) {

@@ -59,6 +59,21 @@ class GoldenCatalogLaunchTests(TestCase):
         self.assertEqual(sender.launch_authenticated_game.call_count, 2)
         sender.launch_gta_executable.assert_called_once_with()
 
+    def test_direct_gta_fallback_defers_to_pending_steam_eula(self):
+        sender = Mock()
+        sender.app_id = 3240220
+        sender.steam_authenticated.return_value = True
+        sender.observe.return_value = None
+        sender.launch_authenticated_game.return_value = "ALREADY_LAUNCHING"
+        sender.launch_gta_executable.return_value = "WAITING_FOR_EULA"
+        with patch("windows_sender.WindowsMediaExchange"), patch("windows_sender.sleep"), \
+                patch("windows_sender.monotonic", side_effect=range(300)):
+            self.assertFalse(run_golden(
+                sender, Mock(), Mock(), 1, lambda: sender.launch_gta_executable.called,
+                launch_game=Mock(),
+            ))
+        sender.launch_gta_executable.assert_called_once_with()
+
 
     def test_retries_one_window_observer_timeout(self):
         sender = Mock()

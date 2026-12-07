@@ -520,6 +520,20 @@ if (Test-Path -LiteralPath '{SCRIPTS}\story-mode' -PathType Leaf) {{ $arguments 
         """Fallback to the verified executable after a silent Steam handoff failure."""
         if self.app_id != 3240220:
             raise ValueError("Direct executable launch is only valid for GTA Enhanced")
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            console = powershell(send, ["-NoProfile", "-NonInteractive",
+                "-Command", rf"""
+. '{SCRIPTS}\Get-CustomerSteamRoot.ps1'
+$log = Join-Path (Get-CustomerSteamRoot) 'logs\console_log.txt'
+$action = Get-Content -LiteralPath $log -Tail 100 -ErrorAction SilentlyContinue |
+    Where-Object {{ $_ -match 'GameAction \[AppID 3240220, ActionID \d+\]' }} |
+    Select-Object -Last 1
+if ($action -match 'LaunchApp waiting for user response to ShowEula') {{
+    'WAITING_FOR_EULA'
+}}
+"""], timeout=20)
+        if console == "WAITING_FOR_EULA":
+            return console
         command = rf"""
 $principal = Get-LocalUser -Name '{self.username}'
 $active = Get-ItemProperty -LiteralPath (
@@ -547,7 +561,8 @@ if ($process.SessionId -eq 0) {{ throw 'GTA did not start in the customer consol
 """
         with ready_agent(self.runtime.sockets / "agent.sock") as send:
             result = launch_receipt(send, command)
-        if result not in ("WAITING_FOR_STEAM", "ALREADY_LAUNCHING", "GTA_EXECUTABLE_DISPATCHED"):
+        if result not in ("WAITING_FOR_STEAM", "WAITING_FOR_EULA",
+                          "ALREADY_LAUNCHING", "GTA_EXECUTABLE_DISPATCHED"):
             raise RuntimeError("Unexpected verified GTA launch receipt")
         return result
 
@@ -1324,6 +1339,8 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                             deadline = max(deadline, monotonic() + 90)
                     elif result == "GTA_EXECUTABLE_DISPATCHED":
                         deadline = max(deadline, monotonic() + 90)
+                    elif result == "WAITING_FOR_EULA":
+                        launch_attempts = 0
                     next_launch_check = monotonic() + 8
                     LOG.info("%s: Windows game launch status %s", network.session, result)
                     if result == "CS2_LAUNCH_DISPATCHED":

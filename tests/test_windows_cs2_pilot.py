@@ -95,6 +95,13 @@ class WindowsCS2PilotTests(TestCase):
             self.assertIn("1440", script)
             self.assertNotIn("Expected one active 1080p", script)
 
+    def test_customer_sender_writes_diagnostics_without_admin_acl(self):
+        from pathlib import Path
+
+        sender = Path("guest/windows/Test-QAWebRtc.ps1").read_text()
+        self.assertIn("Temp\\CloudGaming", sender)
+        self.assertNotIn("CloudGamingV2\\webrtc-probe.stderr", sender)
+
     def test_persistent_display_is_reused_only_in_the_verified_mode(self):
         from pathlib import Path
 
