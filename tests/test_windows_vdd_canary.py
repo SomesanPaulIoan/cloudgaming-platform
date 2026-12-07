@@ -30,6 +30,7 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("CustomerConsole]::Run", helper)
         worker = Path("scripts/windows-catalog-worker.py").read_text()
         self.assertIn('invoke("remove-vdd")', worker)
+        self.assertNotIn('invoke("disable-vdd")', worker)
         self.assertIn('invoke_canary_vdd(runtime, "create-vdd")', worker)
         self.assertIn('invoke_canary_vdd(runtime, "remove-vdd")', worker)
         self.assertIn("Windows VDD {action} failed", worker)

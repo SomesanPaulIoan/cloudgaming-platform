@@ -253,8 +253,6 @@ def install_canary_virtual_display(runtime, spec):
                 raise RuntimeError("The VDD device did not enable")
             selected = invoke("mode-dormant")
             if selected.get("mode", "").endswith(":0"):
-                if invoke("disable-vdd") != "VDD_DISABLED":
-                    raise RuntimeError("The VDD device did not return to dormant state")
                 if invoke("remove-vdd") != "VDD_DEVICE_ABSENT":
                     raise RuntimeError("The VDD device instance remained attached")
                 return selected
