@@ -28,14 +28,28 @@ Relevant runtime commits:
 bc66d3b fix: show cursor during Warframe UI
 dce3469 fix: make warm session cleanup recover from transient guest timeouts
 18dbe13 fix: retry empty sender cleanup receipts
+788f72b fix: settle dashboard stops as completed after cleanup
+d783735 fix: advance Pearl fence after Windows reboot
 ```
 
 The code-only release is
-`/opt/cloudgaming-windows-all-20261207T1320Z`, with `SHA256SUMS` SHA-256
-`1a8d550727ce0cb94d4798ce4f352b9ad996597b128ff0427a6f5d23c36e91d8`.
-It is verified on all four rigs and contains no game-image change. The
-strictly sequential 19-slot worker rollout is in progress; do not treat a
-heartbeat as proof of this release until that slot has restarted.
+`/opt/cloudgaming-windows-all-20261207T1414Z`, with `SHA256SUMS` SHA-256
+`487f24c8377f7adb786931243fc76deaace61be825836086975d2c084c86dc4e`.
+It is verified on all four rigs and contains no game-image change.
+
+A real dashboard-stop regression test on Rig 2 `warm01` reached the official
+Warframe authentication surface over TURN at 1920x1080, 59.88 effective FPS,
+55 ms RTT, zero dropped frames and 0.084% packet loss. The player then issued
+the normal Stop action. Cleanup completed in 37.11 seconds and the session
+settled `COMPLETED`, not `FAILED`; Pearl resume and accepted-share confirmation
+also returned `MINER_SHARE_ACCEPTED`.
+
+The fleet-wide worker rollout was paused when a second operator agent started
+working concurrently on startup and latency optimization. Do not restart slots
+or take over an active session until that work is handed back. The final
+release directory is installed and hash-verified on all four hosts; workers
+loaded before the final symlink switch must receive the normal rolling restart
+before their version is reported as uniform.
 
 ## Update `2026-12-07 10:43 UTC` — validated publisher relay and input
 
