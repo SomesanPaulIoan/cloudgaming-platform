@@ -1,17 +1,27 @@
-{% set sections = [('platforma','Platforma'),('cum-functioneaza','Cum funcționează'),('performanta','Performanță'),('jocuri-disponibile','Jocuri'),('preturi','Prețuri'),('faq','FAQ')] %}
-{% macro section_links(entry) -%}
-  {% for id, title in sections %}<a href="{{ '/' if entry else '' }}#{{ id }}">{{ title }}</a>{% endfor %}
-{%- endmacro %}
-
 {% macro site_header(entry='') %}
-<header class="premium-header">
-  <div class="wrap header-row">
-    <a class="brand" href="/"><span class="brand-mark" aria-hidden="true"></span>CloudGaming<span>.ro</span></a>
-    <button class="menu-button" type="button" aria-expanded="false" aria-controls="premium-nav" hidden>Meniu <span aria-hidden="true">☰</span></button>
-    <nav id="premium-nav" aria-label="Navigație principală">
-      {% if entry %}<a href="/">Pagina principală</a>{% endif %}
-      {{ section_links(entry) }}
-      {% if entry != "login" %}<a class="button action-primary" data-account-link data-signed-out-label="Conectare" href="/conectare">Conectare</a>{% endif %}
+<header class="cg-header" data-menu-state="closed">
+  <div class="cg-container cg-header-inner">
+    <a class="cg-brand" href="/" aria-label="CloudGaming.ro – pagina principală">
+      <span class="cg-logo" aria-hidden="true"><i></i></span>
+      <span>CloudGaming<span>.ro</span></span>
+    </a>
+    <button class="cg-menu-button" type="button" aria-expanded="false" aria-controls="cg-primary-nav">
+      <span class="menu-label">Meniu</span>
+      <span class="menu-lines" aria-hidden="true"><i></i><i></i></span>
+    </button>
+    <nav id="cg-primary-nav" class="cg-primary-nav" aria-label="Navigație principală">
+      <div class="cg-nav-links">
+        <a href="/#cum-functioneaza">{{ 'Pagina principală' if entry else 'Cum funcționează' }}</a>
+        {% if not entry %}<a href="/#jocuri">Jocuri</a>{% endif %}
+        <a href="/#performanta">Performanță</a>
+        <a href="/#preturi">Prețuri</a>
+      </div>
+      <div class="cg-nav-actions">
+        <a class="cg-login-link" href="/conectare" data-account-link
+           data-signed-out-label="Intră în cont" data-signed-in-label="Deschide biblioteca">Intră în cont</a>
+        <a class="cg-button cg-button-primary cg-button-compact" href="/creeaza-cont" data-access-link
+           data-signed-out-label="Începe gratuit" data-signed-in-label="Deschide biblioteca">Începe gratuit</a>
+      </div>
     </nav>
   </div>
 </header>

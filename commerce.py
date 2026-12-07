@@ -17,7 +17,10 @@ from uuid import UUID, uuid4
 from flask import Blueprint, abort, g, request
 from psycopg.types.json import Jsonb
 
-from payment_providers import NoRedirect, PACKAGE_PRICES_BANI, ProviderError, RevolutMerchant, SmartBill
+from payment_providers import (
+    FOUNDER_PACK_AMOUNT_BANI, NoRedirect, PACKAGE_PRICES_BANI, ProviderError,
+    RevolutMerchant, SmartBill,
+)
 
 bp = Blueprint("commerce", __name__)
 WEBHOOK = "/api/webhooks/revolut"
@@ -100,6 +103,62 @@ def accepts_orders():
     return enabled("COMMERCE_PAYMENTS") and (not gate or Path(gate).is_file())
 
 
+def release_expired_founder_reservations(conn):
+    try:
+        expired = conn.execute("""UPDATE founder_pack_slots s
+            SET order_id=NULL,reserved_until=NULL,updated_at=now()
+            FROM commerce_orders o
+            WHERE s.order_id=o.id AND s.awarded_at IS NULL
+              AND s.reserved_until<=now()
+              AND o.state IN ('PENDING','CREATING')
+            RETURNING o.id""").fetchall()
+    except Exception as exc:
+        if "founder_pack_slots" in str(exc):
+            conn.rollback()
+            return 0
+        raise
+    if expired:
+        conn.execute("""UPDATE commerce_orders SET state='EXPIRED',
+            cancel_reason='Rezervarea checkoutului a expirat.',
+            next_check=now()+interval '1 day'
+            WHERE id=ANY(%s::uuid[]) AND state IN ('PENDING','CREATING')""",
+            ([row["id"] for row in expired],))
+    return len(expired)
+
+
+def founder_status(conn):
+    try:
+        settings = conn.execute("""SELECT enabled,purchase_limit,hours,price_amount,regular_amount
+            FROM founder_pack_settings WHERE singleton""").fetchone()
+    except Exception as exc:
+        if "founder_pack_settings" in str(exc):
+            conn.rollback()
+            return {"enabled": False, "available": 0, "sold": 0, "limit": 100,
+                    "hours": 10, "price_amount": FOUNDER_PACK_AMOUNT_BANI,
+                    "regular_amount": 4000}
+        raise
+    if not settings:
+        return {"enabled": False, "available": 0, "sold": 0, "limit": 100,
+                "hours": 10, "price_amount": FOUNDER_PACK_AMOUNT_BANI, "regular_amount": 4000}
+    release_expired_founder_reservations(conn)
+    counts = conn.execute("""SELECT
+        count(*) FILTER (WHERE s.awarded_at IS NULL AND s.order_id IS NULL) AS available,
+        count(*) FILTER (WHERE s.awarded_at IS NOT NULL) AS sold
+        FROM founder_pack_slots s""").fetchone()
+    return {
+        **settings,
+        "available": counts["available"],
+        "sold": counts["sold"],
+    }
+
+
+@bp.get("/api/founder-pack")
+def public_founder_status():
+    with db() as conn:
+        status = founder_status(conn)
+    return {**status, "purchasable": bool(status["enabled"] and status["available"] > 0)}
+
+
 @bp.get("/api/commerce/catalog")
 def catalog():
     trial = enabled("COMMERCE_SMS")
@@ -109,9 +168,18 @@ def catalog():
             available = conn.execute("""SELECT NOT EXISTS
                 (SELECT 1 FROM commerce_trials WHERE account_id=%s) AS available""",
                 (g.account["id"],)).fetchone()["available"]
+    with db() as conn:
+        founder = founder_status(conn)
+        founder["eligible"] = bool(founder["enabled"]) and not conn.execute("""SELECT 1 FROM founder_pack_awards
+                WHERE account_id=%s AND revoked_at IS NULL
+                UNION ALL
+                SELECT 1 FROM commerce_orders WHERE account_id=%s AND product_code='FOUNDER'
+                  AND state IN ('PENDING','CREATING','AWAITING_CONFIRMATION','PAID')
+                LIMIT 1""", (g.account["id"], g.account["id"])).fetchone()
     return {"payments": accepts_orders(), "trial": trial, "trial_available": available,
             "packages": [{"hours": hours, "amount": amount, "seconds": hours*3600, "currency":"RON"}
-                         for hours, amount in PACKAGE_PRICES_BANI.items()]}
+                         for hours, amount in PACKAGE_PRICES_BANI.items()],
+            "founder": founder}
 
 
 @bp.post("/api/commerce/orders")
@@ -129,11 +197,17 @@ def order():
                     or not mail_enabled() or not os.environ.get("REVOLUT_WEBHOOK_SECRETS")))):
             abort(503, "Checkoutul nu este configurat complet.")
     data = body()
-    if set(data) != {"hours", "request_id", "billing"}:
+    allowed = {"hours", "request_id", "billing"}
+    if not set(data) <= allowed | {"product"} or not allowed <= set(data):
         abort(400, "Cerere de comandă invalidă.")
     hours = data["hours"]
+    product = data.get("product", "STANDARD")
+    if product not in {"STANDARD", "FOUNDER"}:
+        abort(400, "Produs comercial invalid.")
     if type(hours) is not int or hours not in PACKAGE_PRICES_BANI:
         abort(400, "Pachet indisponibil.")
+    if product == "FOUNDER" and hours != 10:
+        abort(400, "Founder Pack include exact 10 ore.")
     key, account = identifier(data["request_id"]), g.account["id"]
     billing = billing_fields(data["billing"])
     billing["email"] = g.account["email"]
@@ -145,13 +219,42 @@ def order():
         row = conn.execute("""SELECT * FROM commerce_orders WHERE account_id=%s AND request_id=%s""",
                            (account,key)).fetchone()
         if row:
-            if row["hours"] != hours or row["billing"] != billing:
+            if row["hours"] != hours or row["billing"] != billing or row["product_code"] != product:
                 abort(409, "Identificator reutilizat cu alte date.")
             return {"id": row["id"], "state": row["state"], "checkout_url": row["checkout_url"]}
+        if product == "FOUNDER":
+            settings = conn.execute("""SELECT enabled,purchase_limit,hours,price_amount
+                FROM founder_pack_settings WHERE singleton FOR UPDATE""").fetchone()
+            if not settings or not settings["enabled"]:
+                abort(409, "Oferta Founder Pack este închisă.")
+            release_expired_founder_reservations(conn)
+            previous = conn.execute("""SELECT 1 FROM founder_pack_awards
+                WHERE account_id=%s AND revoked_at IS NULL
+                UNION ALL
+                SELECT 1 FROM commerce_orders WHERE account_id=%s AND product_code='FOUNDER'
+                  AND state IN ('PENDING','CREATING','AWAITING_CONFIRMATION','PAID') LIMIT 1""",
+                (account, account)).fetchone()
+            if previous:
+                abort(409, "Ai deja un Founder Pack cumpărat sau o comandă în curs.")
+            slot = conn.execute("""SELECT slot_no FROM founder_pack_slots
+                WHERE awarded_at IS NULL AND order_id IS NULL
+                ORDER BY slot_no LIMIT 1 FOR UPDATE SKIP LOCKED""").fetchone()
+            if not slot:
+                abort(409, "Cele 100 Founder Pack-uri au fost rezervate sau vândute.")
+        else:
+            slot = None
         new = uuid4()
-        conn.execute("""INSERT INTO commerce_orders(id,account_id,request_id,hours,amount,billing)
-                        VALUES (%s,%s,%s,%s,%s,%s)""",
-                     (new,account,key,hours,PACKAGE_PRICES_BANI[hours],Jsonb(billing)))
+        amount = FOUNDER_PACK_AMOUNT_BANI if product == "FOUNDER" else PACKAGE_PRICES_BANI[hours]
+        conn.execute("""INSERT INTO commerce_orders(
+              id,account_id,request_id,hours,amount,billing,product_code,stock_reserved_until)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s)""",
+            (new,account,key,hours,amount,Jsonb(billing),product,None))
+        if slot:
+            conn.execute("""UPDATE founder_pack_slots SET order_id=%s,
+                reserved_until=now()+interval '20 minutes',updated_at=now()
+                WHERE slot_no=%s""", (new, slot["slot_no"]))
+            conn.execute("""UPDATE commerce_orders SET stock_reserved_until=now()+interval '20 minutes'
+                WHERE id=%s""", (new,))
     return {"id": new, "state":"PENDING"}, 202
 
 
@@ -161,6 +264,7 @@ def orders():
         return {"orders":[]}
     with db() as conn:
         rows = conn.execute("""SELECT o.id,o.hours,o.amount,o.currency,o.checkout_url,o.state,o.created_at,
+             o.product_code,o.cancel_reason,o.refunded_at,
              o.paid_at,i.state AS invoice_state,i.number,i.series
              FROM commerce_orders o LEFT JOIN commerce_invoices i ON i.order_id=o.id
              WHERE o.account_id=%s ORDER BY o.created_at DESC LIMIT 100""", (g.account["id"],)).fetchall()
@@ -204,7 +308,8 @@ def webhook():
     if not isinstance(data,dict):
         abort(400)
     if data.get("event") not in {"ORDER_COMPLETED","ORDER_AUTHORISED","ORDER_CANCELLED",
-                                 "ORDER_PAYMENT_DECLINED","ORDER_FAILED"}:
+                                 "ORDER_PAYMENT_DECLINED","ORDER_FAILED","ORDER_EXPIRED",
+                                 "ORDER_REFUNDED","ORDER_CHARGEBACK"}:
         return "", 204
     external = identifier(data.get("order_id"))
     hashed = hashlib.sha256(raw).hexdigest()
@@ -215,8 +320,9 @@ def webhook():
         conn.execute("""UPDATE commerce_orders
                         SET next_check=now(),state='AWAITING_CONFIRMATION'
                         WHERE external_id=%s AND (state='AWAITING_CONFIRMATION'
-                          OR (%s='ORDER_COMPLETED' AND state IN ('FAILED','CANCELLED')))""",
-                     (external,data["event"]))
+                          OR (%s='ORDER_COMPLETED' AND state IN ('FAILED','CANCELLED','EXPIRED'))
+                          OR (%s IN ('ORDER_REFUNDED','ORDER_CHARGEBACK') AND state IN ('PAID','REFUNDED')))""",
+                     (external,data["event"],data["event"]))
     return "", 204
 
 
@@ -366,7 +472,8 @@ def admin_status():
     if not any(enabled(flag) for flag in ("COMMERCE_PAYMENTS","COMMERCE_SMS","COMMERCE_GAME_ACCESS")):
         abort(503,"Monitorizarea comercială este indisponibilă.")
     with db() as conn:
-        return conn.execute("""SELECT
+        try:
+            return conn.execute("""SELECT
           (SELECT count(*) FROM commerce_orders WHERE state='PAID') AS paid,
           (SELECT count(*) FROM commerce_orders WHERE state IN ('PENDING','CREATING','AWAITING_CONFIRMATION')) AS pending,
           (SELECT count(*) FROM commerce_orders WHERE state IN ('FAILED','CANCELLED','REVIEW')) AS order_issues,
@@ -379,7 +486,63 @@ def admin_status():
           (SELECT count(*) FROM commerce_verified_phones) AS verified_phones,
           (SELECT coalesce(sum(duplicates),0) FROM commerce_events) AS duplicate_events,
           (SELECT count(*) FROM commerce_trials) AS trials,
-          (SELECT count(*) FROM commerce_otp WHERE attempts>=5) AS otp_locked""").fetchone()
+          (SELECT count(*) FROM commerce_otp WHERE attempts>=5) AS otp_locked,
+          (SELECT count(*) FROM founder_pack_awards WHERE revoked_at IS NULL) AS founder_sold,
+          (SELECT count(*) FROM founder_pack_slots WHERE awarded_at IS NULL AND order_id IS NULL) AS founder_available,
+              (SELECT coalesce(sum(amount),0) FROM commerce_orders
+                 WHERE product_code='FOUNDER' AND state='PAID') AS founder_revenue_bani""").fetchone()
+        except psycopg.errors.UndefinedTable:
+            conn.rollback()
+            result = conn.execute("""SELECT
+              (SELECT count(*) FROM commerce_orders WHERE state='PAID') AS paid,
+              (SELECT count(*) FROM commerce_orders WHERE state IN ('PENDING','CREATING','AWAITING_CONFIRMATION')) AS pending,
+              (SELECT count(*) FROM commerce_orders WHERE state IN ('FAILED','CANCELLED','EXPIRED','REFUNDED','REVIEW')) AS order_issues,
+              (SELECT count(*) FROM commerce_invoices WHERE state<>'ISSUED') AS invoices_pending,
+              (SELECT count(*) FROM commerce_invoices WHERE state='REVIEW') AS invoices_review,
+              (SELECT count(*) FROM commerce_invoices WHERE email_state='SENT') AS invoice_email_sent,
+              (SELECT count(*) FROM commerce_invoices WHERE email_state='REVIEW') AS invoice_email_review,
+              (SELECT count(*) FROM commerce_events WHERE processed_at IS NOT NULL) AS events_processed,
+              (SELECT count(*) FROM commerce_otp WHERE sent) AS sms_accepted,
+              (SELECT count(*) FROM commerce_verified_phones) AS verified_phones,
+              (SELECT coalesce(sum(duplicates),0) FROM commerce_events) AS duplicate_events,
+              (SELECT count(*) FROM commerce_trials) AS trials,
+              (SELECT count(*) FROM commerce_otp WHERE attempts>=5) AS otp_locked,
+              0 AS founder_sold,0 AS founder_available,0 AS founder_revenue_bani""").fetchone()
+            return result
+
+
+@bp.get("/api/admin/founder")
+def admin_founder():
+    with db() as conn:
+        status = founder_status(conn)
+        members = conn.execute("""SELECT a.id,a.email,a.phone_number,f.slot_no,f.awarded_at,
+              o.amount,o.state
+            FROM founder_pack_awards f JOIN accounts a ON a.id=f.account_id
+            JOIN commerce_orders o ON o.id=f.order_id
+            WHERE f.revoked_at IS NULL ORDER BY f.awarded_at DESC""").fetchall()
+        orders = conn.execute("""SELECT id,account_id,hours,amount,state,created_at,paid_at,
+              refunded_at,cancel_reason,stock_reserved_until
+            FROM commerce_orders WHERE product_code='FOUNDER'
+            ORDER BY created_at DESC LIMIT 200""").fetchall()
+    return {"status": status, "members": members, "orders": orders}
+
+
+@bp.post("/api/admin/founder")
+def update_admin_founder():
+    enabled_value = body().get("enabled")
+    if type(enabled_value) is not bool:
+        abort(400, "Starea ofertei trebuie să fie booleană.")
+    with db() as conn:
+        before = conn.execute("""SELECT enabled FROM founder_pack_settings
+            WHERE singleton FOR UPDATE""").fetchone()
+        if not before:
+            abort(404, "Configurația Founder Pack nu există.")
+        conn.execute("""UPDATE founder_pack_settings SET enabled=%s,updated_at=now(),
+            updated_by=%s WHERE singleton""", (enabled_value, g.account["id"]))
+        conn.execute("""INSERT INTO founder_pack_audit(actor_account_id,action,detail)
+            VALUES (%s,'SET_ENABLED',%s)""",
+            (g.account["id"], Jsonb({"before": before["enabled"], "after": enabled_value})))
+        return founder_status(conn)
 
 
 def smartbill():

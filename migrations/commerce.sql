@@ -3,11 +3,13 @@ CREATE TABLE IF NOT EXISTS commerce_orders (
  id uuid PRIMARY KEY, account_id bigint NOT NULL REFERENCES accounts,
  request_id uuid NOT NULL, hours integer NOT NULL, amount integer NOT NULL,
  currency text NOT NULL DEFAULT 'RON' CHECK (currency='RON'),
- CHECK ((hours,amount) IN ((2,1000),(10,4000),(50,15000))),
+ CHECK ((hours,amount) IN ((2,1000),(10,4000),(50,15000),(100,25000))),
  external_id uuid UNIQUE, checkout_url text,
- state text NOT NULL DEFAULT 'PENDING' CHECK (state IN ('PENDING','CREATING','AWAITING_CONFIRMATION','PAID','FAILED','CANCELLED','REVIEW')),
+ state text NOT NULL DEFAULT 'PENDING' CHECK (state IN ('PENDING','CREATING','AWAITING_CONFIRMATION','PAID','FAILED','CANCELLED','EXPIRED','REFUNDED','REVIEW')),
  billing jsonb NOT NULL, created_at timestamptz NOT NULL DEFAULT now(),
  paid_at timestamptz, before_seconds bigint, after_seconds bigint,
+ product_code text NOT NULL DEFAULT 'STANDARD' CHECK (product_code IN ('STANDARD','FOUNDER')),
+ stock_reserved_until timestamptz, cancel_reason text, refunded_at timestamptz,
  next_check timestamptz NOT NULL DEFAULT now(), UNIQUE(account_id,request_id)
 );
 CREATE INDEX IF NOT EXISTS commerce_due ON commerce_orders(next_check)

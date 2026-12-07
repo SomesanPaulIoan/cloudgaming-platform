@@ -5,7 +5,7 @@ import os
 import smtplib
 import time
 
-from account_services import mail_enabled, normalize_email, send_mail
+from account_services import deliver_lifecycle_email, mail_enabled, normalize_email, send_mail
 from app import db
 
 LOG = logging.getLogger(__name__)
@@ -90,6 +90,23 @@ def deliver_owner_event(recipient):
         return True
 
 
+def deliver_customer_lifecycle():
+    with db() as conn:
+        conn.execute("""UPDATE account_lifecycle_emails SET state='REVIEW'
+            WHERE state='SENDING' AND claimed_at<now()-interval '2 minutes'""")
+        item = conn.execute("""SELECT account_id FROM account_lifecycle_emails
+            WHERE state IN ('PENDING','REVIEW') AND next_attempt_at<=now()
+            ORDER BY next_attempt_at,account_id LIMIT 1
+            FOR UPDATE SKIP LOCKED""").fetchone()
+        if not item:
+            return False
+        result = deliver_lifecycle_email(conn, item["account_id"])
+        if result:
+            LOG.info("Customer lifecycle email result for account %s: %s",
+                     item["account_id"], result)
+        return True
+
+
 if __name__ == "__main__":
     logging.basicConfig(level=logging.INFO)
     recipient = normalize_email(os.environ.get("PCG_ACCESS_NOTIFICATION_TO"))
@@ -99,5 +116,6 @@ if __name__ == "__main__":
     while True:
         access_delivered = deliver_one(recipient)
         event_delivered = events_recipient and deliver_owner_event(events_recipient)
-        if not access_delivered and not event_delivered:
+        customer_delivered = deliver_customer_lifecycle()
+        if not access_delivered and not event_delivered and not customer_delivered:
             time.sleep(10)

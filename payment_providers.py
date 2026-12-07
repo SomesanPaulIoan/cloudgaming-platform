@@ -6,7 +6,8 @@ from urllib.parse import urlencode, urlsplit
 from urllib.request import HTTPRedirectHandler, Request, build_opener
 from uuid import UUID
 
-PACKAGE_PRICES_BANI = {2: 1000, 10: 4000, 50: 15000}
+PACKAGE_PRICES_BANI = {2: 1000, 10: 4000, 50: 15000, 100: 25000}
+FOUNDER_PACK_AMOUNT_BANI = 2900
 REVOLUT_HOSTS = {"https://merchant.revolut.com", "https://sandbox-merchant.revolut.com"}
 SMARTBILL_BASE = "https://ws.smartbill.ro/SBORO/api"
 
@@ -49,10 +50,11 @@ class RevolutMerchant:
             raise ValueError("Invalid Revolut Merchant origin")
         self.headers = {"Authorization": f"Bearer {secret}", "Revolut-Api-Version": version}
 
-    def create_checkout(self, reference, hours, redirect_url=None):
+    def create_checkout(self, reference, hours, redirect_url=None, *, amount=None, description=None):
+        amount = PACKAGE_PRICES_BANI[hours] if amount is None else amount
         payload = {
-            "amount": PACKAGE_PRICES_BANI[hours], "currency": "RON", "capture_mode": "automatic",
-            "description": f"CloudGaming.ro · {hours} ore",
+            "amount": amount, "currency": "RON", "capture_mode": "automatic",
+            "description": description or f"CloudGaming.ro · {hours} ore",
             "merchant_order_data": {"reference": str(UUID(str(reference)))},
         }
         if redirect_url:
@@ -65,11 +67,12 @@ class RevolutMerchant:
             raise ProviderError("Unexpected Revolut checkout origin")
         return UUID(order["id"]), order["checkout_url"]
 
-    def order_state(self, order_id, reference, hours):
+    def order_state(self, order_id, reference, hours, *, amount=None):
         identifier = str(UUID(str(order_id)))
         order = request_json(f"{self.base}/api/orders/{identifier}", self.headers)
+        amount = PACKAGE_PRICES_BANI[hours] if amount is None else amount
         if (order.get("id") != identifier
-                or order.get("amount") != PACKAGE_PRICES_BANI[hours]
+                or order.get("amount") != amount
                 or order.get("currency") != "RON"
                 or (order.get("merchant_order_data") or {}).get("reference") != str(UUID(str(reference)))):
             raise ProviderError("Revolut order does not match the expected purchase")
@@ -78,8 +81,8 @@ class RevolutMerchant:
                 raise ProviderError("Revolut order has no confirmed full automatic capture")
         return order.get("state")
 
-    def completed(self, order_id, reference, hours):
-        return self.order_state(order_id, reference, hours) == "completed"
+    def completed(self, order_id, reference, hours, *, amount=None):
+        return self.order_state(order_id, reference, hours, amount=amount) == "completed"
 
 
 class SmartBill:
@@ -102,14 +105,16 @@ class SmartBill:
             raise ProviderError("Invalid invoice document")
         return pdf
 
-    def invoice_package(self, client, hours, tax_name=None, tax_percentage=None, *, issue=False, reference=None, non_vat=False):
+    def invoice_package(self, client, hours, tax_name=None, tax_percentage=None, *, issue=False,
+                        reference=None, non_vat=False, amount=None, product_name=None):
+        amount = PACKAGE_PRICES_BANI[hours] if amount is None else amount
         payload = {
             "companyVatCode": self.company_vat_code,
             "seriesName": self.series,
             "currency": "RON",
             "client": client,
-            "products": [{"name": f"CloudGaming.ro · {hours} ore", "quantity": 1,
-                          "measuringUnitName": "buc", "price": PACKAGE_PRICES_BANI[hours] // 100,
+            "products": [{"name": product_name or f"CloudGaming.ro · {hours} ore", "quantity": 1,
+                          "measuringUnitName": "buc", "price": amount // 100,
                           "isService": True}],
         }
         if non_vat:

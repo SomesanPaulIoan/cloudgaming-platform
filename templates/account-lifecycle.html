@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>{{ {'verify':'Verifică-ți adresa de email','waiting':'În așteptarea aprobării','confirm':'Confirmare email'}[page] }} · CloudGaming.ro</title>
+<link rel="icon" href="/static/art/cloudgaming-2027.png" type="image/png">
+<link rel="stylesheet" href="/static/storefront.css?v=2027-12-07-1">
+<script defer src="/static/storefront.js?v=2027-12-07-1"></script>
+</head>
+<body class="storefront lifecycle-page" data-lifecycle-page="{{ page }}" data-token="{{ token | default('') }}">
+<a class="cg-skip" href="#content">Sari la conținut</a>
+<div class="lifecycle-shell">
+  <header class="auth-header">
+    <a class="cg-brand" href="/" aria-label="CloudGaming.ro – pagina principală">
+      <span class="cg-logo" aria-hidden="true"><i></i></span>
+      <span>CloudGaming<span>.ro</span></span>
+    </a>
+    <a class="auth-back" href="/"><span aria-hidden="true">←</span> Pagina principală</a>
+  </header>
+  <main id="content" class="lifecycle-main">
+    <article class="lifecycle-card">
+      <div class="lifecycle-art" aria-hidden="true"><span></span><i></i><b></b></div>
+      {% if page == "verify" %}
+        <p class="cg-eyebrow">UN SINGUR PAS</p>
+        <h1>Verifică-ți adresa de email</h1>
+        {% if email %}
+        <p class="lifecycle-lede">Ți-am trimis un email de confirmare la <strong>{{ email }}</strong>. Deschide mesajul și apasă pe butonul de confirmare pentru a continua.</p>
+        {% else %}
+        <p class="lifecycle-lede">Deschide linkul de confirmare primit prin email. Dacă ai ajuns aici dintr-o altă pagină, verifică adresa folosită la înregistrare.</p>
+        {% endif %}
+        <div class="verification-steps">
+          <span class="done"><i>1</i>Cont creat</span>
+          <span class="current"><i>2</i>Confirmă emailul</span>
+          <span><i>3</i>Aprobare</span>
+        </div>
+        <div id="lifecycle-message" class="auth-message" role="status" hidden></div>
+        {% if email %}
+        <button class="cg-button cg-button-secondary resend-button" type="button" id="resend-verification" data-email="{{ email }}" data-cooldown="60">
+          <span class="button-label">Retrimite emailul</span><span class="button-cooldown"></span>
+        </button>
+        <p class="lifecycle-help">Nu găsești mesajul? Verifică folderul Spam sau Promoții. Linkul expiră după 24 de ore.</p>
+        {% endif %}
+        <a class="lifecycle-text-link" href="/conectare">Ai deja un cont confirmat? Intră în cont</a>
+      {% elif page == "waiting" %}
+        <div class="success-mark" aria-hidden="true"><span></span></div>
+        <p class="cg-eyebrow">EMAIL CONFIRMAT</p>
+        <h1>Adresa ta de email a fost confirmată!</h1>
+        <p class="lifecycle-lede">Contul tău este pregătit. Un administrator îți va permite accesul la platformă în curând.</p>
+        <p>Vei primi un email imediat ce accesul tău este aprobat. Între timp, poți explora jocurile disponibile și descoperi cum funcționează CloudGaming.ro.</p>
+        <div class="waiting-status"><span><i></i>În așteptarea aprobării</span><small>Nu este necesară o altă acțiune</small></div>
+        <a class="cg-button cg-button-primary" href="/">Explorează CloudGaming.ro</a>
+      {% else %}
+        {% if confirm_status == "ready" %}
+        <p class="cg-eyebrow">CONFIRMARE SIGURĂ</p>
+        <h1>Confirmă adresa de email</h1>
+        <p class="lifecycle-lede">Apasă butonul de mai jos pentru a verifica adresa și a continua pregătirea contului tău.</p>
+        <div id="lifecycle-message" class="auth-message" role="status" hidden></div>
+        <button class="cg-button cg-button-primary large-action" type="button" id="confirm-email-button">
+          <span class="button-label">Confirmă adresa de email</span><span class="button-spinner" aria-hidden="true"></span>
+        </button>
+        <p class="lifecycle-help">Dacă nu ai creat acest cont, închide pagina și ignoră mesajul.</p>
+        {% else %}
+        <div class="error-mark" aria-hidden="true">!</div>
+        <p class="cg-eyebrow">LINK INDISPONIBIL</p>
+        <h1>Linkul a expirat sau nu este valid.</h1>
+        <p class="lifecycle-lede">Din motive de siguranță, linkurile de confirmare expiră. Cere un email nou și folosește ultimul mesaj primit.</p>
+        <div id="lifecycle-message" class="auth-message" role="status" hidden></div>
+        <a class="cg-button cg-button-primary" href="/verifica-email">Cere un email nou</a>
+        <a class="lifecycle-text-link" href="/conectare">Înapoi la conectare</a>
+        {% endif %}
+      {% endif %}
+    </article>
+  </main>
+  <footer class="auth-footer">
+    <span>© {{ footer_year() }} CloudGaming.ro</span>
+    <span>Gaming direct din browser, pe infrastructură NVIDIA RTX.</span>
+  </footer>
+</div>
+</body>
+</html>

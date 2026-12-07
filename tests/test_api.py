@@ -39,7 +39,10 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(pending.post("/api/login", headers=HEADERS,
                                       json=dict(email=user + "@example.test", password=PASSWORD)).status_code, 403)
         with db() as conn:
-            conn.execute("UPDATE accounts SET email_verified_at=now() WHERE id=%s", (user_id,))
+            conn.execute("""UPDATE accounts SET email_verified_at=now(),
+                access_state='PENDING_APPROVAL' WHERE id=%s""", (user_id,))
+        self.assertEqual(client.post(f"/api/access-review/{user_id}/approve", json={},
+                                     headers=HEADERS).status_code, 200)
         payload = dict(account=user_id, hours=10, request_id=str(uuid4()))
         cookie = client.get_cookie("gaming_auth").value
 
@@ -137,9 +140,9 @@ class ApiTests(unittest.TestCase):
         email = f"{uuid4().hex}@example.test"
         user = app.test_client()
         details = {"email": email, "password": PASSWORD, "password_confirmation": PASSWORD,
-                   "terms": TERMS_VERSION, "message": "Te rog să aprobi accesul la pilot."}
+                   "phone": "+40722123456", "terms": TERMS_VERSION}
         login = {"email": email.upper(), "password": PASSWORD}
-        with patch("app.registration_enabled", return_value=False):
+        with patch("app.application_open", return_value=False):
             self.assertEqual(user.post("/api/register", json=details, headers=HEADERS).status_code, 403)
         with (patch("app.registration_enabled", return_value=True),
               patch("app.mail_enabled", return_value=True), patch("app.send_verification") as send):
@@ -159,11 +162,12 @@ class ApiTests(unittest.TestCase):
                          (name, generate_password_hash(PASSWORD), name + "@example.test"))
         self.assertEqual(admin.post("/api/login", json={"email": name + "@example.test", "password": PASSWORD}, headers=HEADERS).status_code, 200)
         self.assertTrue(admin.get("/api/profile").json["admin"])
-        request = next(application for application in admin.get("/api/access-review").json if application["email"] == email)
+        request = next(application for application in admin.get("/api/access-review").json["requests"]
+                       if application["email"] == email)
         approval = f"/api/access-review/{request['id']}/approve"
-        self.assertFalse(request["verified"])
+        self.assertFalse(request["email_verified_at"])
         self.assertEqual(admin.post(approval, json={}, headers=HEADERS).status_code, 409)
-        response = user.post("/api/confirm-email", json={"token": token, "password": PASSWORD}, headers=HEADERS)
+        response = user.post("/api/confirm-email", json={"token": token}, headers=HEADERS)
         self.assertEqual(response.status_code, 200)
         self.assertTrue(response.json["pending_approval"])
         with db() as conn:
@@ -172,7 +176,7 @@ class ApiTests(unittest.TestCase):
             self.assertEqual(queued, {"attempts": 0, "sent_at": None})
         self.assertEqual(user.post("/api/login", json=login, headers=HEADERS).status_code, 403)
         self.assertEqual(admin.post(approval, json={}, headers=HEADERS).status_code, 200)
-        self.assertEqual(user.post("/api/confirm-email", json={"token": token, "password": PASSWORD}, headers=HEADERS).status_code, 400)
+        self.assertEqual(user.post("/api/confirm-email", json={"token": token}, headers=HEADERS).status_code, 400)
         self.assertEqual(user.post("/api/login", json=login, headers=HEADERS).status_code, 200)
         self.assertEqual(user.get("/api/profile").json["email"], email)
         contact = {"email": email, "message": "Mesaj de test pentru echipa pilot."}
@@ -192,33 +196,21 @@ class ApiTests(unittest.TestCase):
         user = app.test_client()
         email = uuid4().hex + "@example.test"
         details = {"email": email, "password": PASSWORD, "password_confirmation": "mismatch",
-                   "terms": TERMS_VERSION, "message": "Cer acces la platformă."}
+                   "phone": "+40722123456", "terms": TERMS_VERSION}
         with (patch("app.registration_enabled", return_value=True), patch("app.mail_enabled", return_value=False)):
             self.assertEqual(user.post("/api/register", json=details, headers=HEADERS).status_code, 400)
             response = user.post("/api/register", json={**details, "password_confirmation": PASSWORD}, headers=HEADERS)
             self.assertEqual(response.json["email_status"], "pending")
             self.assertEqual(user.post("/api/login", json={"email": email, "password": PASSWORD},
                                        headers=HEADERS).status_code, 403)
+        self.assertEqual(user.post("/api/register", json={
+            **details, "phone": "", "password_confirmation": PASSWORD,
+        }, headers=HEADERS).status_code, 400)
         with (patch("app.registration_enabled", return_value=True),
-              patch("app.google_accounts.enabled", return_value=True),
-              patch("app.google_accounts.authorization_url", side_effect=lambda state, *_: state),
-              patch("app.google_accounts.verified_identity", return_value=(uuid4().hex, email))):
-            request = user.post("/api/google/start", json={"signup": True, "message": details["message"],
-                                                           "terms": TERMS_VERSION}, headers=HEADERS)
-            url = "/auth/google/callback?code=test&state=" + request.json["url"]
-            self.assertIn("există deja un cont", user.get(url).get_data(as_text=True))
+              patch("app.google_accounts.enabled", return_value=True)):
+            self.assertEqual(user.post("/api/google/start", json={"signup": True},
+                                       headers=HEADERS).status_code, 400)
             self.assertIsNone(user.get_cookie(GOOGLE_STATE_COOKIE))
-            self.assertIn("a expirat", user.get(url).get_data(as_text=True))
-        address = uuid4().hex + "@gmail.com"
-        with (patch("app.registration_enabled", return_value=True),
-              patch("app.google_accounts.enabled", return_value=True),
-              patch("app.google_accounts.authorization_url", side_effect=lambda state, *_: state),
-              patch("app.google_accounts.verified_identity", return_value=(uuid4().hex, address))):
-            start = user.post("/api/google/start", json={"signup": True, "message": details["message"],
-                                                          "terms": TERMS_VERSION}, headers=HEADERS)
-            callback = user.get("/auth/google/callback?code=test&state=" + start.json["url"])
-            self.assertIn("confirmată prin Google", callback.get_data(as_text=True))
-            self.assertIsNone(user.get_cookie("gaming_auth"))
 
     def test_settlement_caps_balance_and_is_idempotent(self):
         from lifecycle import settle, transition

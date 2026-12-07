@@ -24,3 +24,10 @@ function formatTime(seconds) {
   return [hours ? hours + ' h' : '', minutes ? minutes + ' min' : '',
     rest || !value ? rest + ' s' : ''].filter(Boolean).join(' ');
 }
+function formatBalance(seconds) {
+  const value = Math.max(0, Math.floor(seconds));
+  const hours = Math.floor(value / 3600);
+  const minutes = Math.floor(value / 60) % 60;
+  if (!hours && !minutes) return '0 min';
+  return [hours ? hours + ' h' : '', minutes ? minutes + ' min' : ''].filter(Boolean).join(' ');
+}

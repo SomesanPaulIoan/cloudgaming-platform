@@ -71,6 +71,18 @@ ALTER TABLE accounts ADD COLUMN IF NOT EXISTS email text UNIQUE;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS terms_version text;
 ALTER TABLE accounts ADD COLUMN IF NOT EXISTS terms_accepted_at timestamptz;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS created_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS phone_number text;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS access_state text NOT NULL DEFAULT 'APPROVED';
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS access_updated_at timestamptz NOT NULL DEFAULT now();
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS approved_at timestamptz;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS approved_by bigint REFERENCES accounts(id);
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS rejected_at timestamptz;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS rejected_by bigint REFERENCES accounts(id);
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS rejection_reason text;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS suspended_at timestamptz;
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS suspended_by bigint REFERENCES accounts(id);
+ALTER TABLE accounts ADD COLUMN IF NOT EXISTS suspension_reason text;
 
 CREATE TABLE IF NOT EXISTS account_email_verifications (
  account_id bigint PRIMARY KEY REFERENCES accounts ON DELETE CASCADE,
@@ -142,6 +154,14 @@ CREATE TABLE IF NOT EXISTS game_library_builds (
  sha256 text NOT NULL, state text NOT NULL CHECK (state IN ('INSTALLED','READY')),
  PRIMARY KEY(rig,app_id,build)
 );
+CREATE TABLE IF NOT EXISTS catalog_titles (
+ app_id integer PRIMARY KEY,
+ state text NOT NULL CHECK (state IN ('INSTALLED','AUTHENTICATION_REQUIRED','TESTING','READY','INCOMPATIBLE','MAINTENANCE')),
+ commercial_authorized boolean NOT NULL DEFAULT false,
+ free_to_play boolean NOT NULL DEFAULT false,
+ cover_path text,
+ updated_at timestamptz NOT NULL DEFAULT now()
+);
 CREATE TABLE IF NOT EXISTS game_save_versions (
  id uuid PRIMARY KEY, account_id bigint NOT NULL REFERENCES accounts,
  app_id integer NOT NULL, session_id uuid REFERENCES sessions,
@@ -159,10 +179,60 @@ CREATE TABLE IF NOT EXISTS game_save_grants (
 );
 CREATE TABLE IF NOT EXISTS account_access_requests (
  account_id bigint PRIMARY KEY REFERENCES accounts ON DELETE CASCADE,
- message text NOT NULL CHECK (char_length(message) BETWEEN 1 AND 1000),
+ message text CHECK (message IS NULL OR char_length(message) BETWEEN 1 AND 1000),
  requested_at timestamptz NOT NULL DEFAULT now(),
  approved_at timestamptz,
- approved_by bigint REFERENCES accounts
+ approved_by bigint REFERENCES accounts,
+ updated_at timestamptz NOT NULL DEFAULT now(),
+ rejected_at timestamptz,
+ rejected_by bigint REFERENCES accounts,
+ rejection_reason text
+);
+CREATE TABLE IF NOT EXISTS platform_settings (
+ singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+ beta_registration_mode boolean NOT NULL DEFAULT true,
+ require_phone_number boolean NOT NULL DEFAULT true,
+ require_manual_approval boolean NOT NULL DEFAULT true,
+ enable_feedback_contact boolean NOT NULL DEFAULT true,
+ updated_at timestamptz NOT NULL DEFAULT now(),
+ updated_by bigint REFERENCES accounts(id)
+);
+INSERT INTO platform_settings(singleton) VALUES (true) ON CONFLICT DO NOTHING;
+CREATE TABLE IF NOT EXISTS platform_settings_audit (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ actor_account_id bigint REFERENCES accounts(id),
+ before_value jsonb NOT NULL,
+ after_value jsonb NOT NULL,
+ created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS account_admin_audit (
+ id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
+ account_id bigint NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+ actor_account_id bigint NOT NULL REFERENCES accounts(id),
+ action text NOT NULL CHECK (action IN ('APPROVE','REJECT','SUSPEND','RESTORE','RESEND_APPROVAL_EMAIL')),
+ detail jsonb NOT NULL DEFAULT '{}'::jsonb,
+ created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE IF NOT EXISTS account_lifecycle_emails (
+ account_id bigint NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+ kind text NOT NULL CHECK (kind IN ('APPROVAL','COMMERCIAL_WELCOME')),
+ state text NOT NULL DEFAULT 'PENDING'
+   CHECK (state IN ('PENDING','SENDING','SENT','REVIEW')),
+ attempts integer NOT NULL DEFAULT 0,
+ next_attempt_at timestamptz NOT NULL DEFAULT now(),
+ claimed_at timestamptz,
+ sent_at timestamptz,
+ last_error text,
+ created_at timestamptz NOT NULL DEFAULT now(),
+ PRIMARY KEY(account_id,kind)
+);
+CREATE INDEX IF NOT EXISTS account_lifecycle_emails_due
+ ON account_lifecycle_emails(next_attempt_at)
+ WHERE state IN ('PENDING','REVIEW');
+CREATE TABLE IF NOT EXISTS account_wait_sessions (
+ token_hash text PRIMARY KEY,
+ account_id bigint NOT NULL REFERENCES accounts(id) ON DELETE CASCADE,
+ expires_at timestamptz NOT NULL
 );
 CREATE TABLE IF NOT EXISTS account_google_attempts (
  state_hash text PRIMARY KEY,

@@ -51,8 +51,8 @@ if (confirm) {
 
 const footerAccount = document.querySelector('.platform-footer [data-account-link]');
 if (footerAccount) {
-  fetch('/api/profile').then(response => {
-    if (!response.ok) return;
+  fetch('/api/account-summary').then(response => response.ok ? response.json() : null).then(result => {
+    if (!result?.account) return;
     footerAccount.href = '/cont#jocuri';
     footerAccount.textContent = footerAccount.dataset.signedInLabel;
     const registration = document.querySelector('[data-footer-registration]');

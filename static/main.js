@@ -19,6 +19,7 @@ let gameBuilds = [];
 let gameSaves = [];
 let selectedGame;
 let selectedBooking;
+let accessFilter = '';
 const gameTitles = {
   730: 'Counter-Strike 2',
   271590: 'GTA V Legacy',
@@ -165,6 +166,8 @@ function setAccount(account) {
   const adminTools = byId('admin-tools');
   if (adminTools) adminTools.hidden = !account.admin;
   byId('name').textContent = account.email || 'Contul tău';
+  const foundingBadge = byId('founding-badge');
+  if (foundingBadge) foundingBadge.hidden = !account.founding_member;
   const steamSettings = byId('steam-settings-nav');
   if (steamSettings) {
     steamSettings.hidden = !account.steam_setup;
@@ -182,10 +185,10 @@ function setAccount(account) {
 function setBalance(seconds) {
   profile.seconds = seconds;
   const balance = byId('balance');
-  const time = formatTime(seconds);
+  const time = formatBalance(seconds);
   balance.textContent = time;
   balance.parentElement.setAttribute('aria-label', 'Timp rămas: ' + time + '. Vezi timpul de joc.');
-  byId('wallet-balance').textContent = 'Sold · ' + formatTime(seconds);
+  byId('wallet-balance').textContent = 'Sold · ' + formatBalance(seconds);
   syncBookingDuration();
   updateGameControls();
 }
@@ -451,7 +454,7 @@ async function refresh() {
   refreshing = true;
   try {
     if (!onDashboard) {
-      setAccount(await api('profile'));
+      setAccount((await api('account-summary')).account);
       return;
     }
     const [account, sessions, inventory] = await Promise.all([api('profile'), api('sessions'), api('rigs/inventory')]);
@@ -471,39 +474,184 @@ async function refresh() {
 async function refreshAccessRequests() {
   const list = byId('access-requests');
   if (!list) return;
-  const requests = await api('access-review');
+  const response = await fetch('/api/access-review' + (accessFilter ? '?state=' + encodeURIComponent(accessFilter) : ''));
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Cererile nu pot fi încărcate.');
+  const requests = data.requests;
   const count = byId('access-review-count');
   if (count) {
-    const verified = requests.filter(request => request.verified).length;
-    count.textContent = verified + ' gata de aprobare · ' + (requests.length - verified) + ' așteaptă confirmarea';
+    const values = [
+      ['pending', 'În așteptare', data.counts.pending_approval],
+      ['', 'Email neconfirmat', data.counts.email_unverified],
+      ['', 'Aprobate', data.counts.approved],
+      ['', 'Respinse', data.counts.rejected],
+      ['', 'Suspendate', data.counts.suspended],
+    ];
+    count.replaceChildren(...values.map(([kind, label, value]) => {
+      const item = document.createElement('span');
+      if (kind) item.className = kind;
+      const strong = document.createElement('strong');
+      strong.textContent = value;
+      item.append(strong, document.createTextNode(label));
+      return item;
+    }));
   }
-  list.replaceChildren(...(requests.length ? requests.map(request => {
-    const item = row(request.email, request.message,
-      request.verified ? 'Email confirmat' : 'Așteaptă confirmarea emailului');
-    if (request.verified) {
-      const approve = document.createElement('button');
-      approve.type = 'button';
-      approve.className = 'button button-primary';
-      approve.textContent = 'Activează contul';
-      approve.addEventListener('click', async () => {
-        approve.disabled = true;
+  const stateLabels = {
+    EMAIL_UNVERIFIED: 'Email neconfirmat', PENDING_APPROVAL: 'În așteptare',
+    APPROVED: 'Aprobat', REJECTED: 'Respins', SUSPENDED: 'Suspendat',
+  };
+  const emailLabels = {
+    SENT: ['Email trimis', 'sent'], PENDING: ['Email în coadă', ''],
+    SENDING: ['Se trimite', ''], REVIEW: ['Email de verificat', 'review'],
+  };
+  const header = document.createElement('div');
+  header.className = 'access-row access-row-head';
+  ['Utilizator', 'Înregistrare', 'Email', 'Aprobare', 'Ultima modificare', 'Acțiuni'].forEach(label => {
+    const item = document.createElement('span');
+    item.textContent = label;
+    header.append(item);
+  });
+  const nodes = requests.map(request => {
+    const item = document.createElement('div');
+    item.className = 'access-row';
+
+    const person = document.createElement('div');
+    person.className = 'access-person';
+    const email = document.createElement('strong');
+    email.textContent = request.email || 'Cont fără email';
+    const phone = document.createElement('small');
+    phone.textContent = request.phone_number || 'Telefon nespecificat';
+    person.append(email, phone);
+
+    const registered = document.createElement('div');
+    registered.className = 'access-cell';
+    registered.textContent = request.requested_at ? date.format(new Date(request.requested_at)) : '—';
+
+    const confirmed = document.createElement('div');
+    confirmed.className = 'access-cell';
+    const stateEmail = document.createElement('span');
+    stateEmail.className = 'state-pill state-' + request.access_state;
+    stateEmail.textContent = stateLabels[request.access_state] || request.access_state;
+    confirmed.append(stateEmail);
+
+    const approval = document.createElement('div');
+    approval.className = 'access-cell';
+    const emailState = emailLabels[request.approval_email_state] || ['Nu este necesar', ''];
+    const emailStateNode = document.createElement('span');
+    emailStateNode.className = 'email-state ' + emailState[1];
+    emailStateNode.textContent = emailState[0];
+    if (request.approval_email_attempts) emailStateNode.title = request.approval_email_attempts + ' încercări';
+    approval.append(emailStateNode);
+
+    const modified = document.createElement('div');
+    modified.className = 'access-cell';
+    modified.textContent = request.access_updated_at ? date.format(new Date(request.access_updated_at)) : '—';
+
+    const actions = document.createElement('div');
+    actions.className = 'access-actions';
+    const action = async (label, endpoint, css, payload = {}, confirmText) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.className = css;
+      button.textContent = label;
+      button.addEventListener('click', async () => {
+        if (confirmText && !confirm(confirmText)) return;
+        button.disabled = true;
         try {
-          await api('access-review/' + request.id + '/approve', {});
-          notice('Contul a fost activat.', 'access-review-message');
+          await api('access-review/' + request.id + '/' + endpoint, payload);
+          notice(label + ' · operațiune finalizată.', 'access-review-message');
           await refreshAccessRequests();
         } catch (error) {
           notice(error.message, 'access-review-message');
-          approve.disabled = false;
+          button.disabled = false;
         }
       });
-      item.firstElementChild.append(approve);
+      actions.append(button);
+    };
+    if (request.phone_number) {
+      const call = document.createElement('a');
+      call.href = 'tel:' + request.phone_number;
+      call.textContent = 'Sună';
+      actions.append(call);
+      const copy = document.createElement('button');
+      copy.type = 'button'; copy.textContent = 'Copiază';
+      copy.addEventListener('click', async () => {
+        try {
+          await navigator.clipboard.writeText(request.phone_number);
+          copy.textContent = 'Copiat';
+          setTimeout(() => { copy.textContent = 'Copiază'; }, 1500);
+        } catch { notice('Numărul nu a putut fi copiat.', 'access-review-message'); }
+      });
+      actions.append(copy);
     }
+    if (request.access_state === 'PENDING_APPROVAL') {
+      action('Aprobă', 'approve', 'approve');
+      action('Respinge', 'reject', 'danger', {reason: ''}, 'Respinzi această cerere?');
+    } else if (request.access_state === 'APPROVED') {
+      action('Retrimite emailul', 'resend', '');
+      action('Revocă accesul', 'suspend', 'danger', {reason: ''}, 'Suspenzi accesul acestui cont?');
+    } else if (request.access_state === 'SUSPENDED') {
+      action('Restaurează', 'restore', 'approve');
+    }
+    item.append(person, registered, confirmed, approval, modified, actions);
     return item;
-  }) : [row('Nicio cerere în așteptare', '', '')]));
+  });
+  list.replaceChildren(header, ...(nodes.length ? nodes : [Object.assign(document.createElement('p'), {
+    className: 'access-empty', textContent: 'Nu există conturi pentru filtrul selectat.',
+  })]));
+}
+
+async function refreshFounderAdmin() {
+  const summary = byId('founder-admin-summary');
+  if (!summary) return;
+  try {
+    const data = await api('admin/founder');
+    byId('founder-enabled').checked = data.status.enabled;
+    const values = [
+      ['Vândute', data.status.sold],
+      ['Disponibile', data.status.available],
+      ['Venit', (data.members.reduce((total, member) => total + member.amount, 0) / 100).toLocaleString('ro-RO') + ' lei'],
+      ['Founding Members', data.members.length],
+    ];
+    summary.replaceChildren(...values.map(([label, value]) => {
+      const item = document.createElement('div');
+      item.innerHTML = '<span></span><strong></strong>';
+      item.firstElementChild.textContent = label;
+      item.lastElementChild.textContent = value;
+      return item;
+    }));
+    const table = byId('founder-members');
+    const header = document.createElement('div');
+    header.className = 'access-row access-row-head';
+    ['Membru', 'Slot', 'Achiziție', 'Sumă', 'Status', ''].forEach(text => {
+      const item = document.createElement('span'); item.textContent = text; header.append(item);
+    });
+    const rows = data.members.map(member => {
+      const item = document.createElement('div');
+      item.className = 'access-row';
+      const person = document.createElement('div');
+      person.className = 'access-person';
+      const strong = document.createElement('strong'); strong.textContent = member.email;
+      const small = document.createElement('small'); small.textContent = member.phone_number || 'Telefon nespecificat';
+      person.append(strong, small);
+      const slot = document.createElement('div'); slot.className = 'access-cell'; slot.textContent = '#' + member.slot_no;
+      const award = document.createElement('div'); award.className = 'access-cell'; award.textContent = date.format(new Date(member.awarded_at));
+      const amount = document.createElement('div'); amount.className = 'access-cell'; amount.textContent = member.amount / 100 + ' lei';
+      const state = document.createElement('div'); state.className = 'access-cell'; state.textContent = 'Plătit';
+      item.append(person, slot, award, amount, state, document.createElement('div'));
+      return item;
+    });
+    table.replaceChildren(header, ...(rows.length ? rows : [Object.assign(document.createElement('p'), {
+      className: 'access-empty', textContent: 'Niciun Founder Pack vândut încă.',
+    })]));
+  } catch (error) {
+    summary.textContent = error.message;
+  }
 }
 
 async function refreshAdmin() {
   await refreshAccessRequests();
+  await refreshFounderAdmin();
   const planning = byId('scheduling-metrics');
   if (planning) {
     const metrics = await api('admin/scheduling');
@@ -538,6 +686,51 @@ async function refreshAdmin() {
     return row(gpuLabel(gpu), [gpu.pci_bdf, gpu.gpu, ...extra].filter(Boolean).join(' · '), gpuLabels[gpu.status]);
   }));
 }
+
+for (const button of document.querySelectorAll('[data-access-filter]')) {
+  button.addEventListener('click', async () => {
+    accessFilter = button.dataset.accessFilter;
+    document.querySelectorAll('[data-access-filter]').forEach(item =>
+      item.setAttribute('aria-pressed', String(item === button)));
+    try { await refreshAccessRequests(); }
+    catch (error) { notice(error.message, 'access-review-message'); }
+  });
+}
+
+const accessSettings = byId('access-settings-form');
+accessSettings?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = event.submitter || accessSettings.querySelector('button[type=submit]');
+  button.disabled = true;
+  notice('', 'access-settings-message');
+  try {
+    const data = Object.fromEntries(new FormData(accessSettings));
+    for (const key of ['beta_registration_mode', 'require_phone_number',
+      'require_manual_approval', 'enable_feedback_contact']) {
+      data[key] = accessSettings.elements[key].checked;
+    }
+    await api('admin/access-settings', data);
+    notice('Setările au fost salvate și înregistrate în audit.', 'access-settings-message');
+  } catch (error) {
+    notice(error.message, 'access-settings-message');
+  } finally {
+    button.disabled = false;
+  }
+});
+
+byId('founder-enabled')?.addEventListener('change', async event => {
+  event.currentTarget.disabled = true;
+  try {
+    await api('admin/founder', {enabled: event.currentTarget.checked});
+    await refreshFounderAdmin();
+    notice('Founder Pack a fost actualizat în audit.', 'access-review-message');
+  } catch (error) {
+    event.currentTarget.checked = !event.currentTarget.checked;
+    notice(error.message, 'access-review-message');
+  } finally {
+    event.currentTarget.disabled = false;
+  }
+});
 function renderGameCards() {
   const list = byId('game-library');
   if (!list) return;
