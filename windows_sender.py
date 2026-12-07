@@ -874,12 +874,14 @@ $current = if (Test-Path -LiteralPath $pins) {{
     Get-Content -LiteralPath $pins -Raw | ConvertFrom-Json
 }} else {{ [pscustomobject]@{{}} }}
 $current | Add-Member -NotePropertyName steam -NotePropertyValue @{{
-    sha256=(Get-FileHash -LiteralPath $steamExe).Hash; titles=@('Steam','Sign in to Steam')
+    sha256=(Get-FileHash -LiteralPath $steamExe).Hash
+    titles=@('Sign in to Steam','Steam Sign In','Steam Login','Steam Guard')
 }} -Force
 $webhelper = Join-Path $steam 'bin\cef\cef.win64\steamwebhelper.exe'
 if (Test-Path -LiteralPath $webhelper -PathType Leaf) {{
     $current | Add-Member -NotePropertyName steamwebhelper -NotePropertyValue @{{
-        sha256=(Get-FileHash -LiteralPath $webhelper).Hash; titles=@('Steam','Sign in to Steam')
+        sha256=(Get-FileHash -LiteralPath $webhelper).Hash
+        titles=@('Sign in to Steam','Steam Sign In','Steam Login','Steam Guard')
     }} -Force
 }}
 $current | Add-Member -NotePropertyName '{spec.process_name}' -NotePropertyValue @{{

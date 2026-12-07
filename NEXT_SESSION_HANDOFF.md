@@ -3,6 +3,48 @@
 Data: `2026-12-05 12:40 UTC`. Scop: serviciu comercial de cloud gaming în
 browser, Windows 11 Pro pe KVM/VFIO, fără pilot/beta. Nu există încă aprobare GO.
 
+## Update `2026-12-07 08:14 UTC` — one-click publisher login surface
+
+The Overwatch session exposed a product-flow defect rather than only a game
+bug. During startup, the worker treated the generic Steam library as an
+authentication surface, so the customer saw Steam while Overwatch initialized.
+Capture pins now admit Steam only for the real `Sign in to Steam` dialog. The
+library page is never streamed as a publisher login.
+
+Overwatch then still failed to create its own window. Its official log provided
+the exact cause:
+
+```text
+No usable outputs for adapter NVIDIA GeForce RTX 5080.
+Selected Display:
+```
+
+The previously launched `DisplayControl.exe connect` helper was bounded by the
+worker's QGA command and disappeared after warm-seat setup. The approved Titan
+Virtual Display therefore stayed disconnected at game launch. The worker now
+installs and starts the SYSTEM scheduled task `PersistentVirtualDisplay`; its
+reviewed helper validates the controller hash and maintains the 1920x1080 at
+60 Hz monitor connection for the lifetime of the VM. The worker requires both
+`Monitor: connected` and the exact display mode before reporting readiness.
+
+Canary `warm-rig3-41` confirmed the sequence on runtime release
+`/opt/cloudgaming-windows-all-20261207T0800Z`, whose `SHA256SUMS` SHA-256 is
+`a7e1516c8ecc43ee09b5cfcc0291628b674af60b262d427881a93e9b41c6ee60`:
+
+- no generic Steam window was selected;
+- Overwatch created a stable window;
+- the actual capture showed the official
+  `A BATTLE.NET ACCOUNT IS REQUIRED TO PLAY OVERWATCH` screen with QR login,
+  browser-link code and `OPEN BROWSER`;
+- the GOLDEN sender captured the Overwatch window and published a
+  `host+srflx` WebRTC offer;
+- the session cleanup completed in 34.45 seconds and Pearl returned.
+
+The authenticated library copy now explains that pressing
+`Pornește autentificarea` starts the game and surfaces the official publisher
+dialog automatically. The separate publisher-site button remains only as an
+optional fallback; customers do not need to open it first.
+
 ## Update `2026-12-07 07:33 UTC` — Rig 4 public ICE and publisher onboarding
 
 The Overwatch onboarding session on Rig 4 reached the official Battle.net

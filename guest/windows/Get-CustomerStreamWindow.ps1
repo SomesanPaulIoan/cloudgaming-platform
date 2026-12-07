@@ -210,7 +210,10 @@ function Get-CustomerStreamWindow {
             if ($Focus -and ![QAPilotInput]::GameWindowActive($handle, $process.Id)) {
                 $shell = New-Object -ComObject WScript.Shell
                 $null = $shell.AppActivate($process.Id)
-                $null = [QAPilotInput]::TryFocus($handle, $process.Id)
+                for ($attempt = 0; $attempt -lt 5; ++$attempt) {
+                    if ([QAPilotInput]::TryFocusVerifiedWindow($handle, $process.Id)) { break }
+                    Start-Sleep -Milliseconds 120
+                }
             }
             if ([QAPilotInput]::GameWindowActive($handle, $process.Id)) {
                 return [pscustomobject]@{ Process = $process; Handle = $handle; Title = $title; Agreement = $agreement }

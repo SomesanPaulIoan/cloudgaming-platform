@@ -106,6 +106,17 @@ class WindowsGameCatalogTests(TestCase):
             "f227db4cb488f0ea473db450aa00a7e445ede110059f884186dd8641e46d9e35",
         )
 
+    def test_virtual_display_connection_survives_the_worker_process(self):
+        source = (Path(__file__).resolve().parents[1] / "windows_display.py").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("ConnectPersistentDisplay.ps1", source)
+        self.assertIn("PersistentVirtualDisplay", source)
+        self.assertIn("New-ScheduledTaskTrigger -AtStartup", source)
+        self.assertIn("-User SYSTEM -RunLevel Highest", source)
+        self.assertIn("while ($true)", source)
+        self.assertIn("Monitor: connected", source)
+
     def test_standard_library_mount_verifies_the_configured_executable_digest(self):
         sender = WindowsSender(
             SimpleNamespace(sockets=Path("/unused")),
@@ -215,6 +226,15 @@ class WindowsGameCatalogTests(TestCase):
         self.assertIn("Get-NetFirewallRule -Name 'TCP Query User*'", setup)
         self.assertIn("$authentication.Overwatch", window)
         self.assertIn("Battle.net", sender)
+        self.assertIn(
+            "titles=@('Sign in to Steam','Steam Sign In','Steam Login','Steam Guard')",
+            sender,
+        )
+        self.assertNotIn(
+            "titles=@('Steam','Sign in to Steam')",
+            sender,
+        )
+        self.assertIn("[QAPilotInput]::TryFocusVerifiedWindow($handle, $process.Id)", window)
         self.assertIn("auth_grace = 600 if sender.app_id in (230410, 2357570)", sender)
         self.assertIn(
             "$firewall = & '{SCRIPTS}\\Prepare-GameFirewall.ps1' -AppId {self.app_id}",
