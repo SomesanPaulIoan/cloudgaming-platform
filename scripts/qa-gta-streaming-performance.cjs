@@ -19,9 +19,11 @@ const auth = JSON.parse(fs.readFileSync(0, 'utf8'));
 const origin = String(auth.origin || 'https://cloudgaming.ro');
 const token = auth.token;
 const durationApiSeconds = Number(auth.session_seconds || durationSeconds);
+const transport = auth.transport || 'direct';
 if (!output || !token || token.length < 32
     || !Number.isInteger(durationSeconds) || durationSeconds < 120 || durationSeconds > 300
     || !Number.isInteger(durationApiSeconds) || durationApiSeconds < 120
+    || !['direct', 'relay'].includes(transport)
     || !/^https:\/\/(?:cloudgaming\.ro|31\.97\.46\.227)$/.test(origin)) {
   throw new Error('Expected an output directory, a short QA duration and an auth token on stdin');
 }
@@ -220,7 +222,7 @@ async function main() {
     }, {duration: durationApiSeconds, rig: auth.rig || null, gpu: auth.gpu || null});
     const acceptedMs = Date.now() - requestStarted;
     const navigationStarted = Date.now();
-    await page.goto(`${origin}/gaming/session/${session.id}`, {
+    await page.goto(`${origin}/gaming/session/${session.id}${transport === 'relay' ? '?transport=relay' : ''}`, {
       waitUntil: 'domcontentloaded', timeout: 30000,
     });
     await page.locator('#windows-video').waitFor({state: 'attached', timeout: 45000});
@@ -304,6 +306,7 @@ async function main() {
     await page.screenshot({path: path.join(output, 'gameplay.png'), fullPage: true});
     const report = {
       sessionId: session.id,
+      transport,
       measuredAt: new Date().toISOString(),
       method: {
         firstFrame: 'HTML video currentTime > 0 with readyState >= 2',

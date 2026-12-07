@@ -1,5 +1,30 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-07 18:15 UTC` — GTA streaming canary
+
+Work is isolated on branch `streaming-performance-20261207` and the Rig 2
+RTX 4090 canary. The full commercial site, billing, Founder Pack, pricing and
+catalog authorization were not modified.
+
+GTA V Enhanced now reaches its official Steam EULA window. The complete
+platform waterfall was instrumented and the warm lease was reduced to
+`49.13–55.76 s` in the successful preparation samples. The mount defect was
+fixed with a disposable QCOW2 overlay, online NTFS enumeration, first-launch
+manifest initialization, Rockstar `/s /f`, and signed Steam/Rockstar pin
+completion.
+
+The auth WebRTC offer is generated and an answer is accepted, but no connected
+media path/first decoded frame was obtained in the final external test. The
+latest evidence is `host=12`, `srflx=3`, `answer=true`, `connected=false`.
+The direct and forced-relay paths both need network diagnosis before gameplay
+qualification. Do not promote this canary.
+
+VDD 26.12.3 was downloaded and hash/license-reviewed but is not installed.
+Titan remains the active display and rollback path.
+
+See `docs/STREAMING_PERFORMANCE_20261207.md` for measurements, rollback and the
+personal test procedure.
+
 Data: `2026-12-05 12:40 UTC`. Scop: serviciu comercial de cloud gaming în
 browser, Windows 11 Pro pe KVM/VFIO, fără pilot/beta. Nu există încă aprobare GO.
 

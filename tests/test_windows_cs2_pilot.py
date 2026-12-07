@@ -102,6 +102,14 @@ class WindowsCS2PilotTests(TestCase):
         self.assertIn("Temp\\CloudGaming", sender)
         self.assertNotIn("CloudGamingV2\\webrtc-probe.stderr", sender)
 
+    def test_gta_accepts_steam_cef_eula_windows_with_no_title(self):
+        from pathlib import Path
+
+        source = Path("guest/windows/Get-CustomerStreamWindow.ps1").read_text()
+        self.assertIn("[string]::IsNullOrWhiteSpace($title)", source)
+        self.assertIn("$agreement -and [QAPilotInput]::WindowVisible", source)
+        self.assertIn("if ([string]::IsNullOrWhiteSpace($Title)", source)
+
     def test_persistent_display_is_reused_only_in_the_verified_mode(self):
         from pathlib import Path
 

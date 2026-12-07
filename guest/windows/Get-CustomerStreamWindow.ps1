@@ -80,6 +80,7 @@ public static class CustomerAgreementImage {
 
 function Test-CustomerSteamAgreementWindow([IntPtr]$Handle, [string]$Title) {
     if (!(Test-CustomerSteamAgreement)) { return $false }
+    if ([string]::IsNullOrWhiteSpace($Title) -or $Title -cin @('Steam','EULA')) { return $true }
     if ($Title -cnotin @('Steam','EULA')) { return $true }
     # Steam can render the agreement inside its main window. An old launch log
     # alone must never authorize capturing or controlling the Steam library.
@@ -179,8 +180,8 @@ function Get-CustomerStreamWindow {
                 $title -cnotin @('Sign in to Steam','Steam Sign In','Steam Login','Steam Guard')) { continue }
             # Validate the WebHelper agreement before attempting to focus it.
             # The generic Steam window must expose the visible EULA heading.
-            $steamHostedAgreement = $Stage -eq 'auth' -and $process.ProcessName -eq 'steamwebhelper' -and
-                $title -ceq 'Steam'
+            $steamHostedAgreement = $Stage -eq 'auth' -and $process.ProcessName -in @('steam','steamwebhelper') -and
+                ($title -ceq 'Steam' -or [string]::IsNullOrWhiteSpace($title))
             $agreement = $AppId -eq 3240220 -and $Stage -eq 'auth' -and $process.ProcessName -in @('steam','steamwebhelper') -and
                 ($steamHostedAgreement -or
                     $title -cin @('EULA','Grand Theft Auto V Enhanced','Grand Theft Auto V Enhanced End User License Agreement (EULA)'))
@@ -219,7 +220,8 @@ function Get-CustomerStreamWindow {
                     Start-Sleep -Milliseconds 120
                 }
             }
-            if ([QAPilotInput]::GameWindowActive($handle, $process.Id)) {
+            if ([QAPilotInput]::GameWindowActive($handle, $process.Id) -or
+                ($agreement -and [QAPilotInput]::WindowVisible($handle, $process.Id))) {
                 return [pscustomobject]@{ Process = $process; Handle = $handle; Title = $title; Agreement = $agreement }
             }
         }

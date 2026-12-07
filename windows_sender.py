@@ -522,7 +522,7 @@ if (Test-Path -LiteralPath '{SCRIPTS}\story-mode' -PathType Leaf) {{ $arguments 
             raise ValueError("Direct executable launch is only valid for GTA Enhanced")
         with ready_agent(self.runtime.sockets / "agent.sock") as send:
             console = powershell(send, ["-NoProfile", "-NonInteractive",
-                "-Command", rf"""
+                "-ExecutionPolicy", "RemoteSigned", "-Command", rf"""
 . '{SCRIPTS}\Get-CustomerSteamRoot.ps1'
 $log = Join-Path (Get-CustomerSteamRoot) 'logs\console_log.txt'
 $action = Get-Content -LiteralPath $log -Tail 100 -ErrorAction SilentlyContinue |
