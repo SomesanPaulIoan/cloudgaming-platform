@@ -22,6 +22,7 @@ CS2_VIDEO_KBPS = frozenset((5000, 8000, 12000, 15000, 20000, 25000))
 CS2_AUDIO_KBPS = frozenset((64, 96, 128, 160, 192))
 CS2_AUDIO_FRAME_MS = frozenset((10, 20))
 CS2_PLAYOUT_MAX_MS = frozenset((0, 20, 30))
+GTA_VIDEO_KBPS = frozenset((10000, 12000, 15000, 18000, 20000, 22000, 25000, 28000, 30000, 35000))
 WINDOWS_REDIST_ASSETS = {
     "vcredist_2010_x86.exe": "67313b3d1bc86e83091e8de22981f14968f1a7fb12eb7ad467754c40cd94cc3d",
     "vcredist_2010_x64.exe": "cc7ec044218c72a9a15fca2363baed8fc51095ee3b2a7593476771f9eba3d223",
@@ -49,6 +50,27 @@ def cs2_media_profile():
         values[name] = int(raw)
     if (values["PCG_CS2_WIDTH"], values["PCG_CS2_HEIGHT"]) not in ((1920, 1080), (2560, 1440)):
         raise ValueError("Unsupported CS2 resolution")
+    return values
+
+
+def gta_media_profile():
+    """Read the canary GTA media profile while preserving the 1080p default."""
+    values = {}
+    for name, default, allowed in (
+            ("PCG_GTA_VIDEO_KBPS", 5000, GTA_VIDEO_KBPS | {5000}),
+            ("PCG_GTA_VIDEO_FEC_PERCENT", 10, (0, 10, 20)),
+            ("PCG_GTA_AUDIO_KBPS", 64, (64, 96, 128, 160, 192)),
+            ("PCG_GTA_AUDIO_FRAME_MS", 20, (10, 20)),
+            ("PCG_GTA_PLAYOUT_MAX_MS", 0, (0, 20, 30)),
+            ("PCG_GTA_WIDTH", 1920, (1920, 2560)),
+            ("PCG_GTA_HEIGHT", 1080, (1080, 1440))):
+        raw = os.environ.get(name, str(default))
+        if not raw.isdecimal() or int(raw) not in allowed:
+            raise ValueError(f"Invalid {name}")
+        values[name] = int(raw)
+    if (values["PCG_GTA_WIDTH"], values["PCG_GTA_HEIGHT"]) not in (
+            (1920, 1080), (2560, 1440)):
+        raise ValueError("Unsupported GTA resolution")
     return values
 
 
@@ -627,11 +649,11 @@ $partition = @()
 for ($attempt=0; $attempt -lt 40; ++$attempt) {{
     $partition = @(Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue |
         Sort-Object Size -Descending | Select-Object -First 1)
-    if ($partition.Count -eq 1 -and $partition[0].DriveLetter) {{
-        $library = @(Get-Volume -DriveLetter $partition[0].DriveLetter -ErrorAction SilentlyContinue |
-            Where-Object FileSystemLabel -eq 'PCG-WIN-GAMES' | Where-Object FileSystem -eq NTFS)
-    }} else {{
-        $library = @(Get-Volume -FileSystemLabel 'PCG-WIN-GAMES' -ErrorAction SilentlyContinue |
+    if ($partition.Count -eq 1) {{
+        # The library label is descriptive, not an identity boundary. The
+        # approved QCOW2 is bound to the unique QEMU serial above and its
+        # contents are verified by manifest, signature and executable hash.
+        $library = @(Get-Volume -Partition $partition[0] -ErrorAction SilentlyContinue |
             Where-Object FileSystem -eq NTFS)
     }}
     if ($library.Count -gt 1) {{ throw 'Ambiguous Windows game volume.' }}
@@ -652,7 +674,9 @@ if (!$library[0].DriveLetter) {{
     Set-Partition -InputObject $partition[0] -NewDriveLetter G
     Update-HostStorageCache
     for ($attempt=0; $attempt -lt 20; ++$attempt) {{
-        $library = @(Get-Volume -FileSystemLabel 'PCG-WIN-GAMES' -ErrorAction SilentlyContinue |
+        $partition = @(Get-Partition -DiskNumber $disk.Number -ErrorAction SilentlyContinue |
+            Sort-Object Size -Descending | Select-Object -First 1)
+        $library = @(Get-Volume -Partition $partition[0] -ErrorAction SilentlyContinue |
             Where-Object FileSystem -eq NTFS)
         if ($library.Count -eq 1 -and $library[0].DriveLetter) {{ break }}
         Start-Sleep -Milliseconds 250
@@ -1039,16 +1063,8 @@ Add-Content -LiteralPath (Join-Path $env:ProgramData 'CloudGamingV2\mount-timing
                 r"http://10\.0\.2\.2:18751/[A-Za-z0-9_-]{32}/whip", endpoint):
             raise ValueError("Unexpected customer media generation")
         track = "-PilotDirectAudio" if audio and phase == "game" else "-PilotVideoOnly"
-        media = cs2_media_profile() if self.app_id == 730 and phase == "game" else {
-            "PCG_CS2_VIDEO_KBPS": 5000,
-            "PCG_CS2_VIDEO_FEC_PERCENT": 10,
-            "PCG_CS2_AUDIO_KBPS": 64,
-            "PCG_CS2_AUDIO_FRAME_MS": 20,
-            "PCG_CS2_PLAYOUT_MAX_MS": 0,
-            "PCG_CS2_SEPARATE_AUDIO_SYNC": 0,
-            "PCG_CS2_WIDTH": 1920,
-            "PCG_CS2_HEIGHT": 1080,
-        }
+        media = (cs2_media_profile() if self.app_id == 730 and phase == "game"
+                 else {**gta_media_profile(), "PCG_CS2_SEPARATE_AUDIO_SYNC": 0})
         duration = 14700 if phase == "game" else 750
         args = (f'-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "{SCRIPTS}\\Test-QAWebRtc.ps1" '
                 f'-Endpoint {endpoint} -GtaEnhanced -CustomerPhase {phase} -CustomerAppId {self.app_id} -PilotGameOnly '

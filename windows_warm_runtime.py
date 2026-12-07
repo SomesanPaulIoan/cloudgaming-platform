@@ -333,7 +333,10 @@ $code = if ($product.Name -match 'Evaluation') {
             library = WindowsWarmLibrary(
                 self.runtime.sockets / "qmp.sock",
                 self.runtime.sockets / "agent.sock",
-                spec["library"], app_id=app_id, writable=spec["writable"],
+                # Windows may update NTFS metadata while mounting even when
+                # gameplay should not modify the approved library. Keep the
+                # base immutable and discard a disposable writable overlay.
+                spec["library"], app_id=app_id, writable=True,
                 workspace=self.runtime.directory,
                 bus=self.library_bus, qemu_uid=self.qemu_uid, qemu_gid=self.qemu_gid,
                 verify_owner=self.verify_owner,

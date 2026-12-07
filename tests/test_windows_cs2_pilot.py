@@ -67,6 +67,34 @@ class WindowsCS2PilotTests(TestCase):
             r"P:\Profile\Windows\Documents\Rockstar Games\GTAV Enhanced\Profiles",
         )
 
+    def test_gta_media_profile_requires_a_supported_resolution(self):
+        from windows_sender import gta_media_profile
+
+        with patch.dict(os.environ, {
+            "PCG_GTA_VIDEO_KBPS": "25000",
+            "PCG_GTA_WIDTH": "2560",
+            "PCG_GTA_HEIGHT": "1440",
+        }):
+            profile = gta_media_profile()
+        self.assertEqual((profile["PCG_GTA_WIDTH"], profile["PCG_GTA_HEIGHT"]), (2560, 1440))
+        self.assertEqual(profile["PCG_GTA_VIDEO_KBPS"], 25000)
+        with patch.dict(os.environ, {
+            "PCG_GTA_WIDTH": "2560",
+            "PCG_GTA_HEIGHT": "1080",
+        }):
+            with self.assertRaisesRegex(ValueError, "resolution"):
+                gta_media_profile()
+
+    def test_gta_window_placement_accepts_only_qualified_native_outputs(self):
+        from pathlib import Path
+
+        placement = Path("guest/windows/Place-QAGtaWindow.ps1").read_text()
+        launch = Path("guest/windows/Start-QAGame.ps1").read_text()
+        for script in (placement, launch):
+            self.assertIn("2560", script)
+            self.assertIn("1440", script)
+            self.assertNotIn("Expected one active 1080p", script)
+
     def test_warm_gta_brings_the_persistently_offline_game_disk_online(self):
         from pathlib import Path
         from types import SimpleNamespace
@@ -81,6 +109,7 @@ class WindowsCS2PilotTests(TestCase):
         self.assertEqual(invoke.call_args.kwargs, {"command_timeout": 130})
         self.assertIn("Set-Disk -Number $disk.Number -IsOffline $false", command)
         self.assertIn("StartsWith('pcg-games')", command)
+        self.assertIn("Get-Volume -Partition $partition[0]", command)
         self.assertIn("Update-HostStorageCache", command)
 
     def test_launch_receipt_writes_a_real_newline_after_ok(self):
