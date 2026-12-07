@@ -1,13 +1,17 @@
 param([string]$SteamRoot)
 
 $ErrorActionPreference = 'Stop'
+$readyMarker = Join-Path $PSScriptRoot 'steam-common-redist.ready'
+# The marker lives in the protected CloudGaming installation directory and is
+# written only after the signed installers and runtime files passed validation.
+# Both SYSTEM lease setup and the limited customer pre-launch path can use it to
+# avoid another DISM/Get-WindowsOptionalFeature pass on every game start.
+if ((Test-Path -LiteralPath $readyMarker -PathType Leaf) -and
+        [IO.File]::ReadAllText($readyMarker).Trim() -ceq 'STEAM_COMMON_REDIST_READY') {
+    'STEAM_COMMON_REDIST_READY'
+    return
+}
 if (![Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) {
-    $readyMarker = Join-Path $PSScriptRoot 'steam-common-redist.ready'
-    if ((Test-Path -LiteralPath $readyMarker -PathType Leaf) -and
-            [IO.File]::ReadAllText($readyMarker).Trim() -ceq 'STEAM_COMMON_REDIST_READY') {
-        'STEAM_COMMON_REDIST_READY'
-        return
-    }
     throw 'Steam common redistributable setup requires the guest provisioning account.'
 }
 

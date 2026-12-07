@@ -140,6 +140,10 @@ class WindowsGameCatalogTests(TestCase):
         self.assertIn("Jun2010_D3DX9_43_$($architecture.Name).cab", redist)
         self.assertIn("Assert-MicrosoftInstaller $runtime[0].FullName", redist)
         self.assertIn("ConsentPromptBehaviorUser", redist)
+        self.assertLess(
+            redist.index("steam-common-redist.ready"),
+            redist.index("IsSystem"),
+        )
         self.assertIn("Prepare-GameFirewall.ps1", sender.invoke.call_args.args[0])
         self.assertIn(
             "[IO.File]::Move($pending, $pins)",
