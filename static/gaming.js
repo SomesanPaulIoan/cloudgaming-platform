@@ -748,7 +748,8 @@ function beginWindowsStream(session, retry = false) {
     const relayFallback = `pcg-relay-fallback:${id}`;
     if (windowsSignalTransport !== 'relay'
         && !sessionStorage.getItem(relayFallback)
-        && /UDP direct[ăa]|conexiunii UDP directe|conexiunea UDP directă/i.test(error.message || '')) {
+        && /UDP direct[ăa]|conexiunii UDP directe|conexiunea UDP directă|imaginea jocului nu a pornit/i
+          .test(error.message || '')) {
       sessionStorage.setItem(relayFallback, '1');
       const fallback = new URL(location.href);
       fallback.searchParams.set('transport', 'relay');
