@@ -211,10 +211,6 @@ $devices=@(Get-PnpDevice -Class Display -ErrorAction SilentlyContinue |
       $_.InstanceId -like 'ROOT\CLOUDGAMING_VDD_26.12.3\*' -or
       $_.FriendlyName -in @('Virtual Display Driver','CloudGaming VDD 26.12.3') })
 foreach ($device in $devices) {
-    & pnputil.exe /disable-device $device.InstanceId | Out-Null
-    if ($LASTEXITCODE -notin @(0, 3010)) {
-        throw "Could not disable $($device.InstanceId): $LASTEXITCODE"
-    }
     & pnputil.exe /remove-device $device.InstanceId | Out-Null
     if ($LASTEXITCODE -notin @(0, 3010)) {
         & pnputil.exe /remove-device $device.InstanceId /force | Out-Null
