@@ -3,6 +3,28 @@
 Data: `2026-12-05 12:40 UTC`. Scop: serviciu comercial de cloud gaming în
 browser, Windows 11 Pro pe KVM/VFIO, fără pilot/beta. Nu există încă aprobare GO.
 
+## Update `2026-12-07 07:18 UTC` — publisher onboarding test links
+
+The control plane now exposes a general publisher-account onboarding card for
+Overwatch 2 and Warframe. It links only to the official Battle.net and
+Warframe registration pages, puts email/CAPTCHA/2FA in the publisher's own
+origin, and never sends passwords to CloudGaming.ro. After registration the
+customer returns to the existing session, where the official Windows client
+performs login and the window observer automatically promotes the media
+generation from `auth` to `game`.
+
+`session_invites` adds one-time, expiring launch links. The secret is carried
+in the URL fragment, removed from browser history before the request, stored
+only as SHA-256 in PostgreSQL, and consumed atomically. The invite page then
+starts the normal session from the customer's own browser so the IPv4 proof
+and WebRTC UDP path belong to the customer's network rather than the QA
+gateway.
+
+Two temporary owner links were generated for manual publisher registration,
+each valid for six hours and one use: Overwatch 2 on Rig 4/41 and Warframe on
+Rig 4/42, duration 10,800 seconds. The links are intentionally not stored in
+this document. The control-plane commit is `b8d8547`.
+
 ## Update `2026-12-06 21:45 UTC` — Dota Rig 1 and input/firewall fixes
 
 Rig 1 `warm-rig1-17` completed a real Dota 2 qualification in session
