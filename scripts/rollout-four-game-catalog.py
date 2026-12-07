@@ -246,7 +246,9 @@ def main():
         service = f"pcg-v2-windows-catalog@{unit}.service"
         print(json.dumps({"slot": unit, "result": "RESTARTING"},
                          separators=(",", ":")), flush=True)
-        ssh(rig, f"sudo -n systemctl restart '{service}'", timeout=180)
+        # The unit's graceful stop includes the Windows guest shutdown and can
+        # legitimately exceed three minutes while a prerequisite probe drains.
+        ssh(rig, f"sudo -n systemctl restart '{service}'", timeout=900)
         row, evidence = verify_slot(rig, unit, gpu, started)
         print(json.dumps({
             "slot": unit,

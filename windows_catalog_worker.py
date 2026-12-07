@@ -159,6 +159,7 @@ class WindowsCatalogWorker:
         control("advance", "PREPARING_GPU")
         timing["allocated"] = monotonic() - pipeline_started
         ready = False
+        customer_stopped = False
 
         def cleanup():
             control("stop")
@@ -208,10 +209,12 @@ class WindowsCatalogWorker:
                             timing["ready"] = monotonic() - pipeline_started
                 except SignalingConflict:
                     LOG.info("Windows warm signaling ended for %s", session)
+                    customer_stopped = True
                 except Exception:
                     LOG.exception("Windows warm lease %s failed", session)
         except WindowsHandoffCancelled:
             LOG.warning("Windows handoff %s was cancelled before profile attachment", session)
+            customer_stopped = True
             control("stop")
         except Exception:
             # Checkout can fail while a profile is attached or a miner is
@@ -224,8 +227,14 @@ class WindowsCatalogWorker:
                 LOG.exception("Could not report failed cleanup for %s", session)
             LOG.info("Warm pipeline failure %s timings: %s", session, timing)
             raise
+        # A dashboard cancellation is a successful session lifecycle even if
+        # the customer stopped on an official login/update screen before the
+        # first gameplay frame. It must not be surfaced or compensated as a
+        # platform failure after cleanup has already succeeded.
+        if control("state") in ("STOPPING", "CLEANING"):
+            customer_stopped = True
         LOG.info("Warm pipeline %s timings: %s", session, timing)
-        finalize("COMPLETED" if ready else "FAILED")
+        finalize("COMPLETED" if ready or customer_stopped else "FAILED")
         # Publishing the terminal lease state must not wait for a large profile
         # delta. The dirty marker remains authoritative if this process stops
         # during the handoff, and this worker does not accept another lease

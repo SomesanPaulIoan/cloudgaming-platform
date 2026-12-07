@@ -10,6 +10,7 @@ from unittest.mock import Mock, call, patch
 from uuid import uuid4
 
 from windows_catalog_worker import WindowsCatalogWorker
+from windows_pilot_signaling import SignalingConflict
 from windows_warm_bootstrap import ensure_idle_account, ensure_idle_console
 from windows_warm_seat import WindowsHandoffCancelled, WindowsWarmSeat
 from windows_warm_guest import _CS2CustomerLease, _CustomerLease
@@ -195,11 +196,37 @@ class WarmCatalogHandoffTests(TestCase):
         self.assertTrue(worker.run_warm_lease({
             "id": session, "generation": 1, "account_id": 1, "setup": False,
         }))
-        self.assertEqual(backend.request.call_args_list, [
+        self.assertEqual(backend.request.call_args_list[:3], [
             call(gpu, "advance", [session, "PREPARING_GPU"]),
             call(gpu, "stop", [session]),
-            call(gpu, "finalize", [session, "FAILED"]),
+            call(gpu, "state", [session]),
         ])
+        self.assertEqual(backend.request.call_args_list[-1],
+                         call(gpu, "finalize", [session, "COMPLETED"]))
+
+    def test_dashboard_stop_before_gameplay_settles_completed(self):
+        backend = Mock()
+        warm = Mock()
+        gpu, session = str(uuid4()), str(uuid4())
+        lease = Mock()
+        lease.volume = Mock()
+        lease.username = "pcg-client"
+        lease.enroll = Mock()
+        lease.prepare.return_value = (Mock(), Mock())
+        backend.request.side_effect = lambda _gpu, action, _args: (
+            "PREPARING_STREAM" if action == "state" else {})
+        warm.seat.checkout.return_value = nullcontext()
+        warm.lease.return_value = lease
+        worker = WindowsCatalogWorker(backend, Mock(), gpu, Mock(), "pcg-client",
+                                      stopping=lambda: False, warm_runtime=warm)
+        with patch("windows_catalog_worker.run_golden",
+                   side_effect=SignalingConflict("browser closed")):
+            self.assertTrue(worker.run_warm_lease({
+                "id": session, "generation": 1, "account_id": 1,
+                "setup": False, "app_id": 230410,
+            }))
+        self.assertIn(call(gpu, "finalize", [session, "COMPLETED"]),
+                      backend.request.call_args_list)
 
     def test_profile_push_starts_after_the_session_is_terminal(self):
         gpu, session = str(uuid4()), str(uuid4())

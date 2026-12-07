@@ -3,6 +3,40 @@
 Data: `2026-12-05 12:40 UTC`. Scop: serviciu comercial de cloud gaming în
 browser, Windows 11 Pro pe KVM/VFIO, fără pilot/beta. Nu există încă aprobare GO.
 
+## Update `2026-12-07 13:20 UTC` — Warframe onboarding and cleanup recovery
+
+A real customer Warframe onboarding completed through the production browser
+surface. The user created a new Digital Extremes account in the official
+Warframe UI, completed Steam login, reached the real game, and confirmed that
+the cursor, mouse and buttons worked. The signed `Warframe.x64.exe` process was
+captured as `Warframe`, at 1920x1080 with audio and input connected, zero lost
+packets and no dropped packets. Warframe remains `AUTHENTICATION_REQUIRED`
+until the gameplay, persistence, isolation and cleanup matrix is complete.
+
+The normal dashboard stop path exposed two cleanup races rather than a game
+fault. `WindowsSender.stop()` could inherit an empty/transient QGA response and
+fail before closing the game, while `set_portable_steam(enabled=False)` could
+receive an empty receipt immediately after the console switch. Both paths are
+now retried with fresh, idempotent QGA transactions and longer handshake
+timeouts. The portable Steam flag is cleared before switching the console back
+to the idle account. Cleanup still verifies process path, owner SID and the
+signed Valve Steam binary; no security check or UAC setting was weakened.
+
+Relevant runtime commits:
+
+```text
+bc66d3b fix: show cursor during Warframe UI
+dce3469 fix: make warm session cleanup recover from transient guest timeouts
+18dbe13 fix: retry empty sender cleanup receipts
+```
+
+The code-only release is
+`/opt/cloudgaming-windows-all-20261207T1320Z`, with `SHA256SUMS` SHA-256
+`1a8d550727ce0cb94d4798ce4f352b9ad996597b128ff0427a6f5d23c36e91d8`.
+It is verified on all four rigs and contains no game-image change. The
+strictly sequential 19-slot worker rollout is in progress; do not treat a
+heartbeat as proof of this release until that slot has restarted.
+
 ## Update `2026-12-07 10:43 UTC` — validated publisher relay and input
 
 Overwatch passed an end-to-end relay test through the production player:
