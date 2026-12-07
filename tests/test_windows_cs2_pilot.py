@@ -99,9 +99,9 @@ class WindowsCS2PilotTests(TestCase):
         from pathlib import Path
 
         source = Path("windows_display.py").read_text()
-        self.assertIn("$previous.State -eq 'Running'", source)
         self.assertIn("$_.CurrentHorizontalResolution -eq 1920", source)
-        self.assertIn("$currentState -match 'Monitor: connected", source)
+        self.assertIn("if ($currentMonitor)", source)
+        self.assertIn("Start-ScheduledTask -InputObject $previous", source)
 
     def test_warm_gta_brings_the_persistently_offline_game_disk_online(self):
         from pathlib import Path
