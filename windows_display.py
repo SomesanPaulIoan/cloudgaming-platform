@@ -44,6 +44,16 @@ def display_command(send, code, *, timeout=25):
 def prepare_display(runtime, directory):
     console = runtime.sockets / "agent.sock"
     with ready_agent(console) as send:
+        verified = display_command(send, """
+$monitor = Get-CimInstance Win32_VideoController | Where-Object {
+    $_.Name -eq 'Titan Virtual Display Studio' -and $_.Status -eq 'OK' -and
+    $_.CurrentHorizontalResolution -eq 1920 -and $_.CurrentVerticalResolution -eq 1080 -and
+    $_.CurrentRefreshRate -eq 60
+}
+if ($monitor) { 'DISPLAY_ALREADY_READY' }
+""")
+        if verified == "DISPLAY_ALREADY_READY":
+            return
         display_command(send, f"""
 $null=[IO.Directory]::CreateDirectory('{TARGET}')
 if ((Get-Item -LiteralPath '{TARGET}').Attributes -band [IO.FileAttributes]::ReparsePoint) {{

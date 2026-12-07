@@ -99,6 +99,7 @@ class WindowsCS2PilotTests(TestCase):
         from pathlib import Path
 
         source = Path("windows_display.py").read_text()
+        self.assertIn("DISPLAY_ALREADY_READY", source)
         self.assertIn("$_.CurrentHorizontalResolution -eq 1920", source)
         self.assertIn("if ($currentMonitor)", source)
         self.assertIn("Start-ScheduledTask -InputObject $previous", source)
