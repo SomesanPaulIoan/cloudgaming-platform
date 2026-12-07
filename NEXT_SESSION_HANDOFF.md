@@ -33,9 +33,11 @@ d783735 fix: advance Pearl fence after Windows reboot
 ```
 
 The code-only release is
-`/opt/cloudgaming-windows-all-20261207T1414Z`, with `SHA256SUMS` SHA-256
-`487f24c8377f7adb786931243fc76deaace61be825836086975d2c084c86dc4e`.
-It is verified on all four rigs and contains no game-image change.
+`/opt/cloudgaming-windows-all-20261207T1437Z`, with `SHA256SUMS` SHA-256
+`741f0225562e373acd789156d4835fadf806c17612002f29d13fbfbfe6d29458`.
+It is verified on all four rigs and contains no game-image change. This release
+also contains the concurrent startup-mount repair prepared by the second
+operator agent.
 
 A real dashboard-stop regression test on Rig 2 `warm01` reached the official
 Warframe authentication surface over TURN at 1920x1080, 59.88 effective FPS,
@@ -50,6 +52,15 @@ or take over an active session until that work is handed back. The final
 release directory is installed and hash-verified on all four hosts; workers
 loaded before the final symlink switch must receive the normal rolling restart
 before their version is reported as uniform.
+
+Eighteen of nineteen slots were rolled to this release with one slot at a time
+per host. Each verified slot advertised all 11 AppIDs, had a fresh heartbeat and
+reported `MINER_SHARE_ACCEPTED`. `warm01` was deliberately excluded while the
+second operator agent repeatedly used it for GTA startup tests. That agent
+changed the Rig 2 symlink to the newer experimental `20261207T1545Z`; its live
+GTA attempt then failed with `KeyError: 'PCG_CS2_VIDEO_KBPS'`. The other 18
+slots remain on the verified `1437Z` release, so fleet runtime uniformity is not
+yet complete.
 
 ## Update `2026-12-07 10:43 UTC` — validated publisher relay and input
 
