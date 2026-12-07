@@ -9,6 +9,7 @@ from uuid import UUID
 from windows_interactive import SCRIPTS
 from windows_lease_network import WindowsLeaseNetwork
 from windows_save_qga import WindowsSaveQga, powershell, ready_agent
+from windows_sender import WINDOWS_REDIST_ASSETS
 
 
 PEARL_SHA256 = "cb28b6da97fc762aa62c54ea876217e136dcd2f3278157a6ebf02f4dc7ecf086"
@@ -32,6 +33,11 @@ def install_windows_prerequisites(runtime):
     destination = SCRIPTS / setup.name
     bundle = SCRIPTS / "WindowsRedist"
     marker = SCRIPTS / "steam-common-redist.ready"
+    redist_identity = sha256("\0".join(
+        f"{name}={digest}"
+        for name, digest in sorted(WINDOWS_REDIST_ASSETS.items())
+    ).encode("ascii")).hexdigest()
+    redist_marker = SCRIPTS / f"redist-bundle-{redist_identity}.sha256"
     preparer = Path(__file__).with_name("windows-redist")
     with ready_agent(runtime.sockets / "agent.sock") as send:
         WindowsSaveQga._write(send, destination, setup.read_bytes())
@@ -47,6 +53,7 @@ try {{
 }}
 """], timeout=20)
         if probe == "STEAM_COMMON_REDIST_READY":
+            WindowsSaveQga._write(send, redist_marker, redist_identity.encode("ascii"))
             return
         if probe != "WINDOWS_PREREQUISITES_MISSING":
             raise RuntimeError("Windows prerequisite probe returned an invalid receipt")
@@ -79,6 +86,7 @@ try {{
 """], timeout=600)
         if output != "STEAM_COMMON_REDIST_READY":
             raise RuntimeError(output or "Windows did not install the signed Steam prerequisites")
+        WindowsSaveQga._write(send, redist_marker, redist_identity.encode("ascii"))
 
 
 def install_steam_client_service(runtime):

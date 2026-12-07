@@ -114,19 +114,14 @@ if ($missing.Count -eq 0 -and (Test-Path -LiteralPath $marker -PathType Leaf)) {
         ).encode("ascii")).hexdigest()
         bundle = SCRIPTS / "WindowsRedist"
         marker = SCRIPTS / f"redist-bundle-{identity}.sha256"
-        names = ", ".join(f"'{name}'" for name in sorted(WINDOWS_REDIST_ASSETS))
         assets = {}
         with ready_agent(self.runtime.sockets / "agent.sock") as send:
             powershell(send, ["-NoProfile", "-NonInteractive", "-Command",
                               f"$null = [IO.Directory]::CreateDirectory('{bundle}')"], timeout=15)
             current = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
 $root = '{bundle}'
-$names = @({names})
 $marker = '{marker}'
-$missing = @($names | Where-Object {{
-    !(Test-Path -LiteralPath (Join-Path $root $_) -PathType Leaf)
-}})
-if ($missing.Count -eq 0 -and (Test-Path -LiteralPath $marker -PathType Leaf) -and
+if ((Test-Path -LiteralPath $marker -PathType Leaf) -and
         [IO.File]::ReadAllText($marker).Trim() -ceq '{identity}') {{
     'READY'
 }} else {{
