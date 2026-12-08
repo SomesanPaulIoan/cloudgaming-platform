@@ -15,10 +15,11 @@ LOG = logging.getLogger(__name__)
 
 
 class WindowsMediaExchange:
-    def __init__(self, call, generation, permit_media_endpoints):
+    def __init__(self, call, generation, permit_media_endpoints, permit_media_addresses=None):
         self.call = call
         self.generation = generation
         self.permit_media_endpoints = permit_media_endpoints
+        self.permit_media_addresses = permit_media_addresses
         self.closed = Event()
         self.media_permitted = Event()
         self.replacing = Event()
@@ -45,9 +46,21 @@ class WindowsMediaExchange:
         LOG.info("Sender offer generation %s candidate types: %s",
                  self.generation, dict(sorted(candidate_types.items())))
         self.request("publish", offer=offer)
+        browser_address = None
         deadline = monotonic() + timeout
         while not self.closed.is_set() and monotonic() < deadline:
             row = self.request("poll")
+            candidate = row.get("candidate_ipv4")
+            if (candidate and self.permit_media_addresses is not None
+                    and candidate != browser_address):
+                with self.lock:
+                    if self.closed.is_set():
+                        raise SignalingConflict("Windows media has been closed")
+                    if browser_address is not None:
+                        self.media.close()
+                        self.media = ExitStack()
+                    self.media.enter_context(self.permit_media_addresses((candidate,)))
+                    browser_address = candidate
             if row["answer"]:
                 endpoints = set()
                 for item in row.get("media_endpoints") or ():
@@ -65,7 +78,8 @@ class WindowsMediaExchange:
                 with self.lock:
                     if self.closed.is_set():
                         raise SignalingConflict("Windows media has been closed")
-                    self.media.enter_context(self.permit_media_endpoints(endpoints))
+                    self.media.enter_context(self.permit_media_endpoints(
+                        endpoints, include_addresses=browser_address is None))
                     self.media_permitted.set()
                 return row["answer"]
             self.closed.wait(0.25)
@@ -102,7 +116,9 @@ class WindowsMediaExchange:
             if stop_sender() is not True:
                 raise RuntimeError("The previous Windows sender did not stop")
             result = self.request("select-phase", phase=phase)
-            return type(self)(self.call, result["generation"], self.permit_media_endpoints)
+            return type(self)(
+                self.call, result["generation"], self.permit_media_endpoints,
+                self.permit_media_addresses)
         except Exception:
             with suppress(SignalingConflict):
                 self.request("revoke")

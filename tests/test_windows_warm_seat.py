@@ -16,6 +16,7 @@ from windows_warm_seat import WindowsHandoffCancelled, WindowsWarmSeat
 from windows_warm_guest import WindowsWarmGuest, _CS2CustomerLease, _CustomerLease
 from windows_profile_volume import WindowsProfileVolume
 from windows_lease_network import WindowsLeaseNetwork
+from windows_media_exchange import WindowsMediaExchange
 from windows_warm_runtime import WindowsWarmLease, WindowsWarmLibrary
 from windows_worker import WindowsGameCloseTimeout
 
@@ -296,6 +297,35 @@ class WarmGameCleanupTests(TestCase):
 
 
 class WarmMultiGameTests(TestCase):
+    def test_media_exchange_authorizes_browser_ip_before_the_answer(self):
+        calls = []
+        polls = iter((
+            {"candidate_ipv4": "188.27.131.250", "answer": None},
+            {"candidate_ipv4": "188.27.131.250", "answer": "answer",
+             "media_endpoints": [{"ip": "188.27.131.250", "port": 62134}]},
+        ))
+        exchange = WindowsMediaExchange(
+            lambda operation, **_: (
+                calls.append(("request", operation)) or ({}
+                    if operation == "publish" else next(polls))),
+            1,
+            lambda endpoints, **kwargs: (
+                calls.append(("endpoints", set(endpoints), kwargs)) or nullcontext()),
+            lambda addresses: (
+                calls.append(("addresses", set(addresses))) or nullcontext()),
+        )
+
+        self.assertEqual(exchange.exchange("v=0\r\nm=video 9 UDP/TLS/RTP/SAVPF 96\r\n"), "answer")
+        self.assertEqual(calls[:4], [
+            ("request", "publish"),
+            ("request", "poll"),
+            ("addresses", {"188.27.131.250"}),
+            ("request", "poll"),
+        ])
+        self.assertEqual(calls[4], (
+            "endpoints", {("188.27.131.250", 62134)},
+            {"include_addresses": False}))
+
     def test_dynamic_media_authorization_tracks_both_endpoint_and_reflexive_ip(self):
         network = object.__new__(WindowsLeaseNetwork)
         network.table = "pcg_test"

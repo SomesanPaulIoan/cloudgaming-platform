@@ -227,7 +227,29 @@ class WindowsLeaseNetwork:
             yield
 
     @contextmanager
-    def permit_media_endpoints(self, endpoints):
+    def permit_media_addresses(self, addresses):
+        self.assert_lease()
+        approved = set()
+        for peer in addresses:
+            address = IPv4Address(peer)
+            if not address.is_global or address.is_multicast:
+                raise ValueError("Expected an approved public browser IPv4")
+            approved.add(str(address))
+        if not 1 <= len(approved) <= 4:
+            raise ValueError("Expected one to four approved browser addresses")
+        added = []
+        try:
+            for address in sorted(approved):
+                element = ("inet", self.table, "browser_ip", "{", address, "}")
+                self.execute("nft", "add", "element", *element)
+                added.append(element)
+            yield
+        finally:
+            for element in reversed(added):
+                self.execute("nft", "delete", "element", *element)
+
+    @contextmanager
+    def permit_media_endpoints(self, endpoints, *, include_addresses=True):
         self.assert_lease()
         approved = set()
         for peer, port in endpoints:
@@ -241,11 +263,12 @@ class WindowsLeaseNetwork:
         added = []
         added_addresses = []
         try:
-            for address, _port in sorted(approved):
-                address_element = ("inet", self.table, "browser_ip", "{", address, "}")
-                if address not in added_addresses:
-                    self.execute("nft", "add", "element", *address_element)
-                    added_addresses.append(address)
+            if include_addresses:
+                for address, _port in sorted(approved):
+                    address_element = ("inet", self.table, "browser_ip", "{", address, "}")
+                    if address not in added_addresses:
+                        self.execute("nft", "add", "element", *address_element)
+                        added_addresses.append(address)
             for address, port in sorted(approved):
                 element = ("inet", self.table, "browser_udp", "{", address, ".", str(port), "}")
                 self.execute("nft", "add", "element", *element)

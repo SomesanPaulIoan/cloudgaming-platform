@@ -1258,7 +1258,9 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
     """Run the sender for an already restored/booting catalog lease."""
     LOG.info("%s: sender TURN route %s", network.session,
              "configured" if sender_turn else "not configured")
-    exchange = WindowsMediaExchange(call, generation, network.permit_media_endpoints)
+    exchange = WindowsMediaExchange(
+        call, generation, network.permit_media_endpoints,
+        network.permit_media_addresses)
     phase = None
     verified_game = False
     started = monotonic()
@@ -1279,7 +1281,9 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                     sleep(1)
                     continue
                 waiting = exchange.request("select-phase", phase="game")
-                exchange = WindowsMediaExchange(call, waiting["generation"], network.permit_media_endpoints)
+                exchange = WindowsMediaExchange(
+                    call, waiting["generation"], network.permit_media_endpoints,
+                    network.permit_media_addresses)
                 launch_game()
                 phase = None
                 deadline = monotonic() + 240
@@ -1361,7 +1365,9 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                 sleep(0.5)
                 continue
             next_exchange = exchange.request("select-phase", phase=target)
-            exchange = WindowsMediaExchange(call, next_exchange["generation"], network.permit_media_endpoints)
+            exchange = WindowsMediaExchange(
+                call, next_exchange["generation"], network.permit_media_endpoints,
+                network.permit_media_addresses)
             phase = target
             capture_started = monotonic()
             LOG.info("%s: selected %s window after %.1fs, media generation %s",
@@ -1452,13 +1458,17 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                 # Steam can hand off to another official dialog. Only the
                 # window observer may promote the session to game capture.
                 waiting = exchange.request("select-phase", phase="auth")
-                exchange = WindowsMediaExchange(call, waiting["generation"], network.permit_media_endpoints)
+                exchange = WindowsMediaExchange(
+                    call, waiting["generation"], network.permit_media_endpoints,
+                    network.permit_media_addresses)
                 if not initial_launch_pending:
                     next_launch_check = monotonic() + 8
             if phase == "game" and not retry_requested and not stopping():
                 if verified_game and not sender.game_running() and launch_game is not None:
                     lobby = exchange.request("select-phase", phase="lobby")
-                    exchange = WindowsMediaExchange(call, lobby["generation"], network.permit_media_endpoints)
+                    exchange = WindowsMediaExchange(
+                        call, lobby["generation"], network.permit_media_endpoints,
+                        network.permit_media_addresses)
                     phase = "lobby"
                 elif not verified_game:
                     row = exchange.request("poll")
