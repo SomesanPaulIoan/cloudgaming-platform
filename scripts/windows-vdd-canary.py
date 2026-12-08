@@ -190,7 +190,7 @@ if (!(Test-Path -LiteralPath $root -PathType Container)) {{
             rf"""
 $root='{target}'
 Get-ChildItem -LiteralPath $root -File | Unblock-File
-& icacls.exe $root /grant '*S-1-5-32-545:RX' | Out-Null
+& icacls.exe $root /grant '*S-1-5-32-545:(OI)(CI)RX' /T | Out-Null
 if ($LASTEXITCODE -ne 0) {{ throw 'Could not grant DisplayConfig module access' }}
 'DISPLAYCONFIG_READY'
 """], timeout=45)
@@ -407,16 +407,16 @@ if (Test-Path -LiteralPath $displayConfig -PathType Leaf) {{
         $_.DisplayName -match 'VDD by MTT|Virtual Display Driver|CloudGaming VDD'
     }}) | Select-Object -First 1
     if ($vdd) {{
+        Set-DisplayResolution -DisplayId $vdd.DisplayId -Width {width} -Height {height} -AllowChanges
         if ({'$true' if primary else '$false'}) {{
             Set-DisplayPrimary -DisplayId $vdd.DisplayId
         }}
-        Set-DisplayResolution -DisplayId $vdd.DisplayId -Width {width} -Height {height} -AllowChanges
-        Start-Sleep -Milliseconds 500
-        Add-Type -AssemblyName System.Windows.Forms
-        $nativeScreen = [Windows.Forms.Screen]::AllScreens | Where-Object {{
-            $_.Bounds.Width -eq {width} -and $_.Bounds.Height -eq {height}
-        }} | Select-Object -First 1
-        if ($nativeScreen) {{
+        Start-Sleep -Milliseconds 250
+        $applied = Get-DisplayInfo -DisplayId $vdd.DisplayId
+        if ($applied.Active -and
+                $applied.Mode.Width -eq {width} -and $applied.Mode.Height -eq {height} -and
+                $applied.Mode.RefreshRate -eq 60 -and
+                ({'$true' if primary else '$false'}) -eq [bool]$applied.Primary) {{
             'DISPLAY_MODE:' + $vdd.DisplayId + ':0:0' | Set-Content -LiteralPath '{MODE_RESULT}' -Encoding UTF8
             return
         }}
