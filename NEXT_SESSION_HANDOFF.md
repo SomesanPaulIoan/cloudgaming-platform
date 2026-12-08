@@ -1,5 +1,87 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-08 05:10 UTC` — direct 1440p canary qualified; gameplay pending EULA
+
+Direct external WebRTC is now functional on the isolated Rig 2 RTX 4090
+canary. Two consecutive Chrome sessions on the MacBook selected UDP
+`srflx/srflx`, reached `connected`, received nonzero DNAT traffic and decoded
+native H.264 at `2560x1440`. Tailscale transported only the Chrome DevTools
+control connection, not media.
+
+The regression was permission ordering. Earlier browser ICE checks created a
+conntrack entry before the sender installed `browser_ip`, so later DNAT never
+ran even after the SDP answer was accepted. The sender now authorizes the
+authenticated public IPv4 as soon as it publishes/polls its offer, before the
+browser can send checks.
+
+Latest 120-second evidence session:
+
+```text
+a8636203-f2d3-41be-911e-1572ca13ff81
+```
+
+Final browser measurement:
+
+| Metric | Result |
+|---|---:|
+| Resolution | `2560x1440` |
+| Codec | H.264 |
+| Transport | UDP `srflx/srflx` |
+| RTT P50/P95 | `17 / 92 ms` |
+| Decode P50/P95 | `3.828 / 4.294 ms` |
+| Packet loss | `0%` |
+| Dropped frames, final sample | `0` |
+| Presentation interval P50/P95/P99 | `51.7 / 151.4 / 182.6 ms` |
+| Warm preparation | `47.57 s` |
+| Cleanup | `33.64 s` |
+
+The presentation and FPS values are for the static official EULA surface, not
+gameplay. The EULA had a visible moving pointer and enabled legal controls;
+terms were not accepted. Actual GTA gameplay FPS, capture/encode latency,
+input-to-display latency, 60 FPS frame pacing and reconnect remain unmeasured.
+
+Evidence:
+
+```text
+docs/evidence/vdd-1440p-direct-pacing-20261208T0502Z/
+```
+
+Active canary release:
+
+```text
+/opt/cloudgaming-windows-all-20261208T0450Z
+SHA256SUMS SHA-256:
+0b3da864a0e5a0cfbf3617fc3a85ad40b3b431ab83413912e73bec5e135c5a31
+```
+
+The release includes:
+
+- early browser IPv4 ICE authorization;
+- a bounded, diagnostic NVMe retirement window;
+- reuse of the verified disposable GTA prewarm overlay for the first lease.
+
+The previous prewarm mounted the library, installed prerequisites, then failed
+forever while trying to remove an in-use NVMe device. Keeping the disposable
+overlay attached for the first lease removes that invalid detach and preserves
+the prewarm benefit.
+
+The stable 1080p production path, commercial site, prices, Founder Pack,
+billing and balances were not changed. No rollout to the other 18 GPUs was
+performed.
+
+At the final mining check the miner process was running at 100% GPU
+utilization, but `MINER_SHARE_PENDING` was still returned. Do not describe the
+mining return as fully qualified until a fresh accepted share is observed.
+
+Rollback/stop for the isolated canary:
+
+```bash
+sudo systemctl stop pcg-v2-warm82-vdd-canary.service
+```
+
+See `docs/STREAMING_PERFORMANCE_20261207.md` for the detailed before/after
+table, remaining blockers and personal test procedure.
+
 ## Update `2026-12-07 21:08 UTC` — external EULA verified; 1440p still blocked
 
 External browser streaming is now proven on Rig 2 RTX 4090. Session

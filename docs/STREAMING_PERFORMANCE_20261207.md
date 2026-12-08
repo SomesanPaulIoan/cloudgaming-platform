@@ -1,23 +1,127 @@
 # CloudGaming.ro streaming performance — 2026-12-07
 
+## Update 2026-12-08 — direct 1440p transport qualified on the canary
+
+Direct WebRTC now works from the external MacBook through the normal internet
+path. The isolated Rig 2 RTX 4090 canary selected UDP `srflx/srflx`, reached
+`connectionState=connected`, and the browser decoded native H.264 frames at
+`2560x1440`. Tailscale forwarded only Chrome DevTools administration and was not
+used as the media transport.
+
+The P0 regression was authorization ordering. Browser ICE checks reached the
+rig before the sender installed the dynamic `browser_ip` permission. The checks
+created a conntrack entry that bypassed later DNAT, so accepting the SDP answer
+did not create a media path. The sender now installs permission from the
+already authenticated browser IPv4 as soon as it polls the published offer,
+before the browser receives that offer and sends connectivity checks.
+
+Two isolated canary sessions produced this result:
+
+| Observation | Before this correction | After this correction |
+|---|---|---|
+| Peer state after answer | `connected=false` | `connected` |
+| ICE state | repeated generations | `connected` on generation 2 |
+| Selected pair | none | UDP `srflx/srflx` |
+| Inbound DNAT counter | zero | nonzero |
+| Browser video | no frame | native `2560x1440` |
+| Video codec | none | H.264 |
+| Packet loss | unmeasurable | `0%` |
+| Dropped frames, final sample | unmeasurable | `0` |
+| RTT P50/P95 | unmeasurable | `17 / 92 ms` |
+| Decode P50/P95 | unmeasurable | `3.828 / 4.294 ms` |
+| Warm preparation | `49.13–55.76 s` | `44.26–47.57 s` |
+| Cleanup | `42–43 s` | `28.14–33.64 s` |
+| First decoded frame | none | `154.802 s` from request |
+
+The first frame figure includes the complete GTA session preparation, official
+Steam authentication-window selection, sender startup, ICE and the static EULA
+surface. It is not a gameplay-load time.
+
+The EULA was visible with a moving pointer and enabled accept/decline controls.
+Terms were not accepted. Because the surface is static, its decoded FPS,
+bitrate, freeze count and presentation spacing are not gameplay measurements:
+
+- decoded updates P50: approximately `13 FPS`;
+- presentation interval P50/P95/P99: `51.7 / 151.4 / 182.6 ms`;
+- freezes observed: `6` on the static authentication surface.
+
+Actual GTA gameplay FPS, capture latency, NVENC latency, input-to-display
+latency, 60 FPS pacing, reconnect and gameplay codec fallback remain
+unmeasured until the legal EULA is accepted by the owner or an already-approved
+QA profile is used.
+
+Evidence:
+
+- `docs/evidence/vdd-1440p-direct-pacing-20261208T0502Z/streaming-result.json`
+- `docs/evidence/vdd-1440p-direct-pacing-20261208T0502Z/gameplay.png`
+- `docs/evidence/vdd-1440p-direct-pacing-20261208T0502Z/README.md`
+
+### Canary release and startup correction
+
+The active isolated canary release is:
+
+```text
+/opt/cloudgaming-windows-all-20261208T0450Z
+SHA256SUMS SHA-256:
+0b3da864a0e5a0cfbf3617fc3a85ad40b3b431ab83413912e73bec5e135c5a31
+```
+
+The release adds early ICE authorization, bounds asynchronous NVMe retirement,
+and keeps the verified, disposable GTA prewarm overlay attached for the first
+customer lease. The old startup path mounted the overlay, used it only for
+prerequisite installation, then tried to remove a still-mounted NVMe device;
+Windows never completed that unplug and worker startup failed. Reusing that
+overlay removes the invalid detach and provides the first lease with a warm
+library.
+
+The pipeline trace for the successful native-1440p lease was:
+
+```text
+seat ready: 17.65 s
+guest ready: 64.46 s
+virtual display ready: 83.60 s
+stream state ready: 83.69 s
+warm preparation: 44.26 s
+```
+
+The second lease measured `47.57 s` warm preparation because it created a new
+overlay. The 20–30 second target is not met. The remaining cost is dominated by
+the safe portable-profile console transition and customer guest preparation;
+those steps were not weakened or skipped.
+
+The VDD transition order now works for the exercised idle-to-customer and
+customer-to-idle cycle: VDD remains dormant during console transitions, attaches
+after customer logon, and is removed before cleanup. A full two-customer A→B→A
+isolation test is still required.
+
+### Rollback
+
+This work did not change the stable production 1080p release or
+`/opt/cloudgaming-windows-all-current`. To stop the isolated canary and return
+its GPU to mining:
+
+```bash
+sudo systemctl stop pcg-v2-warm82-vdd-canary.service
+```
+
+The stable 1080p fallback remains available and unchanged.
+
 ## Scope and result
 
 This work was limited to Rig 2 RTX 4090 canaries. The commercial site, prices,
 Founder Pack, billing, catalog authorization, user balances and save data were
 not changed.
 
-External browser streaming is now qualified at 1920x1080 through direct UDP.
+The following material records the archived 2026-12-07 1080p baseline.
+External browser streaming was qualified at 1920x1080 through direct UDP.
 The browser decoded 2,187 H.264 frames with zero packet loss and zero dropped
 frames at the sampling point. The official Steam/Rockstar EULA was visible and
 interactive; legal acceptance was intentionally left to the user.
 
-Native 2560x1440 is implemented and enumerated on an isolated VDD canary, but
-the full 1440p pipeline is **not qualified**. Windows does not switch to the
-portable customer profile reliably while the IDD is active. The stable primary
-slot was rolled back to Titan Virtual Display for tonight's customer session.
-No upscaling is presented as 1440p.
+Native 2560x1440 was not yet qualified at that baseline. The 2026-12-08 update
+above supersedes that limitation for the isolated canary.
 
-## Deployed state
+## Archived deployed state at the 2026-12-07 baseline
 
 | Item | Value |
 |---|---|
@@ -159,16 +263,20 @@ Titan remains in the golden image and can be restored through
 
 1. The legal Steam EULA remains pending for the user's personal profile.
 2. GTA gameplay and its first in-game frame are not yet qualified.
-3. VDD 26.12.3 reaches native 1440p in an idle canary but cannot be combined
-   with the current Windows profile-switch flow safely.
-4. HEVC/AV1 negotiation, gameplay frame pacing and real input-to-display
+3. A full two-customer A→B→A profile and save-isolation qualification remains.
+4. A fresh accepted Pearl share was still pending at the final canary check;
+   the miner process was running at 100% GPU utilization.
+5. HEVC/AV1 negotiation, gameplay frame pacing and real input-to-display
    latency remain unmeasured.
+6. The 20–30 second warm-preparation target is not met; current guarded
+   preparation is `44.26–47.57 s`.
+7. No fleet rollout is authorized from this canary result.
 
 ## Personal test
 
 1. Open `https://cloudgaming.ro`, sign in and open GTA V Enhanced.
-2. Start a Rig 2 RTX 4090 session. The stable customer path is 1920x1080 until
-   the 1440p blocker is closed.
+2. Start the isolated Rig 2 RTX 4090 canary. The stable production fallback
+   remains 1920x1080.
 3. Accept the official EULA personally in the streamed window.
 4. Do not send the password, Steam Guard code or profile files. Record only the
    session ID and the QA telemetry shown by the authenticated player.
