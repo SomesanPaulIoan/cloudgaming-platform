@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Run the native 1440p dynamic pattern/capture/encode probe over QGA."""
 from argparse import ArgumentParser
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -10,7 +11,16 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from windows_save_qga import WindowsSaveQga, powershell, ready_agent
-from windows_vdd_canary import create_device, remove_device, set_mode
+
+vdd_spec = importlib.util.spec_from_file_location(
+    "windows_vdd_canary", ROOT / "scripts" / "windows-vdd-canary.py")
+if vdd_spec is None or vdd_spec.loader is None:
+    raise RuntimeError("Could not load the reviewed VDD control helper")
+vdd = importlib.util.module_from_spec(vdd_spec)
+vdd_spec.loader.exec_module(vdd)
+create_device = vdd.create_device
+remove_device = vdd.remove_device
+set_mode = vdd.set_mode
 
 
 POWERSHELL = r"C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe"
@@ -32,13 +42,18 @@ Add-Type -Path '{QA_ROOT}\CustomerConsole.cs'
 $user = Get-LocalUser -Name '{username}'
 if (!$user -or !$user.Enabled) {{ throw 'The limited QA seat is unavailable.' }}
 $arguments = '-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "{script}" {arguments}'
-[CustomerConsole]::Run($user.SID.Value, '{POWERSHELL}', $arguments, {timeout * 1000})
+$exitCode = [CustomerConsole]::Run($user.SID.Value, '{POWERSHELL}', $arguments, {timeout * 1000})
+"PCG_SEAT_EXIT=$exitCode"
 """
     with ready_agent(agent, timeout=30) as send:
-        return int(powershell(send, [
+        output = powershell(send, [
             "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
             "-Command", command,
-        ], timeout=timeout + 30).strip())
+        ], timeout=timeout + 30)
+    matches = re.findall(r"^PCG_SEAT_EXIT=(\d+)$", output, flags=re.MULTILINE)
+    if not matches:
+        raise RuntimeError("The seat benchmark did not report an exit code")
+    return int(matches[-1])
 
 
 def read_report(agent):

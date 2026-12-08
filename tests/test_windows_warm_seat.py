@@ -11,7 +11,11 @@ from uuid import uuid4
 
 from windows_catalog_worker import WindowsCatalogWorker
 from windows_pilot_signaling import SignalingConflict
-from windows_warm_bootstrap import ensure_idle_account, ensure_idle_console
+from windows_warm_bootstrap import (
+    configure_dwm_frame_rate,
+    ensure_idle_account,
+    ensure_idle_console,
+)
 from windows_warm_seat import WindowsHandoffCancelled, WindowsWarmSeat
 from windows_warm_guest import WindowsWarmGuest, _CS2CustomerLease, _CustomerLease
 from windows_profile_volume import WindowsProfileVolume
@@ -37,6 +41,19 @@ class WarmSeatTests(TestCase):
 
     def state(self):
         return json.loads(self.seat.state_path.read_text())
+
+    def test_dwm_frame_limit_is_reloaded_before_capture(self):
+        runtime = SimpleNamespace(sockets=Path("/run/nonexistent"))
+        with patch("windows_warm_bootstrap.ready_agent",
+                   return_value=nullcontext(Mock())), \
+                patch("windows_warm_bootstrap.powershell",
+                      return_value="DWM_FRAME_INTERVAL_60") as invoke:
+            configure_dwm_frame_rate(runtime)
+        script = invoke.call_args.args[1][-1]
+        self.assertIn("Terminal Server\\WinStations", script)
+        self.assertIn("SOFTWARE\\Microsoft\\Windows\\Dwm", script)
+        self.assertIn("Stop-Process -Force", script)
+        self.assertIn("dwm-frame-interval-60.state", script)
 
     def test_detaches_profile_before_resuming_idle_mining(self):
         with self.seat.checkout(self.lease, self.trace.volume, "pcg-client", self.trace.cleanup,

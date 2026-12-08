@@ -7,7 +7,7 @@ param(
     [ValidateRange(-1, 15)][int]$AdapterIndex = -1
 )
 $ErrorActionPreference = 'Stop'
-$reportPath = Join-Path $env:TEMP 'cloudgaming-pattern-pipeline.json'
+$reportPath = 'C:\ProgramData\CloudGamingPatternQA\report.json'
 $result = [ordered]@{
     started_at = [DateTime]::UtcNow.ToString('o')
     width = $Width
@@ -45,9 +45,15 @@ try {
     $gst = Join-Path $root 'bin\gst-launch-1.0.exe'
     if (!(Test-Path -LiteralPath $gst -PathType Leaf)) { throw 'Trusted GStreamer is unavailable.' }
 
-    & (Join-Path $PSScriptRoot 'Test-QAGraphics.ps1') -TopologyOnly
+    # This probe needs the complete D3D11 inventory. A topology-only result
+    # intentionally leaves the D3D11 status unset.
+    & (Join-Path $PSScriptRoot 'Test-QAGraphics.ps1')
     $inventory = Join-Path $env:TEMP 'cloudgaming-qa-graphics.json'
     $adapters = @(Get-Content -Raw -LiteralPath $inventory | ConvertFrom-Json)
+    $adapters = @($adapters | ForEach-Object {
+        if ($_.PSObject.Properties.Name -contains 'value') { $_.value } else { $_ }
+    })
+    $result.adapters = $adapters
     $nvidia = @($adapters | Where-Object {
         $_.Vendor -eq 4318 -and !$_.Software -and $_.D3D11 -eq '0x00000000'
     } | Sort-Object Index)

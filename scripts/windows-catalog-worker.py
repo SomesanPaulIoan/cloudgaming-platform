@@ -41,6 +41,7 @@ from windows_sender import WindowsSender, run_pattern
 from windows_warm_runtime import WindowsWarmLibrary
 from windows_warm_bootstrap import (
     WindowsWarmBootstrap,
+    configure_dwm_frame_rate,
     install_idle_miner,
     install_steam_client_service,
     install_windows_prerequisites,
@@ -611,6 +612,8 @@ foreach ($setting in @('standby-timeout-ac', 'standby-timeout-dc',
                 if power != "C2_POWER_READY":
                     raise RuntimeError("The permanent Windows power policy was not confirmed")
                 install_windows_prerequisites(runtime)
+                if virtual_display is not None:
+                    configure_dwm_frame_rate(runtime)
                 install_steam_client_service(runtime)
                 if cfg.get("evaluation_required") is True:
                     license_state = sender.invoke(r"""

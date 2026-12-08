@@ -36,6 +36,11 @@ class SignalingHandler(BaseHTTPRequestHandler):
         self.send_response(status)
         self.send_header("Content-Length", str(len(body)))
         self.send_header("Cache-Control", "no-store")
+        if status == 201:
+            # RFC 9725 requires the created WHIP resource location. The
+            # GStreamer whipclientsink rejects otherwise valid SDP answers
+            # when this header is omitted.
+            self.send_header("Location", self.server.prefix + "resource")
         if body:
             self.send_header("Content-Type", "application/sdp")
         self.end_headers()

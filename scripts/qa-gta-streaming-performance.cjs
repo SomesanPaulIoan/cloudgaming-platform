@@ -21,7 +21,7 @@ const token = auth.token;
 const durationApiSeconds = Number(auth.session_seconds || durationSeconds);
 const transport = auth.transport || 'direct';
 if (!output || !token || token.length < 32
-    || !Number.isInteger(durationSeconds) || durationSeconds < 120 || durationSeconds > 300
+    || !Number.isInteger(durationSeconds) || durationSeconds < 30 || durationSeconds > 300
     || !Number.isInteger(durationApiSeconds) || durationApiSeconds < 120
     || !['direct', 'relay'].includes(transport)
     || !/^https:\/\/(?:cloudgaming\.ro|31\.97\.46\.227)$/.test(origin)) {
@@ -132,7 +132,7 @@ async function main() {
       headless: true,
       args: ['--autoplay-policy=no-user-gesture-required', '--disable-dev-shm-usage'],
     });
-  const context = browser.contexts()[0] || await browser.newContext({
+  const context = await browser.newContext({
     viewport: {width: 1440, height: 900},
     ignoreHTTPSErrors: false,
   });
@@ -140,7 +140,7 @@ async function main() {
     name: '__Host-pcg-auth', value: token, url: origin,
     secure: true, httpOnly: true, sameSite: 'Strict',
   }]);
-  await context.addInitScript(() => {
+  const installStreamingProbe = () => {
     const probe = window.__pcgStreamingProbe = {peers: [], events: [], frames: []};
     const NativePeer = window.RTCPeerConnection;
     window.RTCPeerConnection = class extends NativePeer {
@@ -181,9 +181,13 @@ async function main() {
       new MutationObserver(() => attachVideo(document.querySelector('#windows-video')))
         .observe(document.documentElement, {childList: true, subtree: true});
     }, {once: true});
-  });
+  };
+  await context.addInitScript(installStreamingProbe);
 
   const page = await context.newPage();
+  // connectOverCDP may attach to an existing browser context whose scripts
+  // are not retroactively installed on a newly created page.
+  await page.addInitScript(installStreamingProbe);
   const consoleMessages = [];
   page.on('pageerror', error => consoleMessages.push({
     type: 'pageerror', text: String(error).slice(0, 300),
@@ -194,10 +198,33 @@ async function main() {
     }
   });
 
+  const readFrameState = frame => frame.evaluate(async () => {
+    const probe = window.__pcgStreamingProbe;
+    const peers = [];
+    for (const peer of probe?.peers || []) {
+      const report = await peer.getStats();
+      peers.push([...report.entries()]);
+    }
+    const video = document.querySelector('#windows-video');
+    return {
+      url: location.href,
+      peers,
+      frames: probe?.frames?.slice(-1000) || [],
+      video: video && {
+        width: video.videoWidth, height: video.videoHeight, currentTime: video.currentTime,
+        readyState: video.readyState, quality: video.getVideoPlaybackQuality?.(),
+      },
+      stage: document.querySelector('#stage-description')?.textContent?.trim() || null,
+    };
+  }).catch(() => null);
+
   let session;
   let clientCapabilities = null;
   try {
-    await page.goto(origin + '/cont', {waitUntil: 'domcontentloaded', timeout: 30000});
+    // Capability/API probes only need a settled same-origin document. The
+    // dashboard can immediately redirect to an active game and destroy the
+    // JavaScript context while the probe is running.
+    await page.goto(origin + '/', {waitUntil: 'load', timeout: 30000});
     clientCapabilities = await page.evaluate(async () => {
       const config = {
         type: 'webrtc',
@@ -231,7 +258,7 @@ async function main() {
       };
     });
     const requestStarted = Date.now();
-    session = await page.evaluate(async ({duration, rig, gpu}) => {
+    session = await page.evaluate(async ({duration, rig, gpu, qaPattern}) => {
       const payload = {
         game_app_id: 3240220,
         duration_seconds: duration,
@@ -282,18 +309,17 @@ async function main() {
           reconnectClicked = true;
         }
       }
-      const current = await page.evaluate(() => {
-        const video = document.querySelector('#windows-video');
-        const probe = window.__pcgStreamingProbe;
-        return {
-          width: video?.videoWidth || 0,
-          height: video?.videoHeight || 0,
-          currentTime: video?.currentTime || 0,
-          readyState: video?.readyState || 0,
-          presentedFrames: probe?.frames.at(-1)?.presentedFrames || 0,
-          stage: document.querySelector('#stage-description')?.textContent?.trim() || null,
-        };
-      });
+      const frameStates = (await Promise.all(page.frames().map(readFrameState))).filter(Boolean);
+      const frameState = frameStates.find(state => state.video?.currentTime > 0)
+        || frameStates.find(state => state.video) || {};
+      const current = {
+        width: frameState.video?.width || 0,
+        height: frameState.video?.height || 0,
+        currentTime: frameState.video?.currentTime || 0,
+        readyState: frameState.video?.readyState || 0,
+        presentedFrames: frameState.frames?.at(-1)?.presentedFrames || 0,
+        stage: frameState.stage || null,
+      };
       if (!firstDecoded && current.width > 0 && current.currentTime > 0 && current.readyState >= 2) {
         firstDecoded = {elapsedMs: Date.now() - requestStarted, ...current};
       }
@@ -307,7 +333,28 @@ async function main() {
       }
       await sleep(100);
     }
-    if (!firstDecoded) throw new Error('No decoded video frame appeared');
+    if (!firstDecoded) {
+      await page.screenshot({path: path.join(output, 'failure.png'), fullPage: true});
+      const failure = {
+        sessionId: session.id,
+        transport,
+        measuredAt: new Date().toISOString(),
+        error: 'No decoded video frame appeared',
+        acceptedMs,
+        clientCapabilities,
+        consoleMessages,
+        stage: await page.locator('#stage-description').textContent().catch(() => null),
+      };
+      fs.writeFileSync(path.join(output, 'failure.json'),
+        JSON.stringify(failure, null, 2), {mode: 0o600});
+      throw new Error(failure.error);
+    }
+    await page.evaluate(async () => {
+      const video = document.querySelector('#windows-video');
+      if (!video) return;
+      video.muted = true;
+      await video.play().catch(() => {});
+    });
     await page.waitForTimeout(15000);
 
     const samples = [];
@@ -329,30 +376,16 @@ async function main() {
     })() : Promise.resolve();
     const measureStarted = Date.now();
     while (Date.now() - measureStarted < durationSeconds * 1000) {
-      const sample = await page.evaluate(async () => {
-        const probe = window.__pcgStreamingProbe;
-        const peers = [];
-        for (const peer of probe.peers || []) {
-          const report = await peer.getStats();
-          peers.push([...report.entries()]);
-        }
-        const video = document.querySelector('#windows-video');
-        return {
-          peers,
-          frames: probe.frames.slice(-1000),
-          video: video && {
-            width: video.videoWidth, height: video.videoHeight, currentTime: video.currentTime,
-            readyState: video.readyState, quality: video.getVideoPlaybackQuality?.(),
-          },
-          stage: document.querySelector('#stage-description')?.textContent?.trim() || null,
-        };
-      });
-      const reports = sample.peers.map(entries => new Map(entries));
+      const frameStates = (await Promise.all(page.frames().map(readFrameState))).filter(Boolean);
+      const sample = frameStates.find(state => state.peers.some(entries =>
+        entries.some(([, row]) => row.type === 'inbound-rtp' && row.kind === 'video')))
+        || frameStates.find(state => state.video?.currentTime > 0) || {};
+      const reports = (sample.peers || []).map(entries => new Map(entries));
       const current = reports.find(report =>
         [...report.values()].some(row => row.type === 'inbound-rtp' && row.kind === 'video'));
       if (current) {
         const latest = mediaSample(current, previous);
-        const frame = sample.frames.at(-1);
+        const frame = (sample.frames || []).at(-1);
         samples.push({
           ...latest,
           presentationIntervalMs: frame?.intervalMs ?? null,
@@ -397,6 +430,7 @@ async function main() {
         });
       }, session.id).catch(() => {});
     }
+    await context.close().catch(() => {});
     await browser.close();
   }
 }

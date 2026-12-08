@@ -89,6 +89,61 @@ try {{
         WindowsSaveQga._write(send, redist_marker, redist_identity.encode("ascii"))
 
 
+def configure_dwm_frame_rate(runtime):
+    """Raise and reload the headless DWM composition ceiling to 60 FPS."""
+    with ready_agent(runtime.sockets / "agent.sock") as send:
+        output = powershell(send, [
+            "-NoProfile", "-NonInteractive", "-Command", r"""
+$ErrorActionPreference = 'Stop'
+$terminal = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations'
+$dwm = 'HKLM:\SOFTWARE\Microsoft\Windows\Dwm'
+$root = 'C:\ProgramData\CloudGamingV2'
+$marker = Join-Path $root 'dwm-frame-interval-60.state'
+$null = [IO.Directory]::CreateDirectory($root)
+Set-ItemProperty -LiteralPath $terminal -Name DWMFRAMEINTERVAL `
+    -Type DWord -Value 15
+New-Item -Path $dwm -Force | Out-Null
+Set-ItemProperty -LiteralPath $dwm -Name DWMFRAMEINTERVAL `
+    -Type DWord -Value 15
+$terminalValue = (Get-ItemProperty -LiteralPath $terminal -Name DWMFRAMEINTERVAL).DWMFRAMEINTERVAL
+$dwmValue = (Get-ItemProperty -LiteralPath $dwm -Name DWMFRAMEINTERVAL).DWMFRAMEINTERVAL
+if ($terminalValue -ne 15 -or $dwmValue -ne 15) {
+    throw 'DWMFRAMEINTERVAL was not persisted in both headless composition paths.'
+}
+$boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToFileTimeUtc()
+$current = @(Get-Process dwm -ErrorAction SilentlyContinue)
+$state = if (Test-Path -LiteralPath $marker -PathType Leaf) {
+    [IO.File]::ReadAllText($marker).Trim()
+} else {
+    ''
+}
+if ($current.Count -gt 0 -and $state -match ("^" + $boot + ":")) {
+    'DWM_FRAME_INTERVAL_60'
+    return
+}
+# The registry limit is read when DWM starts. Windows does not reload it for
+# the existing headless compositor, so recycle DWM once per boot before the
+# warm seat can accept a customer or launch a capture session.
+if ($current.Count -gt 0) {
+    $current | Stop-Process -Force
+}
+$deadline = [DateTime]::UtcNow.AddSeconds(20)
+do {
+    Start-Sleep -Milliseconds 250
+    $replacement = @(Get-Process dwm -ErrorAction SilentlyContinue)
+} while ($replacement.Count -eq 0 -and [DateTime]::UtcNow -lt $deadline)
+if ($replacement.Count -eq 0) {
+    throw 'DWM did not restart after applying its 60 FPS ceiling.'
+}
+$identity = [string]$boot + ':' + (($replacement | Sort-Object Id |
+    ForEach-Object { $_.Id.ToString() }) -join ',')
+[IO.File]::WriteAllText($marker, $identity, [Text.ASCIIEncoding]::new())
+'DWM_FRAME_INTERVAL_60'
+"""], timeout=30)
+    if output != "DWM_FRAME_INTERVAL_60":
+        raise RuntimeError("Windows did not configure the 60 FPS DWM ceiling")
+
+
 def install_steam_client_service(runtime):
     """Install Steam Client Service once as SYSTEM before customer consoles exist."""
     with ready_agent(runtime.sockets / "agent.sock") as send:

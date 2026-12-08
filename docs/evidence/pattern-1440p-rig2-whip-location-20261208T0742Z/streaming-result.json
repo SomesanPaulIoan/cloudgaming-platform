@@ -1,0 +1,85 @@
+{
+  "sessionId": "e8d23e0c-6660-4f48-aa6f-6cd05b0a4bbc",
+  "transport": "direct",
+  "measuredAt": "2026-12-08T07:44:55.960Z",
+  "method": {
+    "firstFrame": "HTML video currentTime > 0 with readyState >= 2",
+    "presentation": "requestVideoFrameCallback presentationTime",
+    "transport": "RTCPeerConnection getStats",
+    "inputToDisplay": null
+  },
+  "acceptedMs": 460,
+  "navigationMs": 226028,
+  "clientCapabilities": {
+    "secureContext": true,
+    "mediaCapabilities": {
+      "supported": true,
+      "smooth": true,
+      "powerEfficient": true
+    },
+    "videoDecoderH264": true
+  },
+  "firstDecoded": {
+    "elapsedMs": 90127,
+    "width": 2560,
+    "height": 1440,
+    "currentTime": 0.082563,
+    "readyState": 4,
+    "presentedFrames": 6,
+    "stage": "Așteptăm imaginea jocului."
+  },
+  "firstPresented": {
+    "elapsedMs": 90127,
+    "width": 2560,
+    "height": 1440,
+    "currentTime": 0.082563,
+    "readyState": 4,
+    "presentedFrames": 6,
+    "stage": "Așteptăm imaginea jocului."
+  },
+  "summary": {
+    "samples": 0,
+    "resolution": null,
+    "codec": null,
+    "decoder": null,
+    "decodedFps": {
+      "p50": null,
+      "p95": null
+    },
+    "bitrateMbps": {
+      "p50": 0,
+      "p95": 0
+    },
+    "decodeMs": {
+      "p50": null,
+      "p95": null
+    },
+    "rttMs": {
+      "p50": null,
+      "p95": null
+    },
+    "packetLossPercent": 0,
+    "presentationIntervalMs": {
+      "p50": null,
+      "p95": null,
+      "p99": null
+    },
+    "freezeCount": 0,
+    "framesDropped": 0
+  },
+  "samples": [],
+  "consoleMessages": [
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 409 ()"
+    },
+    {
+      "type": "warning",
+      "text": "An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+    },
+    {
+      "type": "warning",
+      "text": "Allow attribute will take precedence over 'allowfullscreen'."
+    }
+  ]
+}

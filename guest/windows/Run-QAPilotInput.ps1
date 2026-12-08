@@ -30,6 +30,11 @@ param(
     [Parameter(ParameterSetName='DataChannel')]
     [switch]$PilotStartupTrace,
     [Parameter(ParameterSetName='DataChannel')]
+    [switch]$SyntheticPattern,
+    [switch]$SyntheticDirectSource,
+    [Parameter(ParameterSetName='DataChannel')]
+    [ValidateRange(1,4294967295)][long]$PatternWindowPid,
+    [Parameter(ParameterSetName='DataChannel')]
     [ValidatePattern('^Local\\CloudGamingPilot-[a-f0-9]{32}$')]
     [string]$PilotStopEvent
 )
@@ -49,7 +54,16 @@ Trace-InputStartup 'input-entry'
 $session = (Get-Process -Id $PID).SessionId
 $expected = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
-if ($CustomerPhase) {
+if ($SyntheticPattern) {
+    if (!$PatternWindowPid) { throw 'Synthetic media requires a fixed renderer process.' }
+    $game = Get-Process -Id $PatternWindowPid -ErrorAction Stop
+    $handle = $game.MainWindowHandle
+    if ($game.HasExited -or $game.MainWindowTitle -notmatch 'Direct3D|D3D11' -or
+        $game.Path -notmatch 'gst-launch-1\.0\.exe$' -or $handle -eq [IntPtr]::Zero -or
+        $game.SessionId -eq 0 -or $game.SessionId -ne $session) {
+        throw 'The synthetic Direct3D renderer window is unavailable.'
+    }
+} elseif ($CustomerPhase) {
     if (!$GameOnlyWindow) { throw 'Customer input requires a fixed window.' }
     . (Join-Path $PSScriptRoot 'Get-CustomerStreamWindow.ps1')
     $target = Get-CustomerStreamWindow -Stage $CustomerPhase -AppId $CustomerAppId
@@ -89,7 +103,15 @@ public static class QAPilotMonitor {
 '@
 if (-not ('QAPilotInput' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'QAPilotSendInput.cs') }
 $description = if ($Pipeline) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Pipeline)) }
-if ($GameOnlyWindow) {
+if ($SyntheticPattern) {
+    $expectedSource = "d3d11screencapturesrc capture-api=wgc window-handle=$($handle.ToInt64()) window-capture-mode=client"
+    if ($description -notmatch 'name=direct_sender' -or
+        (!$SyntheticDirectSource -and (
+        [regex]::Matches($description,'\bd3d11screencapturesrc\b').Count -ne 1 -or
+        $description -cnotmatch [regex]::Escape($expectedSource)))) {
+        throw 'The synthetic pipeline does not target the verified renderer window.'
+    }
+} elseif ($GameOnlyWindow) {
     $showCursor = if ($CustomerPhase -eq 'auth' -or $CustomerAppId -in @(730, 230410, 2357570)) {
         'true'
     } else {

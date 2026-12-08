@@ -1200,7 +1200,8 @@ $media = Get-Process -Id $id -ErrorAction Stop
                        for port in ice_port_range)):
             raise ValueError("Invalid synthetic pattern ICE port range")
         names = ("Show-QADirect3D.ps1", "Test-QAWebRtc.ps1",
-                 "Test-QAGraphics.ps1", "CustomerConsole.cs")
+                 "Test-QAGraphics.ps1", "Run-QAPilotInput.ps1",
+                 "PilotGst.cs", "QAPilotSendInput.cs", "CustomerConsole.cs")
         self._ensure_script_bundle(names)
         arguments = (
             f'-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned '

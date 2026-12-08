@@ -7,6 +7,7 @@ param(
     [ValidateRange(0,2147483647)][int]$PatternWindowPid = 0,
     [switch]$Direct3DPattern,
     [switch]$SyntheticPattern,
+    [switch]$SyntheticDirectSource,
     [switch]$GtaEnhanced,
     [ValidateSet('auth','game')][string]$CustomerPhase,
     [ValidateSet(1091500,1174180,990080,271590,3240220,730,570,2357570,578080,236390,230410)][int]$CustomerAppId = 3240220,
@@ -44,10 +45,11 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class CloudGamingDpi {
-    [DllImport("user32.dll")]
+    [DllImport("user32.dll", SetLastError=true)]
     static extern bool SetProcessDpiAwarenessContext(IntPtr context);
     public static bool EnablePerMonitorV2() {
-        return SetProcessDpiAwarenessContext(new IntPtr(-4));
+        return SetProcessDpiAwarenessContext(new IntPtr(-4)) ||
+            Marshal.GetLastWin32Error() == 5;
     }
 }
 '@
@@ -290,6 +292,13 @@ public static class QACustomerWindowPlacement {
         if ($CustomerAppId -ne 3240220 -and $CustomerPhase -eq 'game') {
             $game = [QAGameImage]::Path($target.Process.Id)
         }
+    } elseif ($SyntheticPattern) {
+        # The WGC monitor path does not expose an IddCx output as a capturable
+        # compositor surface on this driver. Capture the verified renderer
+        # window and include its client surface explicitly.
+        $capture = @('capture-api=wgc',
+            "window-handle=$($handle.ToInt64())",'window-capture-mode=client',
+            'show-cursor=true')
     } else {
         $window = @(Get-Process -Name GTA5_Enhanced -ErrorAction SilentlyContinue | Where-Object {
         [QAGameImage]::Path($_.Id) -eq $game -and $_.SessionId -eq (Get-Process -Id $PID).SessionId -and $_.MainWindowHandle
@@ -391,6 +400,15 @@ if ($PatternWindowPid) {
             $handle -eq [IntPtr]::Zero) {
         throw 'The interactive QA pattern window is not available.'
     }
+    if (!('QAGtaWindow' -as [type])) {
+        Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class QAGtaWindow {
+    [DllImport("user32.dll")] public static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+}
+'@
+    }
     $probeLog = Join-Path $env:TEMP 'cloudgaming-wgc-probe.stderr'
     if ($UseWindowAdapter) {
         $monitor = [QAGtaWindow]::MonitorFromWindow($handle, 0)
@@ -399,6 +417,12 @@ if ($PatternWindowPid) {
         }
         $capture = @('capture-api=wgc',"adapter=$AdapterIndex",
             "monitor-handle=$($monitor.ToInt64())",'show-cursor=true')
+    } elseif ($SyntheticPattern) {
+        # Capture the composited full monitor through the patched WGC plugin.
+        # MinUpdateInterval is set to 16.666 ms in the reviewed plugin build.
+        $capture = @('capture-api=wgc',
+            "window-handle=$($handle.ToInt64())",'window-capture-mode=client',
+            'show-cursor=true')
     } else {
         $capture = @('capture-api=wgc',"adapter=$AdapterIndex","window-handle=$($handle.ToInt64())")
     }
@@ -424,8 +448,18 @@ if ($PatternWindowPid) {
         $capturePacing = @('!', 'video/x-raw(memory:D3D11Memory),framerate=120/1') +
             $traceDxgi + @('!', 'videorate', 'drop-only=true')
     }
-    $source = @('d3d11screencapturesrc') + $capture + $capturePacing + @(
-        '!', "video/x-raw(memory:D3D11Memory),width=$PilotWidth,height=$PilotHeight,framerate=60/1")
+    $source = if ($SyntheticDirectSource) {
+        @('d3d11testsrc','is-live=true',"adapter=$AdapterIndex",'pattern=snow','!',
+          "video/x-raw(memory:D3D11Memory),format=BGRA,width=$PilotWidth,height=$PilotHeight,framerate=60/1")
+    } elseif ($SyntheticPattern) {
+        # WGC reports the renderer's actual client surface. Let d3d11convert
+        # normalize the verified borderless 2560x1440 client without forcing
+        # a caps mismatch before the first buffer.
+        @('d3d11screencapturesrc') + $capture + $capturePacing
+    } else {
+        @('d3d11screencapturesrc') + $capture + $capturePacing + @(
+            '!', "video/x-raw(memory:D3D11Memory),width=$PilotWidth,height=$PilotHeight,framerate=60/1")
+    }
     $conversion = @('!', 'd3d11convert')
     if ($CustomerPhase -eq 'auth') { $conversion += 'add-borders=false' }
     $outputCaps = "video/x-raw(memory:D3D11Memory),format=NV12,width=$PilotWidth,height=$PilotHeight"
@@ -515,7 +549,9 @@ $env:GST_DEBUG = '3'
 $stdout = "$probeLog.stdout"
 $program = $launch
 if ($PilotDataChannel) {
-    if (!$GtaEnhanced) { throw 'The DataChannel requires the verified pilot game.' }
+    if (!$GtaEnhanced -and !$SyntheticPattern) {
+        throw 'The DataChannel requires the verified pilot game or synthetic renderer.'
+    }
     $program = "$PSHOME\powershell.exe"
     $description = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($pipeline | Select-Object -Skip 1) -join ' '))
     $receiver = Join-Path $PSScriptRoot 'Run-QAPilotInput.ps1'
@@ -530,6 +566,10 @@ if ($PilotDataChannel) {
     if ($PilotLan) { $pipeline += '-PilotLan' }
     if ($PilotWhipVideoUnsynced) { $pipeline += '-PilotWhipVideoUnsynced' }
     if ($PilotTrace) { $pipeline += '-PilotStartupTrace' }
+    if ($SyntheticPattern) {
+        $pipeline += @('-SyntheticPattern', '-PatternWindowPid', [string]$PatternWindowPid)
+        if ($SyntheticDirectSource) { $pipeline += '-SyntheticDirectSource' }
+    }
 }
 $registry = $null
 if ($PilotGcc1ms) {

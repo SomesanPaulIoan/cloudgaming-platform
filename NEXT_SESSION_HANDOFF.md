@@ -1,5 +1,48 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-08 13:10 UTC` — WGC 60 FPS root cause removed
+
+The 30 FPS WGC ceiling was caused by DWM, not NAT, ICE, the VDD mode, NVENC,
+WebRTC or the browser. `IGraphicsCaptureSession5` was present and
+`MinUpdateInterval` returned `S_OK`, while an application-owned D3D11
+swapchain still delivered exactly 30 updates/s. Setting
+`DWMFRAMEINTERVAL=15` and restarting DWM raised the same capture path to a
+stable 58-60 FPS.
+
+Stock GStreamer 1.28.9 is sufficient; no custom `gstd3d11.dll` is required.
+The bootstrap now sets both DWM registry paths, restarts DWM once per Windows
+boot, records an idempotence marker, and verifies that composition returned
+before the slot serves a customer.
+
+End-to-end browser qualification on Rig 2 RTX 4090:
+
+| Metric | Result |
+|---|---:|
+| Session | `c2440d5a-23a7-43a7-8095-91cebd16ca48` |
+| Resolution | native `2560x1440` |
+| Codec / transport | H.264 / direct UDP |
+| Decoded FPS P50/P95 | `60.263 / 60.547` |
+| Bitrate P50/P95 | `27.557 / 27.803 Mbps` |
+| Decode P50/P95 | `12.158 / 12.470 ms` |
+| RTT P50/P95 | `1 / 5 ms` |
+| Packet loss / freeze count | `0% / 0` |
+
+This is a dynamic synthetic scene, not GTA gameplay. Request-to-first-frame
+was `57.595 s` and includes QA worker setup; it is not a warm-start metric.
+Browser presentation pacing is unavailable because `requestVideoFrameCallback`
+did not produce presentation callbacks.
+
+Evidence:
+
+```text
+docs/evidence/qualification-1440p60-rig2-wgc-dwm60-20261208T1322Z/
+```
+
+The existing direct-source evidence remains useful as a transport and codec
+probe but does not qualify WGC. The next gate is the 19-slot rolling rollout:
+each slot must show native 1440p, decoded browser frames, cleanup and a fresh
+accepted Pearl share before it is marked qualified.
+
 ## Update `2026-12-08 05:10 UTC` — direct 1440p canary qualified; gameplay pending EULA
 
 Direct external WebRTC is now functional on the isolated Rig 2 RTX 4090

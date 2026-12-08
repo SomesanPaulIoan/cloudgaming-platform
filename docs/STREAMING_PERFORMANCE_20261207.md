@@ -1,5 +1,68 @@
 # CloudGaming.ro streaming performance — 2026-12-07
 
+## Update 2026-12-08 13:10 UTC — native WGC capture reached 60 FPS
+
+The remaining 30 FPS capture limit was in DWM composition, not in VDD mode
+enumeration, WGC candidate exchange, NVENC, WebRTC, or the browser decoder.
+The reviewed `IGraphicsCaptureSession5` call was available and
+`put_MinUpdateInterval` returned `S_OK`, but DWM continued to deliver one frame
+per 33.33 ms. An application-owned D3D11 flip-model swapchain reproduced the
+same 30 FPS ceiling, so this was not specific to the GStreamer test window.
+
+Setting `DWMFRAMEINTERVAL=15` and restarting the existing headless DWM process
+changed delivery to a stable 58-60 FPS. Stock GStreamer 1.28.9 produced the
+same result as the experimental plugin builds, so no replacement
+`gstd3d11.dll` is required.
+
+Native WGC capture, 2560x1440, stock plugin:
+
+| Observation | Result |
+|---|---:|
+| Renderer | D3D11 test source, 59-60 presents/s |
+| WGC delivered after DWM reload | 58.75 FPS average in the final sample |
+| Capture width/height | 2560x1440 |
+| Dropped capture buffers | 0 |
+
+End-to-end customer transport through the normal browser player:
+
+| Metric | Measured result |
+|---|---:|
+| Session | `c2440d5a-23a7-43a7-8095-91cebd16ca48` |
+| Resolution | 2560x1440 |
+| Codec | H.264 |
+| Decoded FPS P50/P95 | 60.263 / 60.547 |
+| Bitrate P50/P95 | 27.557 / 27.803 Mbps |
+| Decode P50/P95 | 12.158 / 12.470 ms |
+| RTT P50/P95 | 1 / 5 ms |
+| Packet loss | 0% |
+| Freeze count | 0 |
+| Cumulative frames dropped | 21 |
+
+The session used the synthetic dynamic image, not GTA. The 57.595 s
+request-to-first-decoded-frame value includes worker setup and is not a
+platform warm-start measurement. Browser presentation callbacks were
+unavailable, so presentation pacing remains unmeasured.
+
+Evidence:
+
+- `docs/evidence/qualification-1440p60-rig2-wgc-dwm60-20261208T1322Z/streaming-result.json`
+- `docs/evidence/qualification-1440p60-rig2-wgc-dwm60-20261208T1322Z/gameplay.png`
+
+The production bootstrap now persists the limit in both the documented
+Terminal Services path and the DWM path, then restarts DWM once per Windows
+boot before the warm seat can accept a lease. Repeated bootstrap calls are
+idempotent within that boot.
+
+Rollback to the prior 1080p path is unchanged. To remove only the DWM override:
+
+```powershell
+Remove-ItemProperty 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations' `
+  -Name DWMFRAMEINTERVAL -ErrorAction SilentlyContinue
+Remove-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\Dwm' `
+  -Name DWMFRAMEINTERVAL -ErrorAction SilentlyContinue
+Stop-Process -Name dwm -Force
+```
+
 ## Update 2026-12-08 — direct 1440p transport qualified on the canary
 
 Direct WebRTC now works from the external MacBook through the normal internet
