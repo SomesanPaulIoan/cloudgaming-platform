@@ -676,6 +676,8 @@ if ($active.Count -ne 1) {
                     verify_owner=verify_owner)
                 prewarm_library.attach()
                 try:
+                    if not prewarm_sender.mount_library(gta_spec["build"]):
+                        raise RuntimeError("The prewarm GTA library did not come online")
                     warm.guest.prewarm(prewarm_sender, gta_prerequisites=True)
                 finally:
                     prewarm_library.detach()

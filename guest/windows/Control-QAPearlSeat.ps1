@@ -201,7 +201,12 @@ try {
             New-Item -ItemType Directory -Path $runDirectory | Out-Null
             & icacls.exe $runDirectory '/grant' ('*'+$idle.SID.Value+':(OI)(CI)M') | Out-Null
             if ($LASTEXITCODE) { throw 'Unable to allow mining output to the dedicated log.' }
-            [CustomerConsole]::Run($idle.SID.Value,$shell,$arguments,0) | Out-Null
+            $launcherId = [CustomerConsole]::Run($idle.SID.Value,$shell,$arguments,0)
+            if ($launcherId -le 0) { throw 'The idle miner launcher returned no process ID.' }
+            [IO.File]::WriteAllText(
+                (Join-Path $runDirectory 'launcher.pid'),
+                [string]$launcherId,
+                [Text.UTF8Encoding]::new($false))
         } else {
             Enable-ScheduledTask -TaskPath $taskPath -TaskName $taskName | Out-Null
             Start-ScheduledTask -TaskPath $taskPath -TaskName $taskName
@@ -214,6 +219,9 @@ try {
             @{ outcome = 'MINER_PROCESS_OBSERVED'; revision = $Revision;
                elapsed_ms = $timer.ElapsedMilliseconds } | ConvertTo-Json -Compress
             return
+        }
+        if ($idle -and $launcherId -and !(Get-Process -Id $launcherId -ErrorAction SilentlyContinue)) {
+            break
         }
         Start-Sleep -Seconds 1
     }

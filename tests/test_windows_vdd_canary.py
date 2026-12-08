@@ -40,6 +40,8 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         control = Path("guest/windows/Control-QAPearlSeat.ps1").read_text()
         self.assertIn("The interactive Pearl process did not start. $detail", control)
         self.assertIn("miner.stderr", control)
+        self.assertIn("launcher.pid", control)
+        self.assertIn("The idle miner launcher returned no process ID", control)
         worker = Path("scripts/windows-catalog-worker.py").read_text()
         self.assertIn('invoke("remove-vdd")', worker)
         self.assertNotIn('invoke("disable-vdd")', worker)
