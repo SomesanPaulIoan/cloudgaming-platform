@@ -184,7 +184,30 @@ public static class CustomerDisplayMode {
         $AdapterIndex = [int]$nvidia[0].Index
     } elseif (-not ($adapterInventory.Outputs | Where-Object {
         $_.Attached -and $_.Width -eq $PilotWidth -and $_.Height -eq $PilotHeight
-    })) { throw "No active ${PilotWidth}x${PilotHeight} output is verified." }
+    })) {
+        # IddCx adapters are intentionally absent from DXGI adapter enumeration.
+        # Verify the native virtual desktop through Win32 and let WGC resolve
+        # the rendering adapter from the approved window (-UseWindowAdapter).
+        Add-Type -AssemblyName System.Windows.Forms
+        $nativeScreen = [Windows.Forms.Screen]::AllScreens | Where-Object {
+            $_.Bounds.Width -eq $PilotWidth -and $_.Bounds.Height -eq $PilotHeight
+        } | Select-Object -First 1
+        $nativeIdd = Get-CimInstance Win32_VideoController | Where-Object {
+            $_.Status -eq 'OK' -and
+            $_.Name -match 'Virtual Display Driver|CloudGaming VDD' -and
+            $_.CurrentHorizontalResolution -eq $PilotWidth -and
+            $_.CurrentVerticalResolution -eq $PilotHeight -and
+            $_.CurrentRefreshRate -eq 60
+        } | Select-Object -First 1
+        if (!$nativeScreen -or !$nativeIdd) {
+            throw "No active ${PilotWidth}x${PilotHeight} IDD output is verified."
+        }
+        Write-CatalogSenderLog (
+            'NATIVE_IDD_READY ' + $nativeIdd.Name + ' ' +
+            $nativeIdd.CurrentHorizontalResolution + 'x' +
+            $nativeIdd.CurrentVerticalResolution + '@' +
+            $nativeIdd.CurrentRefreshRate)
+    }
     Write-CatalogSenderLog 'GRAPHICS_READY'
     $game = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
     if ($CustomerPhase) {

@@ -53,6 +53,8 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn('width=$PilotWidth,height=$PilotHeight', capture)
         self.assertIn("FitClient", capture)
         self.assertIn("The native 1440p customer display is unavailable.", capture)
+        self.assertIn("IddCx adapters are intentionally absent", capture)
+        self.assertIn("NATIVE_IDD_READY", capture)
         self.assertIn('media["PCG_CS2_WIDTH"] == 2560', sender)
         self.assertIn('args += " -UseWindowAdapter"', sender)
 
