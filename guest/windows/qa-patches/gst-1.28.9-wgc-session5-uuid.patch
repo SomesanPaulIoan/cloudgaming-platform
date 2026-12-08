@@ -1,0 +1,15 @@
+diff --git a/subprojects/gst-plugins-bad/sys/d3d11/gstd3d11winrtcapture.cpp b/subprojects/gst-plugins-bad/sys/d3d11/gstd3d11winrtcapture.cpp
+--- a/subprojects/gst-plugins-bad/sys/d3d11/gstd3d11winrtcapture.cpp
++++ b/subprojects/gst-plugins-bad/sys/d3d11/gstd3d11winrtcapture.cpp
+@@ -75,6 +75,11 @@ IGraphicsCaptureSession5MinUpdate : public IInspectable
+   virtual HRESULT STDMETHODCALLTYPE put_MinUpdateInterval (TimeSpan value) = 0;
+ };
+ 
++#ifdef __CRT_UUID_DECL
++__CRT_UUID_DECL(IGraphicsCaptureSession5MinUpdate, 0x67c0ea62, 0x1f85, 0x5061,
++    0x92, 0x5a, 0x23, 0x9b, 0xe0, 0xac, 0x09, 0xcb)
++#endif
++
+ #define D3D11_WINRT_CAPTURE_PROP_NAME "gst-d3d11-winrt-capture"
+ #define WM_GST_D3D11_WINRT_CAPTURE_CLOSED (WM_USER + 1)
+ 

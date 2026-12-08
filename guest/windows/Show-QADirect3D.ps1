@@ -68,13 +68,18 @@ if ($Nvidia) {
 $root = [Environment]::GetEnvironmentVariable('GSTREAMER_1_0_ROOT_MSVC_X86_64','Machine')
 if (-not $root) { $root = 'C:\gstreamer\1.0\msvc_x86_64' }
 $gst = Join-Path $root 'bin\gst-launch-1.0.exe'
-$argsRender = @('-v','d3d11testsrc','is-live=true',"adapter=$AdapterIndex",'pattern=snow','!',
- "video/x-raw(memory:D3D11Memory),format=BGRA,width=$Width,height=$Height,framerate=60/1",'!',
- 'fpsdisplaysink','text-overlay=false',
- "video-sink=`"d3d11videosink adapter=$AdapterIndex`"",'fps-update-interval=1000','sync=false')
+$patternExe = Join-Path $PSScriptRoot 'QAPatternSwapchain.exe'
+$patternSha256 = '74b9e170e65426110d7bbea1f83949710bd841e38314bb9e0bb3e62eeb42d0ed'
+if (!(Test-Path -LiteralPath $patternExe -PathType Leaf) -or
+    (Get-FileHash -LiteralPath $patternExe -Algorithm SHA256).Hash.ToLowerInvariant() -ne
+        $patternSha256) {
+    throw 'The reviewed native Direct3D11 pattern executable is unavailable.'
+}
+$argsRender = @('--width', $Width, '--height', $Height,
+    '--seconds', ($DurationSeconds + 180))
 $renderLog = Join-Path $env:TEMP 'cloudgaming-direct3d-render.log'
 $probeLog = Join-Path $env:TEMP 'cloudgaming-direct3d-sender.log'
-$renderer = Start-Process $gst -ArgumentList $argsRender -PassThru -RedirectStandardOutput $renderLog
+$renderer = Start-Process $patternExe -ArgumentList $argsRender -PassThru -RedirectStandardOutput $renderLog
 $sender = $null
 
 function Write-QAPatternDiagnostics([string]$Reason) {
@@ -98,7 +103,7 @@ function Write-QAPatternDiagnostics([string]$Reason) {
         $processes = @(Get-CimInstance Win32_Process | Where-Object {
             $_.ProcessId -eq $sender.Id -or
             $_.ParentProcessId -eq $sender.Id -or
-            $_.Name -match '^(gst-launch-1\.0|fpsdisplaysink|powershell)\.exe$'
+            $_.Name -match '^(QAPatternSwapchain|gst-launch-1\.0|fpsdisplaysink|powershell)\.exe$'
         })
         foreach ($process in $processes) {
             $parts.Add(
@@ -203,6 +208,7 @@ public static class QAWindowPlacement {
         $senderArgs += '-SyntheticDirectSource'
     }
     $sender = Start-Process "$PSHOME\powershell.exe" -WindowStyle Hidden -PassThru `
+        -RedirectStandardOutput ($probeLog + '.stdout') `
         -RedirectStandardError $probeLog -ArgumentList $senderArgs
     $null=$sender.Handle
     # Keep the child alive for the complete session window. The browser ends

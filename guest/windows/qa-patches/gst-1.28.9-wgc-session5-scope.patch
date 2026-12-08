@@ -1,0 +1,19 @@
+diff --git a/subprojects/gst-plugins-bad/sys/d3d11/gstd3d11winrtcapture.cpp b/subprojects/gst-plugins-bad/sys/d3d11/gstd3d11winrtcapture.cpp
+--- a/subprojects/gst-plugins-bad/sys/d3d11/gstd3d11winrtcapture.cpp
++++ b/subprojects/gst-plugins-bad/sys/d3d11/gstd3d11winrtcapture.cpp
+@@ -425,6 +425,7 @@ gst_d3d11_winrt_configure (GstD3D11WinRTCapture * self)
+   ComPtr < IDirect3D11CaptureFramePoolStatics2 > pool_statics2;
+   ComPtr < IGraphicsCaptureSession2 > session2;
+   ComPtr < IGraphicsCaptureSession3 > session3;
++  ComPtr < IGraphicsCaptureSession5MinUpdate > session5;
+   GstD3D11WinRTCaptureInner *inner = nullptr;
+ 
+   device_handle = gst_d3d11_device_get_device_handle (device);
+@@ -551,7 +552,6 @@ gst_d3d11_winrt_configure (GstD3D11WinRTCapture * self)
+ 
+   /* WGC otherwise defaults to a 30 FPS update ceiling even when the target
+    * monitor and producer are running at 60 Hz. */
+-  ComPtr < IGraphicsCaptureSession5MinUpdate > session5;
+   hr = inner->session.As (&session5);
+   if (SUCCEEDED (hr) && session5) {
+     TimeSpan interval = { 833333 };

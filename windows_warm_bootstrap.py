@@ -97,7 +97,7 @@ def configure_dwm_frame_rate(runtime):
 $ErrorActionPreference = 'Stop'
 $terminal = 'HKLM:\SYSTEM\CurrentControlSet\Control\Terminal Server\WinStations'
 $dwm = 'HKLM:\SOFTWARE\Microsoft\Windows\Dwm'
-$root = 'C:\ProgramData\CloudGamingV2'
+$root = 'C:\ProgramData\CloudGamingState\Dwm'
 $marker = Join-Path $root 'dwm-frame-interval-60.state'
 $null = [IO.Directory]::CreateDirectory($root)
 Set-ItemProperty -LiteralPath $terminal -Name DWMFRAMEINTERVAL `
@@ -117,7 +117,9 @@ $state = if (Test-Path -LiteralPath $marker -PathType Leaf) {
 } else {
     ''
 }
-if ($current.Count -gt 0 -and $state -match ("^" + $boot + ":")) {
+$currentIdentity = [string]$boot + ':' + (($current | Sort-Object Id |
+    ForEach-Object { $_.Id.ToString() }) -join ',')
+if ($current.Count -gt 0 -and $state -eq $currentIdentity) {
     'DWM_FRAME_INTERVAL_60'
     return
 }
@@ -134,6 +136,11 @@ do {
 } while ($replacement.Count -eq 0 -and [DateTime]::UtcNow -lt $deadline)
 if ($replacement.Count -eq 0) {
     throw 'DWM did not restart after applying its 60 FPS ceiling.'
+}
+Start-Sleep -Seconds 3
+$replacement = @(Get-Process dwm -ErrorAction SilentlyContinue)
+if ($replacement.Count -eq 0) {
+    throw 'DWM exited while applying its 60 FPS ceiling.'
 }
 $identity = [string]$boot + ':' + (($replacement | Sort-Object Id |
     ForEach-Object { $_.Id.ToString() }) -join ',')

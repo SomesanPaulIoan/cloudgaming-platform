@@ -19,7 +19,7 @@ LOG = logging.getLogger(__name__)
 class WindowsCatalogWorker:
     def __init__(self, backend, worker, gpu, request, username, *, stopping, audio=False,
                  gpu_scope=nullcontext, warm_runtime=None, cs2_worker=None,
-                 virtual_display=None, display_mode=None):
+                 virtual_display=None, display_mode=None, configure_dwm=None):
         self.backend = backend
         self.worker = worker
         self.gpu = gpu
@@ -32,6 +32,7 @@ class WindowsCatalogWorker:
         self.cs2_worker = cs2_worker
         self.virtual_display = virtual_display
         self.display_mode = display_mode
+        self.configure_dwm = configure_dwm
         self.next_health_check = 0
 
     def serve(self, stop_event, wait_seconds=2):
@@ -213,6 +214,9 @@ class WindowsCatalogWorker:
                             if self.display_mode is not None:
                                 self.display_mode(True)
                                 timing["virtual_display"] = monotonic() - pipeline_started
+                            if self.configure_dwm is not None:
+                                self.configure_dwm()
+                                timing["dwm_60hz"] = monotonic() - pipeline_started
                             control("advance", "PREPARING_STREAM")
                             timing["stream_state"] = monotonic() - pipeline_started
                             if qa_pattern:

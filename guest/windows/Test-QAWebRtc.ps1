@@ -88,6 +88,7 @@ if ($CustomerAppId -ne 3240220 -and (!$CustomerPhase -or !$PilotGameOnly -or !$P
 $root = [Environment]::GetEnvironmentVariable('GSTREAMER_1_0_ROOT_MSVC_X86_64','Machine')
 if (-not $root) { $root = 'C:\gstreamer\1.0\msvc_x86_64' }
 $launch = Join-Path $root 'bin\gst-launch-1.0.exe'
+$patternExe = Join-Path $PSScriptRoot 'QAPatternSwapchain.exe'
 $probeLog = Join-Path $env:SystemRoot 'Temp\cloudgaming-webrtc-probe.stderr'
 Write-CatalogSenderLog 'VALIDATED'
 if ($PilotDxgi -and (!$GtaEnhanced -or !$PilotLowDelay -or $UseWindowAdapter)) { throw 'DXGI requires the private GTA pilot.' }
@@ -393,7 +394,7 @@ if ($PatternWindowPid) {
     $window = Get-Process -Id $PatternWindowPid
     $handle = if ($CustomerPhase) { $target.Handle } else { $window.MainWindowHandle }
     $approved = if ($CustomerPhase) { [QAPilotInput]::GameWindowActive($handle, $window.Id) } elseif ($GtaEnhanced) { [QAGameImage]::Path($window.Id) -eq $game } elseif ($Direct3DPattern) {
-        $window.Path -eq $launch -and $window.MainWindowTitle -match 'Direct3D|D3D11'
+        $window.Path -eq $patternExe -and $window.MainWindowTitle -match 'Direct3D|D3D11'
     } else { $window.MainWindowTitle -eq 'CloudGaming WGC test pattern' }
     if (-not $approved -or
             $window.SessionId -eq 0 -or $window.SessionId -ne (Get-Process -Id $PID).SessionId -or
@@ -452,10 +453,10 @@ public static class QAGtaWindow {
         @('d3d11testsrc','is-live=true',"adapter=$AdapterIndex",'pattern=snow','!',
           "video/x-raw(memory:D3D11Memory),format=BGRA,width=$PilotWidth,height=$PilotHeight,framerate=60/1")
     } elseif ($SyntheticPattern) {
-        # WGC reports the renderer's actual client surface. Let d3d11convert
-        # normalize the verified borderless 2560x1440 client without forcing
-        # a caps mismatch before the first buffer.
-        @('d3d11screencapturesrc') + $capture + $capturePacing
+        # The native renderer owns an exact 2560x1440 client swapchain. Pinning
+        # those caps prevents the converter from inheriting a 30 Hz default.
+        @('d3d11screencapturesrc') + $capture + @(
+            '!', "video/x-raw(memory:D3D11Memory),width=$PilotWidth,height=$PilotHeight,framerate=60/1")
     } else {
         @('d3d11screencapturesrc') + $capture + $capturePacing + @(
             '!', "video/x-raw(memory:D3D11Memory),width=$PilotWidth,height=$PilotHeight,framerate=60/1")

@@ -59,7 +59,7 @@ if ($SyntheticPattern) {
     $game = Get-Process -Id $PatternWindowPid -ErrorAction Stop
     $handle = $game.MainWindowHandle
     if ($game.HasExited -or $game.MainWindowTitle -notmatch 'Direct3D|D3D11' -or
-        $game.Path -notmatch 'gst-launch-1\.0\.exe$' -or $handle -eq [IntPtr]::Zero -or
+        $game.Path -notmatch 'QAPatternSwapchain\.exe$' -or $handle -eq [IntPtr]::Zero -or
         $game.SessionId -eq 0 -or $game.SessionId -ne $session) {
         throw 'The synthetic Direct3D renderer window is unavailable.'
     }

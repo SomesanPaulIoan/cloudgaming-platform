@@ -1,0 +1,37 @@
+diff --git a/subprojects/gst-plugins-bad/sys/d3d11/gstd3d11winrtcapture.cpp b/subprojects/gst-plugins-bad/sys/d3d11/gstd3d11winrtcapture.cpp
+--- a/subprojects/gst-plugins-bad/sys/d3d11/gstd3d11winrtcapture.cpp
++++ b/subprojects/gst-plugins-bad/sys/d3d11/gstd3d11winrtcapture.cpp
+@@ -61,6 +61,15 @@ using namespace Windows::Graphics::DirectX::Direct3D11;
+ static SRWLOCK capture_list_lock = SRWLOCK_INIT;
+ static GList *capture_list = nullptr;
+ 
++/* Windows 11 exposes MinUpdateInterval on IGraphicsCaptureSession5. Some
++ * MinGW headers predate that interface, so keep the reviewed ABI locally. */
++MIDL_INTERFACE("67c0ea62-1f85-5061-925a-239be0ac09cb")
++IGraphicsCaptureSession5MinUpdate : public IInspectable
++{
++  virtual HRESULT STDMETHODCALLTYPE get_MinUpdateInterval (TimeSpan * value) = 0;
++  virtual HRESULT STDMETHODCALLTYPE put_MinUpdateInterval (TimeSpan value) = 0;
++};
++
+ #define D3D11_WINRT_CAPTURE_PROP_NAME "gst-d3d11-winrt-capture"
+ #define WM_GST_D3D11_WINRT_CAPTURE_CLOSED (WM_USER + 1)
+ 
+@@ -510,6 +519,17 @@ gst_d3d11_winrt_capture_new (GstD3D11Device * device,
+   inner->session.As (&session3);
+   if (session3)
+     session3->put_IsBorderRequired (self->show_border);
++
++  /* WGC otherwise defaults to a 30 FPS update ceiling even when the target
++   * monitor and producer are running at 60 Hz. */
++  ComPtr < IGraphicsCaptureSession5MinUpdate > session5;
++  hr = inner->session.As (&session5);
++  if (SUCCEEDED (hr) && session5) {
++    TimeSpan interval = { 166666 };
++    hr = session5->put_MinUpdateInterval (interval);
++    if (FAILED (hr))
++      GST_WARNING_OBJECT (self, "Could not set WGC MinUpdateInterval");
++  }
+ 
+   hr = inner->session->StartCapture ();
+   if (!gst_d3d11_result (hr, self->device)) {

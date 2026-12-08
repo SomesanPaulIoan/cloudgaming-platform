@@ -189,6 +189,72 @@ def install_game_only_capture(runtime, spec):
         raise RuntimeError("Windows did not compile the Game-Only capture assembly")
 
 
+WGC_60FPS_SHA256 = "b5f1253a958be5ee73449724de4cd9cc8dab98fa27cbb9bd4994827747fee7d0"
+WGC_STOCK_SHA256 = "178489dbccb3e9dcc92db20875176dca1df71892a9b1787ab4342f0465250b96"
+
+
+def install_wgc_60fps_plugin(runtime):
+    """Install the reviewed WGC 60 Hz plugin with a stock rollback copy."""
+    source = (Path(__file__).resolve().parents[1] / "guest" / "windows" /
+              "assets" / "gstd3d11-wgc-1.28.9-dwm60.dll")
+    content = trusted_file(source).read_bytes()
+    if hashlib.sha256(content).hexdigest() != WGC_60FPS_SHA256:
+        raise RuntimeError("The reviewed WGC 60 FPS plugin digest changed")
+    staging = r"C:\ProgramData\CloudGamingState\Wgc\gstd3d11.dll.next"
+    with ready_agent(runtime.sockets / "agent.sock", timeout=60) as send:
+        powershell(send, [
+            "-NoProfile", "-NonInteractive", "-Command",
+            r"$null=[IO.Directory]::CreateDirectory('C:\ProgramData\CloudGamingState\Wgc')",
+        ], timeout=30)
+        WindowsSaveQga._write(send, staging, content)
+        result = powershell(send, [
+            "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
+            "-Command", rf"""
+$ErrorActionPreference = 'Stop'
+$root = [Environment]::GetEnvironmentVariable(
+    'GSTREAMER_1_0_ROOT_MSVC_X86_64', 'Machine')
+if (!$root) {{ $root = 'C:\Program Files\gstreamer\1.0\msvc_x86_64' }}
+$plugin = Join-Path $root 'lib\gstreamer-1.0\gstd3d11.dll'
+$backup = $plugin + '.stock-1.28.9'
+$staging = '{staging}'
+$expected = '{WGC_60FPS_SHA256}'
+$stock = '{WGC_STOCK_SHA256}'
+if (!(Test-Path -LiteralPath $plugin -PathType Leaf)) {{
+    throw 'The installed GStreamer D3D11 plugin is missing.'
+}}
+$targetHash = (Get-FileHash -LiteralPath $plugin -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($targetHash -eq $expected -and
+        (Test-Path -LiteralPath $backup -PathType Leaf)) {{
+    Remove-Item -LiteralPath $staging -Force -ErrorAction SilentlyContinue
+    'WGC_60FPS_READY'
+    return
+}}
+if ($targetHash -ne $stock) {{
+    throw "Unexpected existing GStreamer D3D11 plugin: $targetHash"
+}}
+$stagedHash = (Get-FileHash -LiteralPath $staging -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($stagedHash -ne $expected) {{ throw 'The staged WGC plugin digest changed.' }}
+if (!(Test-Path -LiteralPath $backup -PathType Leaf)) {{
+    Copy-Item -LiteralPath $plugin -Destination $backup
+}}
+$backupHash = (Get-FileHash -LiteralPath $backup -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($backupHash -ne $stock) {{ throw 'The stock WGC rollback digest changed.' }}
+Copy-Item -LiteralPath $staging -Destination $plugin -Force
+Unblock-File -LiteralPath $plugin
+$installed = (Get-FileHash -LiteralPath $plugin -Algorithm SHA256).Hash.ToLowerInvariant()
+if ($installed -ne $expected) {{ throw 'Windows did not install the reviewed WGC plugin.' }}
+$inspect = @(& (Join-Path $root 'bin\gst-inspect-1.0.exe') d3d11screencapturesrc 2>$null)
+if ($LASTEXITCODE -ne 0 -or
+        !($inspect -match ('^\s*Filename\s+' + [regex]::Escape($plugin) + '\s*$'))) {{
+    throw 'GStreamer did not load the reviewed WGC plugin.'
+}}
+Remove-Item -LiteralPath $staging -Force -ErrorAction SilentlyContinue
+'WGC_60FPS_READY'
+"""], timeout=180)
+    if result != "WGC_60FPS_READY":
+        raise RuntimeError(result or "Windows did not install the WGC 60 FPS plugin")
+
+
 def invoke_canary_vdd(runtime, action, *arguments):
     helper = Path(__file__).with_name("windows-vdd-canary.py")
     result = subprocess.run(
@@ -263,7 +329,7 @@ def set_canary_virtual_display(runtime, spec, enabled):
         if not str(created).startswith("VDD_DEVICE_"):
             raise RuntimeError("The VDD device instance did not attach")
         last_error = None
-        deadline = monotonic() + 30
+        deadline = monotonic() + 75
         while monotonic() < deadline:
             try:
                 selected = invoke_canary_vdd(runtime, "mode")
@@ -613,6 +679,7 @@ foreach ($setting in @('standby-timeout-ac', 'standby-timeout-dc',
                     raise RuntimeError("The permanent Windows power policy was not confirmed")
                 install_windows_prerequisites(runtime)
                 if virtual_display is not None:
+                    install_wgc_60fps_plugin(runtime)
                     configure_dwm_frame_rate(runtime)
                 install_steam_client_service(runtime)
                 if cfg.get("evaluation_required") is True:
@@ -700,6 +767,9 @@ if ($active.Count -ne 1) {
                 service = WindowsCatalogWorker(backend, worker, slot_data.uuid, request, username,
                     stopping=stop.is_set, audio=cfg.get("audio") is True, warm_runtime=warm,
                     virtual_display=virtual_display,
+                    configure_dwm=(
+                        lambda: configure_dwm_frame_rate(warm.runtime)
+                        if virtual_display is not None else None),
                     display_mode=(
                         lambda enabled: set_canary_virtual_display(
                             warm.runtime, virtual_display, enabled)

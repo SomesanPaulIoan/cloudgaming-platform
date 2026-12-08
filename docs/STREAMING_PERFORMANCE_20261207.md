@@ -10,16 +10,18 @@ per 33.33 ms. An application-owned D3D11 flip-model swapchain reproduced the
 same 30 FPS ceiling, so this was not specific to the GStreamer test window.
 
 Setting `DWMFRAMEINTERVAL=15` and restarting the existing headless DWM process
-changed delivery to a stable 58-60 FPS. Stock GStreamer 1.28.9 produced the
-same result as the experimental plugin builds, so no replacement
-`gstd3d11.dll` is required.
+changed delivery to a stable 58-60 FPS in the idle test. Portable-profile
+logon creates another DWM lifecycle, so the final path also pins an explicit
+16.666 ms WGC update interval and reloads DWM after VDD attachment. The
+reviewed LGPL plugin source patches and stock rollback DLL are versioned under
+`guest/windows/qa-patches/` and `guest/windows/assets/`.
 
 Native WGC capture, 2560x1440, stock plugin:
 
 | Observation | Result |
 |---|---:|
 | Renderer | D3D11 test source, 59-60 presents/s |
-| WGC delivered after DWM reload | 58.75 FPS average in the final sample |
+| WGC source | explicit 60/1 D3D11 caps |
 | Capture width/height | 2560x1440 |
 | Dropped capture buffers | 0 |
 
@@ -27,16 +29,16 @@ End-to-end customer transport through the normal browser player:
 
 | Metric | Measured result |
 |---|---:|
-| Session | `c2440d5a-23a7-43a7-8095-91cebd16ca48` |
+| Session | `2e2cb7bd-bdec-413b-9a1c-dca15378c7fc` |
 | Resolution | 2560x1440 |
 | Codec | H.264 |
-| Decoded FPS P50/P95 | 60.263 / 60.547 |
-| Bitrate P50/P95 | 27.557 / 27.803 Mbps |
-| Decode P50/P95 | 12.158 / 12.470 ms |
-| RTT P50/P95 | 1 / 5 ms |
+| Decoded FPS P50/P95 | 58.394 / 60.030 |
+| Bitrate P50/P95 | 11.286 / 11.892 Mbps |
+| Decode P50/P95 | 6.496 / 6.831 ms |
+| RTT P50/P95 | 1 / 3 ms |
 | Packet loss | 0% |
 | Freeze count | 0 |
-| Cumulative frames dropped | 21 |
+| Frames dropped | 0 |
 
 The session used the synthetic dynamic image, not GTA. The 57.595 s
 request-to-first-decoded-frame value includes worker setup and is not a
@@ -45,13 +47,16 @@ unavailable, so presentation pacing remains unmeasured.
 
 Evidence:
 
-- `docs/evidence/qualification-1440p60-rig2-wgc-dwm60-20261208T1322Z/streaming-result.json`
-- `docs/evidence/qualification-1440p60-rig2-wgc-dwm60-20261208T1322Z/gameplay.png`
+- `docs/evidence/qualification-1440p60-rig2-wgc-lifecycle-20261208T1503Z/streaming-result.json`
+- `docs/evidence/qualification-1440p60-rig2-wgc-lifecycle-20261208T1503Z/gameplay.png`
 
 The production bootstrap now persists the limit in both the documented
 Terminal Services path and the DWM path, then restarts DWM once per Windows
-boot before the warm seat can accept a lease. Repeated bootstrap calls are
-idempotent within that boot.
+profile lifecycle after VDD attachment. It installs the reviewed WGC plugin
+with an exact SHA-256 check and preserves `gstd3d11.dll.stock-1.28.9` for
+rollback. The QA renderer is now a small application-owned D3D11 flip-model
+swapchain; `d3d11videosink` remained capped at 30 FPS under WGC even though
+its own framebuffer loop was rendering at 60 FPS.
 
 Rollback to the prior 1080p path is unchanged. To remove only the DWM override:
 

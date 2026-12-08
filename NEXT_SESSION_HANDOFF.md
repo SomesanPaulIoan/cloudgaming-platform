@@ -9,22 +9,22 @@ swapchain still delivered exactly 30 updates/s. Setting
 `DWMFRAMEINTERVAL=15` and restarting DWM raised the same capture path to a
 stable 58-60 FPS.
 
-Stock GStreamer 1.28.9 is sufficient; no custom `gstd3d11.dll` is required.
-The bootstrap now sets both DWM registry paths, restarts DWM once per Windows
-boot, records an idempotence marker, and verifies that composition returned
-before the slot serves a customer.
+The final path pins WGC to 16.666 ms, uses an application-owned D3D11
+flip-model swapchain, sets both DWM registry paths, and reloads DWM after VDD
+attachment and portable-profile logon. The reviewed LGPL GStreamer plugin is
+installed with an exact SHA-256 check and a stock rollback DLL.
 
 End-to-end browser qualification on Rig 2 RTX 4090:
 
 | Metric | Result |
 |---|---:|
-| Session | `c2440d5a-23a7-43a7-8095-91cebd16ca48` |
+| Session | `2e2cb7bd-bdec-413b-9a1c-dca15378c7fc` |
 | Resolution | native `2560x1440` |
 | Codec / transport | H.264 / direct UDP |
-| Decoded FPS P50/P95 | `60.263 / 60.547` |
-| Bitrate P50/P95 | `27.557 / 27.803 Mbps` |
-| Decode P50/P95 | `12.158 / 12.470 ms` |
-| RTT P50/P95 | `1 / 5 ms` |
+| Decoded FPS P50/P95 | `58.394 / 60.030` |
+| Bitrate P50/P95 | `11.286 / 11.892 Mbps` |
+| Decode P50/P95 | `6.496 / 6.831 ms` |
+| RTT P50/P95 | `1 / 3 ms` |
 | Packet loss / freeze count | `0% / 0` |
 
 This is a dynamic synthetic scene, not GTA gameplay. Request-to-first-frame
@@ -35,7 +35,7 @@ did not produce presentation callbacks.
 Evidence:
 
 ```text
-docs/evidence/qualification-1440p60-rig2-wgc-dwm60-20261208T1322Z/
+docs/evidence/qualification-1440p60-rig2-wgc-lifecycle-20261208T1503Z/
 ```
 
 The existing direct-source evidence remains useful as a transport and codec
