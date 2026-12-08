@@ -156,7 +156,8 @@ class CustomerStreamTests(TestCase):
             self.assertIsNone(claim(conn, "rig2", GPU))
             self.assertIsNone(stream.pending(conn, "rig3", GPU))
             self.assertEqual(stream.pending(conn, "rig2", GPU), {
-                "id": session, "generation": 1, "account_id": owner, "app_id": 3240220, "setup": False})
+                "id": session, "generation": 1, "account_id": owner, "app_id": 3240220,
+                "planned_seconds": None, "setup": False, "qa_pattern": False})
             self.assertEqual(worker("claim"), {})
             self.assertIsNone(stream.pending(conn, "rig2", GPU))
             for state in ("PREPARING_GPU", "CREATING_VM", "BOOTING_VM", "PREPARING_STREAM"):

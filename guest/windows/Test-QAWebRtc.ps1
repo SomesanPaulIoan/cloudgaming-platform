@@ -6,6 +6,7 @@ param(
     [string]$Endpoint,
     [ValidateRange(0,2147483647)][int]$PatternWindowPid = 0,
     [switch]$Direct3DPattern,
+    [switch]$SyntheticPattern,
     [switch]$GtaEnhanced,
     [ValidateSet('auth','game')][string]$CustomerPhase,
     [ValidateSet(1091500,1174180,990080,271590,3240220,730,570,2357570,578080,236390,230410)][int]$CustomerAppId = 3240220,
@@ -110,7 +111,10 @@ if (($PilotPlayoutMaxMs -gt 0 -or $PilotSeparateAudioSync) -and
     (!$PilotDirectAudio -or !$PilotTrace -or !$PilotGameOnly)) {
     throw 'Audio sync and playout trials require the private direct-audio sender.'
 }
-if ($PilotTrace -and ((!$PilotDxgi -and !$PilotGameOnly) -or !$PilotDataChannel)) { throw 'Tracing requires the GTA DataChannel pilot.' }
+if ($PilotTrace -and ((!$PilotDxgi -and !$PilotGameOnly -and !$SyntheticPattern) -or
+        (!$PilotDataChannel -and !$SyntheticPattern))) {
+    throw 'Tracing requires the GTA DataChannel pilot.'
+}
 if ($DurationSeconds -gt 600 -and !$PilotTrace) { throw 'Extended duration requires private pipeline tracing.' }
 if ($DurationSeconds -gt 750 -and $CustomerPhase -ne 'game') { throw 'Extended runtime requires a catalog game stream.' }
 if ($PilotWhipVideoUnsynced -and !$PilotTrace) { throw 'The WHIP experiment requires private pipeline tracing.' }
@@ -444,7 +448,11 @@ if ($PilotLan -and (!$PilotTrace -or !$PilotDataChannel -or $PilotStun)) { throw
 if ($PilotStun) { $pipeline += 'stun-server=stun://31.97.46.227:27049' }
 $transport = @('!','sender.video_0')
 if ($PilotDirectSender) {
-    if ((!$PilotLan -and !$PilotStun) -or !$PilotTrace -or (!$PilotDxgi -and !$PilotGameOnly) -or (!$PilotVideoOnly -and !$PilotDirectAudio) -or $PilotGccFollow -or $PilotVideoKbps -notin @(5000,8000,12000,15000,20000,25000) -or $PilotFecPercent -notin @(0,10,20)) {
+    if ((!$PilotLan -and !$PilotStun) -or !$PilotTrace -or
+        (!$PilotDxgi -and !$PilotGameOnly -and !$SyntheticPattern) -or
+        (!$PilotVideoOnly -and !$PilotDirectAudio) -or $PilotGccFollow -or
+        $PilotVideoKbps -notin @(5000,8000,12000,15000,20000,25000) -or
+        $PilotFecPercent -notin @(0,10,20)) {
         throw 'Direct sender requires a reviewed rate, traced GTA and an explicit ICE route.'
     }
     $pipeline = @('-v','webrtcbin','name=direct_sender','bundle-policy=max-bundle')

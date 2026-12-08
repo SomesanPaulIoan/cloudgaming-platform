@@ -37,7 +37,7 @@ from windows_profile_volume import WindowsPortableProfiles
 from windows_profile_sync import ReplicatedPortableProfiles
 from windows_qemu import WindowsQemuLauncher, WindowsResources, windows_worker
 from windows_save_qga import WindowsSaveQga, powershell, ready_agent
-from windows_sender import WindowsSender
+from windows_sender import WindowsSender, run_pattern
 from windows_warm_runtime import WindowsWarmLibrary
 from windows_warm_bootstrap import (
     WindowsWarmBootstrap,

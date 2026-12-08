@@ -7,7 +7,7 @@ from uuid import UUID
 from windows_display import prepare_display
 from windows_lease_network import WindowsLeaseNetwork
 from windows_pilot_signaling import SignalingConflict
-from windows_sender import WindowsSender, run_golden
+from windows_sender import WindowsSender, run_golden, run_pattern
 from windows_qemu import WindowsQemuLauncher
 from windows_warm_seat import WindowsHandoffCancelled
 from windows_games import CATALOG_APP_IDS
@@ -156,7 +156,10 @@ class WindowsCatalogWorker:
         timing = {}
         # Resolve the encrypted volume and seat identity first. A provisioning
         # error must not consume a reservation or disturb the idle miner.
-        lease = warm.lease(session, pending["account_id"], pending["setup"], app_id)
+        qa_pattern = pending.get("qa_pattern") is True
+        lease = warm.lease(
+            session, pending["account_id"], pending["setup"], app_id,
+            synthetic=qa_pattern)
         timing["lease"] = monotonic() - pipeline_started
         media(operation="claim", generation=generation)
         control("advance", "PREPARING_GPU")
@@ -203,7 +206,8 @@ class WindowsCatalogWorker:
                         control("advance", "CREATING_VM")
                         control("advance", "BOOTING_VM")
                         timing["vm_state"] = monotonic() - pipeline_started
-                        sender, network = lease.prepare()
+                        sender, network = (
+                            lease.prepare_pattern() if qa_pattern else lease.prepare())
                         timing["guest_ready"] = monotonic() - pipeline_started
                         if not stopping():
                             if self.display_mode is not None:
@@ -211,9 +215,16 @@ class WindowsCatalogWorker:
                                 timing["virtual_display"] = monotonic() - pipeline_started
                             control("advance", "PREPARING_STREAM")
                             timing["stream_state"] = monotonic() - pipeline_started
-                            ready = run_golden(sender, network, media, generation, stopping,
-                                audio=self.audio, setup=pending["setup"], launch_game=lease.launch_game,
-                                sender_turn=pending.get("sender_turn"))
+                            if qa_pattern:
+                                planned = pending.get("planned_seconds")
+                                duration = min(750, max(90, int(planned or 180) + 30))
+                                ready = run_pattern(
+                                    sender, network, media, generation, stopping,
+                                    width=2560, height=1440, duration=duration)
+                            else:
+                                ready = run_golden(sender, network, media, generation, stopping,
+                                    audio=self.audio, setup=pending["setup"], launch_game=lease.launch_game,
+                                    sender_turn=pending.get("sender_turn"))
                             timing["ready"] = monotonic() - pipeline_started
                 except SignalingConflict:
                     LOG.info("Windows warm signaling ended for %s", session)

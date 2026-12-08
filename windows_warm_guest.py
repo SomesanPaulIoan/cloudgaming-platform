@@ -158,6 +158,21 @@ if ((Test-Path -LiteralPath '{marker}' -PathType Leaf) -and
             sender.prepare_gta_prerequisites()
             self.runtime.gta_prerequisites_ready = True
 
+    def prepare_pattern(self, session, account, username, app_id):
+        """Prepare a limited profile for the generated dynamic-pattern sender."""
+        self.verify_owner()
+        if (self.lease is not None or not isinstance(session, UUID)
+                or type(account) is not int or account < 1
+                or username != self.username(account) or app_id not in self.games):
+            raise RuntimeError("Expected an exclusive synthetic QA lease")
+        sender = WindowsSender(self.runtime, username, self.host.egress,
+                               app_id=app_id, ice_port_range=self.host.ice_port_range)
+        sender.install_capture_scripts(story_mode=True)
+        sender.synchronize_clock()
+        if not sender.configure():
+            raise RuntimeError("The synthetic QA seat did not configure its egress")
+        return sender
+
     def prepare(self, session, account, username, setup, app_id):
         self.verify_owner()
         if (self.lease is not None or not isinstance(session, UUID)

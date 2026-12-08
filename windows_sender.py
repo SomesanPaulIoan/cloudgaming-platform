@@ -1185,6 +1185,48 @@ $media = Get-Process -Id $id -ErrorAction Stop
         self.runtime.windows_sender_process = tuple(map(int, result.split(":")))
         return True
 
+    def start_pattern(self, endpoint, *, width, height, duration=180,
+                      ice_port_range=None, video_kbps=25000, fec_percent=10):
+        """Start the isolated dynamic D3D11 pattern sender used by generic QA."""
+        if (not re.fullmatch(r"http://10\.0\.2\.2:18751/[A-Za-z0-9_-]{32}/whip", endpoint)
+                or (width, height) not in ((1920, 1080), (2560, 1440))
+                or type(duration) is not int or not 90 <= duration <= 750
+                or video_kbps not in (5000, 8000, 12000, 15000, 20000, 25000)
+                or fec_percent not in (0, 10, 20)):
+            raise ValueError("Invalid synthetic pattern media configuration")
+        if ice_port_range is not None and (
+                not isinstance(ice_port_range, tuple)
+                or any(type(port) is not int or not 1024 <= port <= 65535
+                       for port in ice_port_range)):
+            raise ValueError("Invalid synthetic pattern ICE port range")
+        names = ("Show-QADirect3D.ps1", "Test-QAWebRtc.ps1",
+                 "Test-QAGraphics.ps1", "CustomerConsole.cs")
+        self._ensure_script_bundle(names)
+        arguments = (
+            f'-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned '
+            f'-File "{SCRIPTS}\\Show-QADirect3D.ps1" -Endpoint {endpoint} -Nvidia '
+            f'-Width {width} -Height {height} -DurationSeconds {duration} '
+            f'-VideoKbps {video_kbps} -FecPercent {fec_percent}'
+        )
+        if ice_port_range is not None:
+            arguments += f" -IceMinPort {ice_port_range[0]} -IceMaxPort {ice_port_range[1]}"
+        command = f"""
+$principal = Get-LocalUser -Name '{self.username}'
+if (!$principal.Enabled -or $principal.SID -in @((Get-LocalGroupMember -SID 'S-1-5-32-544').SID)) {{
+    throw 'Expected the limited customer seat.'
+}}
+Add-Type -Path '{SCRIPTS}\\CustomerConsole.cs'
+$id = [CustomerConsole]::Run($principal.SID.Value, '{POWERSHELL}', '{arguments}', 0)
+$media = Get-Process -Id $id -ErrorAction Stop
+[string]$id + ':' + $media.StartTime.ToFileTimeUtc()
+"""
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            result = launch_receipt(send, command)
+        if not re.fullmatch(r"[0-9]{1,10}:[0-9]{1,20}", result):
+            raise RuntimeError("Unverified synthetic sender process identity")
+        self.runtime.windows_sender_process = tuple(map(int, result.split(":")))
+        return True
+
     def process_check(self, action, *, timeout=25, boot_timeout=20):
         process = getattr(self.runtime, "windows_sender_process", None)
         if process is None:
@@ -1499,3 +1541,52 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
             with suppress(SignalingConflict):
                 exchange.request("revoke")
     return verified_game
+
+
+def run_pattern(sender, network: WindowsLeaseNetwork, call, generation, stopping, *,
+                width=2560, height=1440, duration=180, video_kbps=25000, fec_percent=10):
+    """Stream a synthetic dynamic D3D11 pattern through the customer transport."""
+    exchange = WindowsMediaExchange(
+        call, generation, network.permit_media_endpoints,
+        network.permit_media_addresses)
+    started = monotonic()
+    ready = False
+    try:
+        with network.signal(exchange) as broker:
+            if not sender.start_pattern(
+                    broker.endpoint, width=width, height=height, duration=duration,
+                    ice_port_range=sender.ice_port_range,
+                    video_kbps=video_kbps, fec_percent=fec_percent):
+                raise RuntimeError("Could not dispatch the synthetic Windows sender")
+            LOG.info("%s: synthetic %sx%s sender dispatched", network.session, width, height)
+            deadline = started + duration + 30
+            while not stopping() and monotonic() < deadline:
+                row = exchange.request("poll")
+                connected = broker.media_connected()
+                if row.get("retry_requested"):
+                    raise RuntimeError("Browser rejected the synthetic media generation")
+                if (row.get("observed_frame") and exchange.media_permitted.is_set()
+                        and connected):
+                    exchange.request("ready")
+                    ready = True
+                    LOG.info("%s: synthetic browser frame verified after %.2fs",
+                             network.session, monotonic() - started)
+                    break
+                if not sender.alive():
+                    raise RuntimeError("Synthetic Windows sender exited before the first frame")
+                sleep(1)
+            if not ready:
+                raise TimeoutError("Synthetic browser media did not produce a decoded frame")
+            while not stopping():
+                if not sender.alive():
+                    break
+                sleep(1)
+    finally:
+        try:
+            exchange.close()
+            if not sender.stop():
+                raise RuntimeError("Could not stop the synthetic Windows sender")
+        finally:
+            with suppress(SignalingConflict):
+                exchange.request("revoke")
+    return ready

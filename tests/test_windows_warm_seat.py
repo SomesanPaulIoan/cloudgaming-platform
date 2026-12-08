@@ -594,6 +594,37 @@ class WarmMultiGameTests(TestCase):
 
         library.attach.assert_not_called()
 
+    def test_synthetic_pattern_lease_binds_profile_without_a_game_library(self):
+        runtime = SimpleNamespace(
+            sockets=Path("/unused"), directory=Path("/unused"), active_session=None)
+        network = Mock()
+        network.saves.return_value = nullcontext()
+        guest = Mock()
+        pattern_sender = Mock()
+        pattern_sender.stop.return_value = True
+        guest.prepare_pattern.return_value = pattern_sender
+        host = SimpleNamespace(
+            verify_owner=Mock(), idle_username="pcg-idle", runtime=runtime,
+            active_session=None, subnet=IPv4Network("172.31.22.0/30"),
+            guest=guest, save_upstream=Mock())
+        volume = Mock()
+        session = uuid4()
+        lease = WindowsWarmLease(
+            host, session, 1, "pcg-client", volume, False, 3240220, None)
+
+        with patch("windows_warm_runtime.WindowsLeaseNetwork", return_value=network):
+            sender, returned = lease.prepare_pattern()
+
+        self.assertIs(sender, pattern_sender)
+        self.assertIs(returned, network)
+        guest.prepare_pattern.assert_called_once_with(
+            session, 1, "pcg-client", 3240220)
+        volume.bind_user_profile.assert_called_once_with("pcg-client", bind=True)
+        volume.switch_console.assert_called_once_with(
+            "pcg-idle", "pcg-client", portable_target=True, reboot=False)
+        self.assertTrue(lease.cleanup())
+        pattern_sender.stop.assert_called_once_with()
+
     def test_guest_prewarms_reusable_capture_tasks_and_gta_prerequisites(self):
         runtime = SimpleNamespace(gta_prerequisites_ready=False)
         guest = object.__new__(WindowsWarmGuest)

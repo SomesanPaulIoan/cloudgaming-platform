@@ -349,6 +349,14 @@ class WindowsResources(UbuntuResources):
             state.mkdir(mode=0o700)
             os.chown(state, self.uid, self.gid)
         socket = runtime.sockets / "tpm.sock"
+        if os.path.lexists(socket):
+            metadata = socket.lstat()
+            if not stat.S_ISSOCK(metadata.st_mode):
+                raise RuntimeError("Unexpected Windows TPM control path")
+            # A graceful QEMU stop can leave the swtpm control socket behind.
+            # The slot lock and the absence of a tracked TPM process above make
+            # this exact stale socket safe to retire before rebinding.
+            socket.unlink()
         command = [*runtime.argv_prefix]
         if self.tpm_libraries:
             libraries = self.tpm_libraries

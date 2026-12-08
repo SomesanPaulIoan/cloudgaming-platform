@@ -3,20 +3,29 @@
 param([Parameter(Mandatory)]
       [ValidatePattern('^http://10\.0\.2\.2:18751/[a-zA-Z0-9_-]{32}/whip$')][string]$Endpoint,
       [switch]$LocalDxgi,
-      [switch]$Nvidia)
+      [switch]$Nvidia,
+      [ValidateSet(1920,2560)][int]$Width = 2560,
+      [ValidateSet(1080,1440)][int]$Height = 1440,
+      [ValidateRange(90,750)][int]$DurationSeconds = 180,
+      [ValidateRange(0,65535)][int]$IceMinPort = 0,
+      [ValidateRange(0,65535)][int]$IceMaxPort = 0,
+      [ValidateSet(0,5000,8000,12000,15000,20000,25000)][int]$VideoKbps = 25000,
+      [ValidateSet(0,10,20)][int]$FecPercent = 10)
 $ErrorActionPreference = 'Stop'
+if (($Width -eq 1920 -and $Height -ne 1080) -or
+    ($Width -eq 2560 -and $Height -ne 1440)) { throw 'Unsupported test resolution.' }
 $AdapterIndex = -1
 if ($Nvidia) {
     $inventory = Join-Path $env:TEMP 'cloudgaming-qa-graphics.json'
     $adapterInventory = Get-Content -Raw -LiteralPath $inventory | ConvertFrom-Json
     $adapters = @($adapterInventory |
-        Where-Object {$_.Vendor -eq 4318 -and $_.Name -eq 'NVIDIA GeForce RTX 4090' -and
+        Where-Object {$_.Vendor -eq 4318 -and
                       -not $_.Software -and $_.D3D11 -eq '0x00000000'})
     if ($adapters.Count -gt 1) {
         $adapters = @($adapters | Where-Object {$_.Outputs | Where-Object {$_.Attached}})
     }
     if ($adapters.Count -ne 1 -or $adapters[0].Index -lt 0 -or $adapters[0].Index -gt 15) {
-        throw 'Expected one enumerated hardware RTX 4090 render adapter.'
+        throw 'Expected one enumerated hardware NVIDIA render adapter.'
     }
     $AdapterIndex = [int]$adapters[0].Index
 }
@@ -24,7 +33,7 @@ $root = [Environment]::GetEnvironmentVariable('GSTREAMER_1_0_ROOT_MSVC_X86_64','
 if (-not $root) { $root = 'C:\gstreamer\1.0\msvc_x86_64' }
 $gst = Join-Path $root 'bin\gst-launch-1.0.exe'
 $argsRender = @('-v','videotestsrc','is-live=true','pattern=ball','!',
- 'video/x-raw,format=BGRA,width=1920,height=1080,framerate=60/1','!','d3d11upload','!',
+ "video/x-raw,format=BGRA,width=$Width,height=$Height,framerate=60/1",'!','d3d11upload','!',
  'fpsdisplaysink','text-overlay=false',
  "video-sink=`"d3d11videosink adapter=$AdapterIndex`"",'fps-update-interval=1000','sync=true')
 $renderLog = Join-Path $env:TEMP 'cloudgaming-direct3d-render.log'
@@ -58,7 +67,7 @@ try {
     }
     Add-Type -AssemblyName System.Windows.Forms
     $display = [Windows.Forms.Screen]::AllScreens | Where-Object {
-        $_.Bounds.Width -eq 1920 -and $_.Bounds.Height -eq 1080
+        $_.Bounds.Width -eq $Width -and $_.Bounds.Height -eq $Height
     } | Select-Object -First 1
     if ($display) {
         Add-Type @'
@@ -73,15 +82,26 @@ public static class QAWindowPlacement {
         $area = $display.WorkingArea
         if (-not [QAWindowPlacement]::SetWindowPos($renderer.MainWindowHandle, [IntPtr]::Zero,
             $area.X, $area.Y, $area.Width, $area.Height, 0x0014)) {
-            throw 'Could not place the test window on the 1080p output.'
+            throw "Could not place the test window on the $($Width)x$($Height) output."
         }
         Start-Sleep -Seconds 2
         $renderer.Refresh()
+    } else {
+        throw "No attached $($Width)x$($Height) display was enumerated."
     }
     $test = Join-Path $PSScriptRoot 'Test-QAWebRtc.ps1'
-    $sender = Start-Process "$PSHOME\powershell.exe" -WindowStyle Hidden -PassThru -RedirectStandardError $probeLog -ArgumentList @(
+    $senderArgs = @(
         '-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',('"{0}"' -f $test),
-        '-Endpoint',$Endpoint,'-PatternWindowPid',$renderer.Id,'-Direct3DPattern','-AdapterIndex',$AdapterIndex)
+        '-Endpoint',$Endpoint,'-PatternWindowPid',$renderer.Id,'-Direct3DPattern',
+        '-SyntheticPattern','-AdapterIndex',$AdapterIndex,'-PilotDirectSender',
+        '-PilotLowDelay','-PilotTrace','-PilotStun','-PilotVideoOnly','-PilotVideoKbps',$VideoKbps,
+        '-PilotFecPercent',$FecPercent,'-PilotWidth',$Width,'-PilotHeight',$Height,
+        '-DurationSeconds',$DurationSeconds)
+    if ($IceMinPort -or $IceMaxPort) {
+        $senderArgs += @('-IceMinPort',$IceMinPort,'-IceMaxPort',$IceMaxPort)
+    }
+    $sender = Start-Process "$PSHOME\powershell.exe" -WindowStyle Hidden -PassThru `
+        -RedirectStandardError $probeLog -ArgumentList $senderArgs
     $null=$sender.Handle
     if (-not $sender.WaitForExit(100000)) { throw 'Direct3D capture exceeded its deadline.' }
     exit $sender.ExitCode

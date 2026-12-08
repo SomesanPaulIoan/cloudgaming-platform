@@ -237,6 +237,7 @@ async function main() {
         duration_seconds: duration,
         request_id: crypto.randomUUID(),
       };
+      if (qaPattern) payload.qa_pattern = true;
       if (rig && gpu) Object.assign(payload, {rig, gpu});
       const post = async body => {
         const response = await fetch('/api/sessions', {
@@ -258,7 +259,8 @@ async function main() {
         throw new Error(`Session start failed: ${result.status} ${JSON.stringify(result.body)}`);
       }
       return result.body;
-    }, {duration: durationApiSeconds, rig: auth.rig || null, gpu: auth.gpu || null});
+    }, {duration: durationApiSeconds, rig: auth.rig || null, gpu: auth.gpu || null,
+      qaPattern: auth.qa_pattern === true});
     const acceptedMs = Date.now() - requestStarted;
     const navigationStarted = Date.now();
     await page.goto(`${origin}/gaming/session/${session.id}${transport === 'relay' ? '?transport=relay' : ''}`, {

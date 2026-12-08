@@ -58,7 +58,7 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
             lifecycle.index("return lease.cleanup()"),
         )
         self.assertLess(
-            lifecycle.index("sender, network = lease.prepare()"),
+            lifecycle.index("lease.prepare()"),
             lifecycle.index("self.display_mode(True)"),
         )
 

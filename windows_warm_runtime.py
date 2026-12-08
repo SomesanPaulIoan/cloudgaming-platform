@@ -355,7 +355,7 @@ $code = if ($product.Name -match 'Evaluation') {
         self._license_health_at = now
         return dict(health)
 
-    def lease(self, session, account, setup, app_id):
+    def lease(self, session, account, setup, app_id, *, synthetic=False):
         if not isinstance(session, UUID) or self.active_session is not None:
             raise RuntimeError("Expected one lease on the warm Windows VM")
         self.verify_owner()
@@ -367,7 +367,7 @@ $code = if ($product.Name -match 'Evaluation') {
         volume = self.profiles.volume(account, self.runtime.sockets / "qmp.sock",
             self.runtime.sockets / "agent.sock", bus=self.profile_bus, verify_owner=self.verify_owner)
         library = None
-        if not setup:
+        if not setup and not synthetic:
             if app_id not in self.games:
                 raise ValueError("Unsupported warm Windows catalog title")
             spec = self.games[app_id]
@@ -412,6 +412,7 @@ class WindowsWarmLease:
         self.console_switch_started = False
         self.steam_selected = False
         self.sender = None
+        self.pattern_sender = None
 
     def _owns_network(self, session):
         self.host.verify_owner()
@@ -499,6 +500,37 @@ class WindowsWarmLease:
             ice_port_range=ice_port_range)
         return self.sender, network
 
+    def prepare_pattern(self):
+        """Bind the portable profile without mounting or launching a game."""
+        host = self.host
+        started = monotonic()
+        host.verify_owner()
+        if host.active_session is not None or self.library is not None:
+            raise RuntimeError("The synthetic warm lease has another owner")
+        host.active_session = self.session
+        network = WindowsLeaseNetwork(host.runtime, self.session, verify_warm_lease=self._owns_network)
+        network.prepare()
+        network_ready = monotonic()
+        self.scope.enter_context(network.saves(host.save_upstream))
+        self.volume.bind_user_profile(self.username, bind=True)
+        self.profile_bound = True
+        profile_ready = monotonic()
+        self.console_switch_started = True
+        self.volume.switch_console(
+            host.idle_username, self.username, portable_target=True,
+            reboot=getattr(host, "portable_login_reboot", False))
+        self.volume.verify_user_profile(self.username, portable=True)
+        console_ready = monotonic()
+        self.pattern_sender = host.guest.prepare_pattern(
+            self.session, self.account, self.username, self.app_id)
+        LOG.info(
+            "Warm synthetic lease %s timings: network=%.2fs profile=%.2fs "
+            "console=%.2fs guest=%.2fs total=%.2fs",
+            self.session, network_ready - started, profile_ready - network_ready,
+            console_ready - profile_ready, monotonic() - console_ready,
+            monotonic() - started)
+        return self.pattern_sender, network
+
     def launch_game(self):
         if not self._owns_network(self.session):
             raise RuntimeError("The Windows lease is no longer active")
@@ -510,6 +542,10 @@ class WindowsWarmLease:
         if host.active_session not in (None, self.session):
             raise RuntimeError("The warm Windows network has another owner")
         started = monotonic()
+        if self.pattern_sender is not None:
+            if not self.pattern_sender.stop():
+                return False
+            self.pattern_sender = None
         if self.guest_started and host.guest.cleanup(
                 self.session, self.account, self.username, self.setup, self.app_id) is not True:
             return False
