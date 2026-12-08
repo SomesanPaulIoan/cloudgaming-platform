@@ -411,15 +411,26 @@ class WindowsWarmLease:
         network.prepare()
         network_ready = monotonic()
         self.scope.enter_context(network.saves(host.save_upstream))
-        if self.library is not None:
-            self.library.attach()
-            self.library_attached = True
-        library_ready = monotonic()
-        if getattr(host, "repair_portable_profile", False) and not self.setup:
-            self.volume.repair_portable_profile(self.username)
-        self.volume.bind_user_profile(self.username, bind=True)
-        self.profile_bound = True
-        profile_ready = monotonic()
+        # The game overlay and encrypted profile are independent QEMU devices.
+        # Retire their setup latency in parallel while preserving ownership
+        # flags even if one side fails and the other completes.
+        with ThreadPoolExecutor(max_workers=2) as parallel:
+            def attach_library():
+                self.library.attach()
+                self.library_attached = True
+
+            def bind_profile():
+                if getattr(host, "repair_portable_profile", False) and not self.setup:
+                    self.volume.repair_portable_profile(self.username)
+                self.volume.bind_user_profile(self.username, bind=True)
+                self.profile_bound = True
+
+            library_attach = parallel.submit(attach_library) if self.library is not None else None
+            profile_bind = parallel.submit(bind_profile)
+            if library_attach is not None:
+                library_attach.result()
+            profile_bind.result()
+        library_ready = profile_ready = monotonic()
         steam_local_vdf = getattr(host, "steam_local_vdf", None)
         if steam_local_vdf is not None:
             content = steam_local_vdf.read_bytes()
