@@ -2,6 +2,7 @@
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
 #include <d3d11.h>
+#include <d3d11_1.h>
 #include <dxgi1_3.h>
 #include <dwmapi.h>
 #include <algorithm>
@@ -21,6 +22,11 @@ namespace {
 
 constexpr wchar_t kWindowClass[] = L"CloudGamingQAPatternSwapchain";
 constexpr wchar_t kWindowTitle[] = L"CloudGaming Native Direct3D11 Pattern";
+constexpr UINT kMarkerOriginX = 24;
+constexpr UINT kMarkerOriginY = 24;
+constexpr UINT kMarkerCell = 80;
+constexpr UINT kMarkerGap = 24;
+uint32_t marker = 0;
 
 struct Options {
     UINT width = 2560;
@@ -29,6 +35,10 @@ struct Options {
 };
 
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
+    if (message == WM_KEYDOWN && wparam == VK_F13 && !(lparam & (1LL << 30))) {
+        marker = (marker + 1) & 0xff;
+        return 0;
+    }
     if (message == WM_CLOSE || message == WM_DESTROY) {
         PostQuitMessage(0);
         return 0;
@@ -165,6 +175,8 @@ int wmain(int argc, wchar_t** argv) {
         swapchain2->SetMaximumFrameLatency(1);
         frame_latency_waitable = swapchain2->GetFrameLatencyWaitableObject();
     }
+    ID3D11DeviceContext1* context1 = nullptr;
+    context->QueryInterface(IID_PPV_ARGS(&context1));
 
     ID3D11Texture2D* backbuffer = nullptr;
     ID3D11RenderTargetView* render_target = nullptr;
@@ -228,6 +240,32 @@ int wmain(int argc, wchar_t** argv) {
             1.0f,
         };
         context->ClearRenderTargetView(render_target, color);
+        if (context1) {
+            const FLOAT strip[4] = {0.22f, 0.015f, 0.015f, 1.0f};
+            const D3D11_RECT strip_rect{
+                static_cast<LONG>(kMarkerOriginX - 8),
+                static_cast<LONG>(kMarkerOriginY - 8),
+                static_cast<LONG>(kMarkerOriginX + 8 * kMarkerCell +
+                                  7 * kMarkerGap + 8),
+                static_cast<LONG>(kMarkerOriginY + kMarkerCell + 8),
+            };
+            context1->ClearView(render_target, strip, &strip_rect, 1);
+            for (UINT bit = 0; bit < 8; ++bit) {
+                const bool set = (marker & (1u << bit)) != 0;
+                const FLOAT white[4] = {0.94f, 0.94f, 0.94f, 1.0f};
+                const FLOAT black[4] = {0.01f, 0.01f, 0.01f, 1.0f};
+                const D3D11_RECT cell{
+                    static_cast<LONG>(kMarkerOriginX +
+                                      bit * (kMarkerCell + kMarkerGap)),
+                    static_cast<LONG>(kMarkerOriginY),
+                    static_cast<LONG>(kMarkerOriginX +
+                                      bit * (kMarkerCell + kMarkerGap) +
+                                      kMarkerCell),
+                    static_cast<LONG>(kMarkerOriginY + kMarkerCell),
+                };
+                context1->ClearView(render_target, set ? white : black, &cell, 1);
+            }
+        }
         swapchain->Present(1, 0);
         ++frames;
 
@@ -249,6 +287,7 @@ int wmain(int argc, wchar_t** argv) {
     }
 
     render_target->Release();
+    if (context1) context1->Release();
     if (swapchain2) swapchain2->Release();
     swapchain->Release();
     context->Release();

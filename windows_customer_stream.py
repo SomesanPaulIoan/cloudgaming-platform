@@ -103,7 +103,11 @@ def pending(conn, rig, gpu):
     return conn.execute("""SELECT s.id,w.generation,s.account_id,s.game_app_id AS app_id,
         s.planned_seconds,
         coalesce(s.start_request_payload->>'windows_mode' = 'setup',false) AS setup,
-        coalesce(s.start_request_payload->>'qa_pattern' = 'true',false) AS qa_pattern
+        coalesce(s.start_request_payload->>'qa_pattern' = 'true',false) AS qa_pattern,
+        coalesce((s.start_request_payload->>'qa_pattern_width')::int,2560)
+            AS qa_pattern_width,
+        coalesce((s.start_request_payload->>'qa_pattern_height')::int,1440)
+            AS qa_pattern_height
         FROM windows_customer_streams w JOIN sessions s ON s.id=w.session_id
         JOIN session_access_deadline d ON d.id=s.id
         WHERE s.rig=%s AND s.gpu=%s AND s.game_app_id = ANY(%s)

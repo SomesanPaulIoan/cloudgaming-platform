@@ -220,7 +220,14 @@ try {
     }
     while (!$game.HasExited -and (!$stopRequested -or !$stopRequested.WaitOne(0))) {
         $game.Refresh()
-        $agreementKeyboardOnly = $CustomerPhase -eq 'auth' -and [bool]$target.Agreement
+        # Authentication and consent surfaces never expose pointer control.
+        # Steam renders both dialogs inside a full client window, so allowing
+        # a click merely because an EULA is not present permits navigation
+        # through the library and store.
+        $authKeyboardOnly = $CustomerPhase -eq 'auth'
+        $agreementKeyboardOnly = $authKeyboardOnly -and [bool]$target.Agreement
+        $authShortcutBlocked = $authKeyboardOnly -and
+            @($state.keys | Where-Object {$_ -in @(17,18,91,92)}).Count -gt 0
         if ($GameOnlyWindow) {
             $validWindow = if ($CustomerPhase -eq 'auth') {
                 [QAPilotInput]::WindowVisible($handle,$game.Id) -and
@@ -369,6 +376,7 @@ try {
             $last = [long]$state.seq
             $injectStart = [Diagnostics.Stopwatch]::GetTimestamp()
             $acceptedBefore = $accepted
+            if ($authShortcutBlocked) { Release-Input }
             if ($null -ne $state.age_ms) {
                 $maxAge = [Math]::Max($maxAge, [int]$state.age_ms)
                 $totalAge += [int]$state.age_ms
@@ -379,6 +387,7 @@ try {
                     if ([QAPilotInput]::Keyboard($key,$false)) { $null = $held.Remove($key) }
                 }
                 foreach ($key in $state.keys) {
+                    if ($authShortcutBlocked) { continue }
                     if ($agreementKeyboardOnly -and
                             $key -notin @(9,13,27,32,33,34,35,36,37,38,39,40,16)) {
                         continue
@@ -399,7 +408,7 @@ try {
             }
             if ([QAPilotInput]::Foreground($handle,$game.Id)) {
                 if (!$gst -or !$packet.Motion) {
-                    $pointerSafe = if ($agreementKeyboardOnly) {
+                    $pointerSafe = if ($authKeyboardOnly) {
                         $false
                     } elseif ($state.absolute) {
                         if ($state.authClick) {
@@ -413,11 +422,11 @@ try {
                     } else {
                         $CustomerPhase -ne 'auth' -or [QAPilotInput]::PointerInClient($handle,$game.Id,0,0)
                     }
-                    if (!$agreementKeyboardOnly -and $pointerSafe -and
+                    if (!$authKeyboardOnly -and $pointerSafe -and
                             $CustomerPhase -and $state.wheel -and
                             [QAPilotInput]::Wheel($state.wheel)) { $accepted++ }
                     foreach ($button in $buttonBits) {
-                        if ($agreementKeyboardOnly) { continue }
+                        if ($authKeyboardOnly) { continue }
                         if (!(($mouse -bxor $state.buttons) -band $button)) { continue }
                         if (!$pointerSafe -and ($state.buttons -band $button)) { continue }
                         $flag = $buttonFlags[$button]
@@ -441,7 +450,7 @@ try {
                         }
                     }
                 }
-                if (!$agreementKeyboardOnly -and
+                if (!$authKeyboardOnly -and
                         (!$gst -or $packet.Motion) -and ($state.dx -or $state.dy) -and
                         $null -ne $ageBound -and $ageBound -le 75) {
                     if ($gst -and $CustomerPhase -ne 'auth' -and [Math]::Abs($state.dx) -ge 150) {

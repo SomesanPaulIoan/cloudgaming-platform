@@ -120,7 +120,11 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         input_controller = Path("guest/windows/Run-QAPilotInput.ps1").read_text()
         sender = Path("windows_sender.py").read_text()
         self.assertIn("$title -match '^\\s*ERR_'", capture)
+        self.assertIn("$authKeyboardOnly = $CustomerPhase -eq 'auth'", input_controller)
         self.assertIn("$agreementKeyboardOnly", input_controller)
+        self.assertIn("@(17,18,91,92)", input_controller)
+        self.assertIn("if ($authShortcutBlocked) { continue }", input_controller)
+        self.assertIn("$pointerSafe = if ($authKeyboardOnly)", input_controller)
         self.assertIn("Test-CustomerSteamAgreementWindow", input_controller)
         self.assertIn("Steam no longer reports an active Enhanced agreement", Path(
             "guest/windows/Test-QAWebRtc.ps1").read_text())
@@ -128,6 +132,25 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("GTA_CONTENT_READY:", sender)
         self.assertIn('result = "WAITING_FOR_STEAM_LAUNCH"', sender)
         self.assertNotIn("result = sender.launch_gta_executable()", sender)
+        self.assertNotIn("-nobattleye", sender)
+        self.assertNotIn("-nobattleye", Path("guest/windows/Start-QAGame.ps1").read_text())
+
+    def test_software_input_to_present_pattern_has_verified_marker(self):
+        executable = Path("guest/windows/QAPatternSwapchain.exe")
+        digest = sha256(executable.read_bytes()).hexdigest()
+        self.assertEqual(
+            digest,
+            "a063d29efae6a34a5665270117ec8a635fe0ac03d50412dd556d7fac05db0a24",
+        )
+        self.assertIn(digest, Path("guest/windows/Show-QADirect3D.ps1").read_text())
+        source = Path("guest/windows/QAPatternSwapchain.cpp").read_text()
+        self.assertIn("WM_KEYDOWN", source)
+        self.assertIn("VK_F13", source)
+        self.assertIn("marker = (marker + 1) & 0xff", source)
+        benchmark = Path("scripts/qa-input-to-present.cjs").read_text()
+        self.assertIn("requestVideoFrameCallback", benchmark)
+        self.assertIn("inputToPresentMs", benchmark)
+        self.assertIn("Physical keyboard scan", benchmark)
 
 
 if __name__ == "__main__":

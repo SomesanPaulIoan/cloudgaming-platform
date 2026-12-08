@@ -1687,6 +1687,10 @@ def start_private_windows(data, slots, requested_rig, requested_gpu, model):
         abort(400, "Mod Windows necunoscut.")
     if data.get("qa_pattern") is True and not g.account["admin"]:
         abort(403, "Proba grafică sintetică este limitată la administratori.")
+    if data.get("qa_pattern") is True and (
+            data.get("qa_pattern_width", 2560),
+            data.get("qa_pattern_height", 1440)) not in ((1920, 1080), (2560, 1440)):
+        abort(400, "Rezoluția probei grafice nu este suportată.")
     if mode == "setup" and (app_id != game_vault.APP_ID or not windows_customer_stream.persistent_account(g.account["id"])):
         abort(403, "Configurarea Steam este disponibilă în pilotul cu profil persistent.")
     if (data.get("compute_profile", "standard") != "standard" or data.get("booking_id") is not None

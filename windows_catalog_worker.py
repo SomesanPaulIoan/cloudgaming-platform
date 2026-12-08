@@ -233,9 +233,13 @@ class WindowsCatalogWorker:
                             if qa_pattern:
                                 planned = pending.get("planned_seconds")
                                 duration = min(750, max(90, int(planned or 180) + 30))
+                                width = pending.get("qa_pattern_width", 2560)
+                                height = pending.get("qa_pattern_height", 1440)
+                                if (width, height) not in ((1920, 1080), (2560, 1440)):
+                                    raise ValueError("Unsupported synthetic stream resolution")
                                 ready = run_pattern(
                                     sender, network, media, generation, stopping,
-                                    width=2560, height=1440, duration=duration)
+                                    width=width, height=height, duration=duration)
                             else:
                                 ready = run_golden(sender, network, media, generation, stopping,
                                     audio=self.audio, setup=pending["setup"], launch_game=lease.launch_game,

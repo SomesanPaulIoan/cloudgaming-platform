@@ -584,7 +584,6 @@ if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notm
 }}
 Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
 $arguments = '-applaunch 3240220'
-if (Test-Path -LiteralPath '{SCRIPTS}\story-mode' -PathType Leaf) {{ $arguments += ' -nobattleye' }}
 [CustomerConsole]::Run($principal.SID.Value, $steam.FullName, $arguments, 0) | Out-Null
 'GTA_LAUNCH_DISPATCHED'
 """
@@ -632,7 +631,7 @@ if (@(Get-Process -Name GTA5_Enhanced -ErrorAction SilentlyContinue | Where-Obje
     $_.SessionId -ne 0 -and $_.Path -eq $game
 }}).Count) {{ 'ALREADY_LAUNCHING'; return }}
 Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
-$id = [CustomerConsole]::Run($principal.SID.Value, $game, '-nobattleye', 0)
+$id = [CustomerConsole]::Run($principal.SID.Value, $game, '', 0)
 $process = Get-Process -Id $id -ErrorAction Stop
 if ($process.SessionId -eq 0) {{ throw 'GTA did not start in the customer console.' }}
 'GTA_EXECUTABLE_DISPATCHED'
