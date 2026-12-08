@@ -176,6 +176,11 @@ function Get-CustomerStreamWindow {
         foreach ($handle in $handles) {
             if (![QAPilotInput]::WindowVisible($handle, $process.Id)) { continue }
             $title = [QAPilotInput]::WindowTitle($handle)
+            if ($Stage -eq 'game' -and (
+                    $title -match '^\s*ERR_' -or
+                    $title -match '(?i)(not responding|has stopped working|crash|fatal error)')) {
+                continue
+            }
             if ($AppId -eq 730 -and $Stage -eq 'auth' -and
                 $title -cnotin @('Sign in to Steam','Steam Sign In','Steam Login','Steam Guard')) { continue }
             # Validate the WebHelper agreement before attempting to focus it.

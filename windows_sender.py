@@ -441,6 +441,84 @@ if (Get-CimInstance Win32_Process -Filter "Name='GTA5_Enhanced.exe'" |
     Where-Object { $_.SessionId -ne 0 -and $_.ExecutablePath -eq $game }) { 'RUNNING' }
 """) == "RUNNING"
 
+    def wait_for_gta_content(self, *, timeout=240):
+        """Keep an update or content check off the interactive stream surface."""
+        if self.app_id != 3240220:
+            raise ValueError("GTA content preflight requires AppID 3240220")
+        command = rf"""
+$principal = Get-LocalUser -Name '{self.username}'
+Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
+. '{SCRIPTS}\Get-CustomerSteamRoot.ps1'
+$steamRoot = Get-CustomerSteamRoot
+$game = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
+$manifestPath = 'G:\SteamLibrary\steamapps\appmanifest_3240220.acf'
+$contentLog = Join-Path $steamRoot 'logs\content_log.txt'
+$consoleLog = Join-Path $steamRoot 'logs\console_log.txt'
+$timer = [Diagnostics.Stopwatch]::StartNew()
+$lastState = ''
+while ($timer.Elapsed.TotalSeconds -lt {int(timeout)}) {{
+    $running = @(Get-CimInstance Win32_Process -Filter "Name='GTA5_Enhanced.exe'" |
+        Where-Object {{
+            $_.SessionId -ne 0 -and $_.ExecutablePath -ceq $game -and
+            (Invoke-CimMethod -InputObject $_ -MethodName GetOwnerSid).Sid -eq $principal.SID.Value
+        }})
+    if ($running.Count -gt 1) {{
+        'GTA_CONTENT_ERROR:multiple-processes'
+        return
+    }}
+    if ($running.Count -eq 1) {{
+        'GTA_CONTENT_GAME_OBSERVED'
+        return
+    }}
+    if (Test-Path -LiteralPath $contentLog -PathType Leaf) {{
+        $stateLines = @(Get-Content -LiteralPath $contentLog -Tail 2000 |
+            Where-Object {{ $_ -match 'AppID\s+3240220\s+state changed\s*:' }})
+        if ($stateLines.Count) {{ $lastState = $stateLines[-1] }}
+    }}
+    $terminal = if ($lastState -match '(?i)(no licenses|missing license|update failed|disk write error|content file locked)') {{
+        'content-error'
+    }} elseif (Test-Path -LiteralPath $consoleLog -PathType Leaf) {{
+        $consoleTail = @(Get-Content -LiteralPath $consoleLog -Tail 120)
+        if ($consoleTail -match '(?i)(no licenses|missing license|update failed|disk write error|failed to launch)') {{
+            'launch-error'
+        }} else {{ $null }}
+    }} else {{ $null }}
+    if ($terminal) {{
+        ('GTA_CONTENT_ERROR:' + $terminal)
+        return
+    }}
+    $pending = $lastState -match '(?i)(update required|update queued|update running|update started|reconfiguring|verifying installed|verifying staged|preallocating|downloading|staging|committing)'
+    if (!$pending -and $timer.Elapsed.TotalSeconds -ge 8) {{
+        $flags = 0
+        $toDownload = 0
+        $downloaded = 0
+        if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {{
+            $text = [IO.File]::ReadAllText($manifestPath)
+            $m = [regex]::Match($text, '"StateFlags"\s+"([0-9]+)"')
+            if ($m.Success) {{ $flags = [int64]$m.Groups[1].Value }}
+            $m = [regex]::Match($text, '"BytesToDownload"\s+"([0-9]+)"')
+            if ($m.Success) {{ $toDownload = [int64]$m.Groups[1].Value }}
+            $m = [regex]::Match($text, '"BytesDownloaded"\s+"([0-9]+)"')
+            if ($m.Success) {{ $downloaded = [int64]$m.Groups[1].Value }}
+        }}
+        if (($flags -band 4) -and !($flags -band 2) -and
+                ($toDownload -eq 0 -or $downloaded -ge $toDownload)) {{
+            ('GTA_CONTENT_READY:' + $flags + ':' + $downloaded + '/' + $toDownload)
+            return
+        }}
+    }}
+    Start-Sleep -Seconds 1
+}}
+('GTA_CONTENT_TIMEOUT:' + $lastState)
+"""
+        result = self.invoke(command, command_timeout=timeout + 30)
+        if result.startswith("GTA_CONTENT_ERROR:"):
+            raise RuntimeError(result)
+        if result not in ("GTA_CONTENT_GAME_OBSERVED",) and not result.startswith(
+                "GTA_CONTENT_READY:"):
+            raise RuntimeError(result or "GTA content preflight returned no receipt")
+        return result
+
     def launch_authenticated_game(self, *, use_cs2_uri=False):
         # Steam may discard the initial -applaunch while its sign-in window
         # is open. Send the same launch command after Steam reports a user.
@@ -1311,13 +1389,12 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
     deadline = started + 240
     next_launch_check = None
     launch_attempts = 0
-    direct_launch_attempted = False
     cs2_silent_dispatch = False
     initial_launch_pending = not setup and launch_game is not None
     next_steam_check = started
     auth_windows_seen = set()
     observer_timed_out = False
-    game_capture_retry_used = False
+    game_capture_retries = 0
     try:
         while not stopping():
             if phase == "lobby":
@@ -1332,9 +1409,8 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                 phase = None
                 deadline = monotonic() + 240
                 launch_attempts = 0
-                direct_launch_attempted = False
                 cs2_silent_dispatch = False
-                game_capture_retry_used = False
+                game_capture_retries = 0
                 next_launch_check = None
             if setup and sender.steam_authenticated():
                 sleep(5)
@@ -1365,26 +1441,23 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                 # preprocessor without a game window, then relaunches the
                 # actual game. Its first-run update needs a bounded longer
                 # handoff than the Steam-only dialogs.
-                auth_grace = 600 if sender.app_id in (230410, 2357570) else 180
+                auth_grace = 600 if sender.app_id in (3240220, 230410, 2357570) else 180
                 deadline = max(deadline, monotonic() + auth_grace)
             if target == "auth" and monotonic() >= deadline:
                 raise TimeoutError("Official Windows authentication timed out")
             if not target:
                 if (not setup and not initial_launch_pending and next_launch_check is not None
-                        and (launch_attempts < 2 or not direct_launch_attempted)
                         and monotonic() >= next_launch_check):
                     if launch_attempts < 2:
                         if sender.app_id == 730 and cs2_silent_dispatch:
                             result = sender.launch_authenticated_game(use_cs2_uri=True)
                         else:
                             result = sender.launch_authenticated_game()
-                        direct_launch_attempted = False
-                    elif sender.app_id != 3240220:
-                        break
                     else:
-                        result = sender.launch_gta_executable()
-                        direct_launch_attempted = result in (
-                            "GTA_EXECUTABLE_DISPATCHED", "ALREADY_LAUNCHING")
+                        # GTA Enhanced must continue through Steam/Rockstar.
+                        # The direct executable can display ERR_NO_LAUNCHER and
+                        # bypass the official launcher state.
+                        result = "WAITING_FOR_STEAM_LAUNCH"
                     if result in {"GTA_LAUNCH_DISPATCHED", "CS2_LAUNCH_DISPATCHED",
                                   "STEAM_LAUNCH_DISPATCHED", "ALREADY_LAUNCHING"}:
                         launch_attempts += 1
@@ -1516,12 +1589,14 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                     phase = "lobby"
                 elif not verified_game:
                     row = exchange.request("poll")
-                    if game_capture_retry_used or row.get("offer") or not sender.game_running():
+                    if (game_capture_retries >= 3 or row.get("offer")
+                            or not sender.game_running()):
                         break
-                    game_capture_retry_used = True
-                    deadline = max(deadline, monotonic() + 35)
-                    LOG.warning("%s: Game is still running after capture stopped before its offer, retrying once",
-                                network.session)
+                    game_capture_retries += 1
+                    deadline = max(deadline, monotonic() + 45)
+                    LOG.warning(
+                        "%s: Game is still running after capture stopped before its offer, retry %s/3",
+                        network.session, game_capture_retries)
                 else:
                     deadline = monotonic() + 90
     except SignalingConflict:

@@ -288,8 +288,12 @@ class _CustomerLease:
         if not self.restore_verified:
             raise RuntimeError("GTA launch requires a verified Vault restore")
         self.launch_attempted = True
+        started = monotonic()
         if not self.interactive.start(self.session, self.token, self.host.runtime):
             raise RuntimeError("Windows did not dispatch GTA")
+        content = self.sender.wait_for_gta_content()
+        LOG.info("GTA content preflight %s: %s after %.2fs",
+                 self.session, content, monotonic() - started)
         return True
 
     def cleanup(self):

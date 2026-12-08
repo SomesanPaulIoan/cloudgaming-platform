@@ -158,7 +158,7 @@ class WindowsWarmLibrary:
         if not self.attached:
             self._retire_overlay()
             return
-        if self._fast_detach():
+        if not self.nvme and self._fast_detach():
             self._retire_overlay()
             return
         LOG.info("Warm game library requires a guest storage-offline transition")
@@ -204,11 +204,15 @@ if ($disks.Count -eq 0) {{
 """], timeout=30)
         if result not in {"WARM_GAME_ABSENT", "WARM_GAME_OFFLINE", "WARM_GAME_ONLINE"}:
             raise RuntimeError("Windows did not identify the warm game disk for ejection")
+        if result == "WARM_GAME_ONLINE":
+            raise RuntimeError("Windows did not take the warm game disk offline")
         # NVMe unplug is completed asynchronously by Windows after the guest
         # marks the disposable disk offline. The previous 15 second window was
         # shorter than some storage-PnP transitions and failed worker startup
         # even though the disk was already offline and safe to retire.
-        deadline = monotonic() + 45
+        if self.nvme and result != "WARM_GAME_ABSENT":
+            self.qmp(self.qmp_path, "device_del", {"id": self.device})
+        deadline = monotonic() + 60
         last_error = None
         while monotonic() < deadline:
             try:

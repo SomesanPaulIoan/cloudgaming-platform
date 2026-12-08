@@ -338,7 +338,16 @@ public static class QACustomerWindowPlacement {
         # sit idle. Cumulative engine time proves which adapter rendered it.
         $engineFilter = "Name LIKE 'pid_${PatternWindowPid}_%' AND Name LIKE '%engtype_3D'"
         $hardwareVerified = $false
-        for ($sample = 0; $sample -lt 15; $sample++) {
+        for ($sample = 0; $sample -lt 75; $sample++) {
+            $currentWindow = Get-Process -Id $PatternWindowPid -ErrorAction SilentlyContinue
+            if (!$currentWindow -or $currentWindow.HasExited) {
+                throw 'GTA exited before hardware rendering was confirmed.'
+            }
+            $currentWindow.Refresh()
+            if ($currentWindow.MainWindowTitle -match '^\s*ERR_' -or
+                    $currentWindow.MainWindowTitle -match '(?i)(not responding|has stopped working|crash|fatal error)') {
+                throw ('GTA opened a terminal error window: ' + $currentWindow.MainWindowTitle)
+            }
             $activeEngines = @(Get-CimInstance Win32_PerfRawData_GPUPerformanceCounters_GPUEngine -Filter $engineFilter |
                 Where-Object { $_.RunningTime -gt 0 })
             $luids = @($activeEngines | ForEach-Object {
@@ -348,9 +357,9 @@ public static class QACustomerWindowPlacement {
                 throw 'GTA reported 3D activity on an unapproved adapter.'
             }
             if ($luids.Count) { $hardwareVerified = $true; break }
-            if ($sample -lt 14) { Start-Sleep -Milliseconds 600 }
+            if ($sample -lt 74) { Start-Sleep -Milliseconds 600 }
         }
-        if (!$hardwareVerified) { throw 'GTA hardware rendering is not yet confirmed.' }
+        if (!$hardwareVerified) { throw 'GTA hardware rendering did not progress within 45 seconds.' }
     } else {
         $hardwareSamples = 0
         # Filter in the provider so unrelated GPU engines are not marshalled to PowerShell.

@@ -472,6 +472,7 @@ class WarmMultiGameTests(TestCase):
             library.node = "pcg-warm-game"
             library.overlay = overlay
             library.attached = True
+            library.nvme = False
             library.verify_owner = Mock()
             library.qmp = Mock()
 
@@ -490,6 +491,58 @@ class WarmMultiGameTests(TestCase):
             self.assertFalse(overlay_parent.exists())
             self.assertFalse(library.attached)
 
+    def test_warm_nvme_detach_offlines_guest_before_device_removal(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            library = object.__new__(WindowsWarmLibrary)
+            library.qmp_path = root / "qmp.sock"
+            library.agent_path = root / "agent.sock"
+            library.device = "pcg-warm-game-ctrl"
+            library.node = "pcg-warm-game"
+            library.overlay = None
+            library.attached = True
+            library.nvme = True
+            library.serial = "pcg-games"
+            library.verify_owner = Mock()
+            library.qmp = Mock()
+            library.qmp.side_effect = [
+                {},
+                RuntimeError("Node pcg-warm-game is in use"),
+                {},
+            ]
+            with patch("windows_warm_runtime.ready_agent",
+                       return_value=nullcontext(Mock())), \
+                    patch("windows_warm_runtime.powershell",
+                          side_effect=["WARM_GAME_OFFLINE", "WARM_GAME_REMOVED"]) as guest:
+                library.detach()
+            self.assertIn("Set-Disk -Number", guest.call_args_list[0].args[1][-1])
+            self.assertEqual(
+                library.qmp.call_args_list[0].args[1:],
+                ("device_del", {"id": "pcg-warm-game-ctrl"}),
+            )
+            self.assertFalse(library.attached)
+
+    def test_warm_disk_detach_rejects_an_online_guest_disk(self):
+        with TemporaryDirectory() as directory:
+            library = object.__new__(WindowsWarmLibrary)
+            library.qmp_path = Path(directory) / "qmp.sock"
+            library.agent_path = Path(directory) / "agent.sock"
+            library.device = "pcg-warm-game-ctrl"
+            library.node = "pcg-warm-game"
+            library.overlay = None
+            library.attached = True
+            library.nvme = True
+            library.serial = "pcg-games"
+            library.verify_owner = Mock()
+            library.qmp = Mock()
+            with patch("windows_warm_runtime.ready_agent",
+                       return_value=nullcontext(Mock())), \
+                    patch("windows_warm_runtime.powershell",
+                          return_value="WARM_GAME_ONLINE"):
+                with self.assertRaisesRegex(RuntimeError, "did not take"):
+                    library.detach()
+            library.qmp.assert_not_called()
+
     def test_gta_launch_uses_the_official_steam_handoff(self):
         from types import SimpleNamespace
         from windows_warm_guest import _CustomerLease
@@ -504,8 +557,10 @@ class WarmMultiGameTests(TestCase):
         lease.sender = sender
         lease.interactive = interactive
         lease.restore_verified = True
+        sender.wait_for_gta_content.return_value = "GTA_CONTENT_READY:4:0/0"
 
         self.assertTrue(lease.launch_game())
+        sender.wait_for_gta_content.assert_called_once_with()
         sender.launch_gta_executable.assert_not_called()
         interactive.start.assert_called_once_with(lease.session, lease.token, runtime)
 

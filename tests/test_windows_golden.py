@@ -5,12 +5,35 @@ from unittest import TestCase
 from unittest.mock import Mock, patch
 
 from windows_pilot_signaling import SignalingConflict
-from windows_sender import run_golden
+from windows_sender import WindowsSender, run_golden
 
 benchmark = run_path(str(Path(__file__).resolve().parents[1] / "scripts/check-windows-golden.py"))
 
 
 class GoldenCatalogLaunchTests(TestCase):
+    def test_gta_content_preflight_waits_for_the_steam_manifest(self):
+        sender = object.__new__(WindowsSender)
+        sender.app_id = 3240220
+        sender.username = "pcg-client"
+        sender.invoke = Mock(return_value="GTA_CONTENT_READY:4:52605808/52605808")
+        self.assertEqual(
+            sender.wait_for_gta_content(),
+            "GTA_CONTENT_READY:4:52605808/52605808",
+        )
+        command = sender.invoke.call_args.args[0]
+        self.assertIn("appmanifest_3240220.acf", command)
+        self.assertIn("update required", command.lower())
+        self.assertIn("GTA_CONTENT_GAME_OBSERVED", command)
+        self.assertIn("$flags -band 4", command)
+
+    def test_gta_content_preflight_does_not_accept_a_timeout(self):
+        sender = object.__new__(WindowsSender)
+        sender.app_id = 3240220
+        sender.username = "pcg-client"
+        sender.invoke = Mock(return_value="GTA_CONTENT_TIMEOUT:Update Required")
+        with self.assertRaisesRegex(RuntimeError, "GTA_CONTENT_TIMEOUT"):
+            sender.wait_for_gta_content()
+
     def test_waits_for_steam_before_dispatching_gta(self):
         sender = Mock()
         sender.steam_authenticated.side_effect = [False, True]
@@ -40,39 +63,32 @@ class GoldenCatalogLaunchTests(TestCase):
         launch.assert_called_once_with()
         self.assertEqual(sender.launch_authenticated_game.call_count, 2)
 
-    def test_uses_the_verified_executable_after_two_steam_handoffs(self):
+    def test_never_bypasses_steam_with_the_direct_gta_executable(self):
         sender = Mock()
         sender.app_id = 3240220
         sender.steam_authenticated.return_value = True
         sender.observe.return_value = None
         sender.launch_authenticated_game.return_value = "ALREADY_LAUNCHING"
-        sender.launch_gta_executable.return_value = "GTA_EXECUTABLE_DISPATCHED"
         launch = Mock()
         with patch("windows_sender.WindowsMediaExchange"), patch("windows_sender.sleep"), \
                 patch("windows_sender.monotonic", side_effect=range(300)):
-            self.assertFalse(run_golden(
-                sender, Mock(), Mock(), 1,
-                lambda: sender.launch_gta_executable.called,
-                launch_game=launch,
-            ))
+            with self.assertRaisesRegex(TimeoutError, "No approved Windows"):
+                run_golden(sender, Mock(), Mock(), 1, lambda: False, launch_game=launch)
         launch.assert_called_once_with()
-        self.assertEqual(sender.launch_authenticated_game.call_count, 2)
-        sender.launch_gta_executable.assert_called_once_with()
+        self.assertGreaterEqual(sender.launch_authenticated_game.call_count, 2)
+        sender.launch_gta_executable.assert_not_called()
 
-    def test_direct_gta_fallback_defers_to_pending_steam_eula(self):
+    def test_pending_steam_eula_never_triggers_direct_launch(self):
         sender = Mock()
         sender.app_id = 3240220
         sender.steam_authenticated.return_value = True
         sender.observe.return_value = None
         sender.launch_authenticated_game.return_value = "ALREADY_LAUNCHING"
-        sender.launch_gta_executable.return_value = "WAITING_FOR_EULA"
         with patch("windows_sender.WindowsMediaExchange"), patch("windows_sender.sleep"), \
                 patch("windows_sender.monotonic", side_effect=range(300)):
-            self.assertFalse(run_golden(
-                sender, Mock(), Mock(), 1, lambda: sender.launch_gta_executable.called,
-                launch_game=Mock(),
-            ))
-        sender.launch_gta_executable.assert_called_once_with()
+            with self.assertRaisesRegex(TimeoutError, "No approved Windows"):
+                run_golden(sender, Mock(), Mock(), 1, lambda: False, launch_game=Mock())
+        sender.launch_gta_executable.assert_not_called()
 
 
     def test_retries_one_window_observer_timeout(self):
@@ -88,7 +104,7 @@ class GoldenCatalogLaunchTests(TestCase):
         log.warning.assert_called_once()
 
 
-    def test_retries_game_still_running_when_capture_exits_before_offer(self):
+    def test_allows_three_game_capture_recoveries_before_failing(self):
         sender = Mock()
         sender.observe.return_value = "game"
         sender.alive.return_value = False
@@ -99,9 +115,9 @@ class GoldenCatalogLaunchTests(TestCase):
                 patch("windows_sender.LOG"):
             exchange.return_value.request.return_value = {"generation": 2, "offer": None}
             self.assertFalse(run_golden(
-                sender, network, Mock(), 1, lambda: sender.start.call_count == 2,
+                sender, network, Mock(), 1, lambda: sender.start.call_count >= 4,
             ))
-        self.assertEqual(sender.start.call_count, 2)
+        self.assertEqual(sender.start.call_count, 4)
 
     def test_confirmed_game_frame_survives_an_immediate_browser_stop(self):
         from contextlib import contextmanager

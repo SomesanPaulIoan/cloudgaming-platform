@@ -220,6 +220,7 @@ try {
     }
     while (!$game.HasExited -and (!$stopRequested -or !$stopRequested.WaitOne(0))) {
         $game.Refresh()
+        $agreementKeyboardOnly = $CustomerPhase -eq 'auth' -and [bool]$target.Agreement
         if ($GameOnlyWindow) {
             $validWindow = if ($CustomerPhase -eq 'auth') {
                 [QAPilotInput]::WindowVisible($handle,$game.Id) -and
@@ -378,6 +379,10 @@ try {
                     if ([QAPilotInput]::Keyboard($key,$false)) { $null = $held.Remove($key) }
                 }
                 foreach ($key in $state.keys) {
+                    if ($agreementKeyboardOnly -and
+                            $key -notin @(9,13,27,32,33,34,35,36,37,38,39,40,16)) {
+                        continue
+                    }
                     $common = $key -in @(8,9,13,16,27,32,37,38,39,40,160,161,162,163) -or
                         $key -in 48..57 -or $key -in 65..90
                     $editing = $CustomerPhase -in @('auth','game') -and
@@ -394,7 +399,9 @@ try {
             }
             if ([QAPilotInput]::Foreground($handle,$game.Id)) {
                 if (!$gst -or !$packet.Motion) {
-                    $pointerSafe = if ($state.absolute) {
+                    $pointerSafe = if ($agreementKeyboardOnly) {
+                        $false
+                    } elseif ($state.absolute) {
                         if ($state.authClick) {
                             $sent = (!$target.Agreement -or (Test-CustomerSteamAgreement)) -and
                                 [QAPilotInput]::ClickClient($handle,$game.Id,$state.absolute.x,$state.absolute.y)
@@ -406,8 +413,11 @@ try {
                     } else {
                         $CustomerPhase -ne 'auth' -or [QAPilotInput]::PointerInClient($handle,$game.Id,0,0)
                     }
-                    if ($pointerSafe -and $CustomerPhase -and $state.wheel -and [QAPilotInput]::Wheel($state.wheel)) { $accepted++ }
+                    if (!$agreementKeyboardOnly -and $pointerSafe -and
+                            $CustomerPhase -and $state.wheel -and
+                            [QAPilotInput]::Wheel($state.wheel)) { $accepted++ }
                     foreach ($button in $buttonBits) {
+                        if ($agreementKeyboardOnly) { continue }
                         if (!(($mouse -bxor $state.buttons) -band $button)) { continue }
                         if (!$pointerSafe -and ($state.buttons -band $button)) { continue }
                         $flag = $buttonFlags[$button]
@@ -431,7 +441,9 @@ try {
                         }
                     }
                 }
-                if ((!$gst -or $packet.Motion) -and ($state.dx -or $state.dy) -and $null -ne $ageBound -and $ageBound -le 75) {
+                if (!$agreementKeyboardOnly -and
+                        (!$gst -or $packet.Motion) -and ($state.dx -or $state.dy) -and
+                        $null -ne $ageBound -and $ageBound -le 75) {
                     if ($gst -and $CustomerPhase -ne 'auth' -and [Math]::Abs($state.dx) -ge 150) {
                         $watchStart = [Diagnostics.Stopwatch]::GetTimestamp()
                         $gst.WatchVisual($last)

@@ -115,6 +115,20 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
             worker,
         )
 
+    def test_gta_auth_surface_is_fail_closed_and_keyboard_only(self):
+        capture = Path("guest/windows/Get-CustomerStreamWindow.ps1").read_text()
+        input_controller = Path("guest/windows/Run-QAPilotInput.ps1").read_text()
+        sender = Path("windows_sender.py").read_text()
+        self.assertIn("$title -match '^\\s*ERR_'", capture)
+        self.assertIn("$agreementKeyboardOnly", input_controller)
+        self.assertIn("Test-CustomerSteamAgreementWindow", input_controller)
+        self.assertIn("Steam no longer reports an active Enhanced agreement", Path(
+            "guest/windows/Test-QAWebRtc.ps1").read_text())
+        self.assertIn("def wait_for_gta_content", sender)
+        self.assertIn("GTA_CONTENT_READY:", sender)
+        self.assertIn('result = "WAITING_FOR_STEAM_LAUNCH"', sender)
+        self.assertNotIn("result = sender.launch_gta_executable()", sender)
+
 
 if __name__ == "__main__":
     unittest.main()
