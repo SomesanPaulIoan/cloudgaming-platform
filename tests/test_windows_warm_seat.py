@@ -13,7 +13,7 @@ from windows_catalog_worker import WindowsCatalogWorker
 from windows_pilot_signaling import SignalingConflict
 from windows_warm_bootstrap import ensure_idle_account, ensure_idle_console
 from windows_warm_seat import WindowsHandoffCancelled, WindowsWarmSeat
-from windows_warm_guest import _CS2CustomerLease, _CustomerLease
+from windows_warm_guest import WindowsWarmGuest, _CS2CustomerLease, _CustomerLease
 from windows_profile_volume import WindowsProfileVolume
 from windows_warm_runtime import WindowsWarmLease, WindowsWarmLibrary
 from windows_worker import WindowsGameCloseTimeout
@@ -519,6 +519,35 @@ class WarmMultiGameTests(TestCase):
         volume.bind_user_profile.assert_called_with("pcg-client", bind=False)
         guest.cleanup.assert_called_once_with(
             lease.session, 1, "pcg-client", False, 730)
+
+    def test_guest_prewarms_reusable_capture_tasks_and_gta_prerequisites(self):
+        runtime = SimpleNamespace(gta_prerequisites_ready=False)
+        guest = object.__new__(WindowsWarmGuest)
+        guest.runtime = runtime
+        guest.username_value = "pcg-client"
+        guest.games = {3240220: {}}
+        guest.verify_owner = Mock()
+        sender = Mock(runtime=runtime, username="pcg-client", app_id=3240220)
+
+        with patch.object(guest, "_ensure_customer_tasks") as tasks:
+            guest.prewarm(sender, gta_prerequisites=True)
+
+        sender.install_capture_scripts.assert_called_once_with(story_mode=True)
+        tasks.assert_called_once_with(sender)
+        sender.prepare_gta_prerequisites.assert_called_once_with()
+        self.assertTrue(runtime.gta_prerequisites_ready)
+        guest.verify_owner.assert_called_once_with()
+
+    def test_guest_prewarm_rejects_another_runtime(self):
+        guest = object.__new__(WindowsWarmGuest)
+        guest.runtime = Mock()
+        guest.username_value = "pcg-client"
+        guest.games = {3240220: {}}
+        guest.verify_owner = Mock()
+        sender = Mock(runtime=Mock(), username="pcg-client", app_id=3240220)
+
+        with self.assertRaisesRegex(RuntimeError, "another Windows seat"):
+            guest.prewarm(sender, gta_prerequisites=True)
 
     def test_cs2_warm_guest_uses_the_portable_steam_and_writable_overlay(self):
         runtime = Mock()

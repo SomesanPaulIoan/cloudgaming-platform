@@ -38,6 +38,7 @@ from windows_profile_sync import ReplicatedPortableProfiles
 from windows_qemu import WindowsQemuLauncher, WindowsResources, windows_worker
 from windows_save_qga import WindowsSaveQga, powershell, ready_agent
 from windows_sender import WindowsSender
+from windows_warm_runtime import WindowsWarmLibrary
 from windows_warm_bootstrap import (
     WindowsWarmBootstrap,
     install_idle_miner,
@@ -664,6 +665,23 @@ if ($active.Count -ne 1) {
                                           portable_login_reboot=cfg.get("portable_login_reboot") is True,
                                           repair_portable_profile=cfg.get("repair_portable_profile") is True,
                                           steam_local_vdf=steam_local_vdf)
+                prewarm_started = monotonic()
+                prewarm_sender = WindowsSender(runtime, username, egress, app_id=3240220)
+                gta_spec = games[3240220]
+                prewarm_library = WindowsWarmLibrary(
+                    runtime.sockets / "qmp.sock", runtime.sockets / "agent.sock",
+                    gta_spec["library"], app_id=3240220, writable=True,
+                    workspace=runtime.directory, bus="warm-library",
+                    qemu_uid=identity.pw_uid, qemu_gid=qemu_gid,
+                    verify_owner=verify_owner)
+                prewarm_library.attach()
+                try:
+                    warm.guest.prewarm(prewarm_sender, gta_prerequisites=True)
+                finally:
+                    prewarm_library.detach()
+                logging.info(
+                    "Permanent Windows customer assets prewarmed in %.2fs on %s",
+                    monotonic() - prewarm_started, bdf)
                 mining.start_idle(machine, 1)
                 return warm
 

@@ -102,6 +102,62 @@ finally {{
             raise RuntimeError("Windows did not enroll the dedicated customer account")
         return receipt != "CUSTOMER_ACCOUNT_ENROLLED"
 
+    def _ensure_customer_tasks(self, sender):
+        register = "Register-CustomerGtaTasks.ps1"
+        source = Path(__file__).with_name("guest") / "windows" / register
+        task_sources = (
+            "Control-CustomerGta.ps1", "Start-QAGame.ps1", "Get-QAGameImage.ps1",
+            "Get-CustomerStreamWindow.ps1", "Observe-CustomerWindow.ps1",
+            "QAPilotSendInput.cs", "PilotGst.cs", "CustomerConsole.cs",
+            "Test-QAWebRtc.ps1", "Run-QAPilotInput.ps1", "Test-QAGraphics.ps1",
+            register,
+        )
+        contents = {
+            name: (source.parent / name).read_bytes() for name in task_sources
+        }
+        task_identity = sha256(b"".join(
+            name.encode() + b"\0" + content
+            for name, content in sorted(contents.items())
+        )).hexdigest()
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            WindowsSaveQga._write(send, SCRIPTS / register, source.read_bytes())
+        task_state = (task_identity, self.username_value)
+        if getattr(self.runtime, "customer_tasks_state", None) == task_state:
+            return task_identity
+        marker = SCRIPTS / f"tasks-{task_identity}.sha256"
+        receipt = sender.invoke(rf"""
+$ErrorActionPreference = 'Stop'
+$taskPath = '\CloudGaming\Customer\'
+$expected = @('StartGta', 'StopGta', 'ObserveWindow')
+$present = @($expected | Where-Object {{
+    try {{ Get-ScheduledTask -TaskPath $taskPath -TaskName $_ -ErrorAction Stop | Out-Null; $true }}
+    catch {{ $false }}
+}})
+if ((Test-Path -LiteralPath '{marker}' -PathType Leaf) -and
+    $present.Count -eq $expected.Count) {{
+    'CUSTOMER_TASKS_READY'
+}} else {{
+    & '{SCRIPTS / register}' -SeatUser '{self.username_value}' -BundleIdentity '{task_identity}'
+}}
+""", command_timeout=75)
+        if receipt != "CUSTOMER_TASKS_READY":
+            raise RuntimeError("Windows did not register the customer task bundle")
+        self.runtime.customer_tasks_state = task_state
+        return task_identity
+
+    def prewarm(self, sender, *, gta_prerequisites=False):
+        """Populate reusable guest assets before the customer requests a lease."""
+        self.verify_owner()
+        if sender.runtime is not self.runtime or sender.username != self.username_value:
+            raise RuntimeError("Guest prewarm belongs to another Windows seat")
+        sender.install_capture_scripts(story_mode=True)
+        self._ensure_customer_tasks(sender)
+        if gta_prerequisites:
+            if sender.app_id != 3240220 or sender.app_id not in self.games:
+                raise RuntimeError("GTA prewarm requires the reviewed GTA library")
+            sender.prepare_gta_prerequisites()
+            self.runtime.gta_prerequisites_ready = True
+
     def prepare(self, session, account, username, setup, app_id):
         self.verify_owner()
         if (self.lease is not None or not isinstance(session, UUID)
@@ -168,45 +224,7 @@ class _CustomerLease:
         self.sender.synchronize_clock()
         if not self.sender.configure():
             raise RuntimeError("The Windows login session did not configure its egress")
-        register = "Register-CustomerGtaTasks.ps1"
-        source = Path(__file__).with_name("guest") / "windows" / register
-        task_sources = (
-            "Control-CustomerGta.ps1", "Start-QAGame.ps1", "Get-QAGameImage.ps1",
-            "Get-CustomerStreamWindow.ps1", "Observe-CustomerWindow.ps1",
-            "QAPilotSendInput.cs", "PilotGst.cs", "CustomerConsole.cs",
-            "Test-QAWebRtc.ps1", "Run-QAPilotInput.ps1", "Test-QAGraphics.ps1",
-            register,
-        )
-        contents = {
-            name: (source.parent / name).read_bytes() for name in task_sources
-        }
-        task_identity = sha256(b"".join(
-            name.encode() + b"\0" + content
-            for name, content in sorted(contents.items())
-        )).hexdigest()
-        with ready_agent(self.host.runtime.sockets / "agent.sock") as send:
-            WindowsSaveQga._write(send, SCRIPTS / register, source.read_bytes())
-        task_state = (task_identity, self.username)
-        if getattr(self.host.runtime, "customer_tasks_state", None) != task_state:
-            marker = SCRIPTS / f"tasks-{task_identity}.sha256"
-            receipt = self.sender.invoke(rf"""
-$ErrorActionPreference = 'Stop'
-$taskPath = '\CloudGaming\Customer\'
-$expected = @('StartGta', 'StopGta', 'ObserveWindow')
-$present = @($expected | Where-Object {{
-    try {{ Get-ScheduledTask -TaskPath $taskPath -TaskName $_ -ErrorAction Stop | Out-Null; $true }}
-    catch {{ $false }}
-}})
-if ((Test-Path -LiteralPath '{marker}' -PathType Leaf) -and
-    $present.Count -eq $expected.Count) {{
-    'CUSTOMER_TASKS_READY'
-}} else {{
-    & '{SCRIPTS / register}' -SeatUser '{self.username}' -BundleIdentity '{task_identity}'
-}}
-""", command_timeout=75)
-            if receipt != "CUSTOMER_TASKS_READY":
-                raise RuntimeError("Windows did not register the customer task bundle")
-            self.host.runtime.customer_tasks_state = task_state
+        self.host._ensure_customer_tasks(self.sender)
         tasks_ready = monotonic()
         library_ready = tasks_ready
         prerequisites_ready = tasks_ready
