@@ -196,7 +196,12 @@ if ($disks.Count -eq 0) {{
 """], timeout=30)
         if result not in {"WARM_GAME_ABSENT", "WARM_GAME_OFFLINE", "WARM_GAME_ONLINE"}:
             raise RuntimeError("Windows did not identify the warm game disk for ejection")
-        deadline = monotonic() + 15
+        # NVMe unplug is completed asynchronously by Windows after the guest
+        # marks the disposable disk offline. The previous 15 second window was
+        # shorter than some storage-PnP transitions and failed worker startup
+        # even though the disk was already offline and safe to retire.
+        deadline = monotonic() + 45
+        last_error = None
         while monotonic() < deadline:
             try:
                 self.qmp(self.qmp_path, "blockdev-del", {"node-name": self.node})
@@ -204,9 +209,11 @@ if ($disks.Count -eq 0) {{
             except RuntimeError as error:
                 if "in use" not in str(error).lower():
                     raise
+                last_error = str(error)[:240]
                 sleep(0.25)
         else:
-            raise TimeoutError("QEMU still retains the warm game disk")
+            detail = f": {last_error}" if last_error else ""
+            raise TimeoutError(f"QEMU still retains the warm game disk{detail}")
         with ready_agent(self.agent_path, timeout=60) as send:
             result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
 $ErrorActionPreference='Stop'
