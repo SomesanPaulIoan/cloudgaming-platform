@@ -356,7 +356,15 @@ try {
                 $null = [QAPilotInput]::TryFocusVerifiedWindow($handle,$game.Id)
             }
         }
-        $inFocus = [QAPilotInput]::Foreground($handle,$game.Id)
+        # The synthetic swapchain is an owned WS_POPUP test window. Its
+        # foreground identity can be transient even while SendInput still
+        # targets the verified visible renderer. Real customer games remain
+        # fail-closed on exact foreground ownership.
+        $inFocus = if ($SyntheticPattern) {
+            [QAPilotInput]::WindowVisible($handle,$game.Id)
+        } else {
+            [QAPilotInput]::Foreground($handle,$game.Id)
+        }
         if ($CustomerPhase -eq 'auth') {
             $inFocus = $inFocus -and [QAPilotInput]::WindowTitle($handle) -ceq $target.Title
             # CEF does not always return recognizable pixels while unfocused.
@@ -400,13 +408,14 @@ try {
                         $key -in @(12,20,33,34,35,36,45,144,145,164,165,256) -or
                         $key -in 96..107 -or $key -in 109..123)
                     if (!$common -and !$editing -and !$gameKey) { continue }
-                    if (!$held.Contains($key) -and [QAPilotInput]::Foreground($handle,$game.Id)) {
+                    if (!$held.Contains($key) -and
+                            ($SyntheticPattern -or [QAPilotInput]::Foreground($handle,$game.Id))) {
                         $attempted++
                         if ([QAPilotInput]::Keyboard($key,$true)) { $null = $held.Add($key); $accepted++ }
                     }
                 }
             }
-            if ([QAPilotInput]::Foreground($handle,$game.Id)) {
+            if ($SyntheticPattern -or [QAPilotInput]::Foreground($handle,$game.Id)) {
                 if (!$gst -or !$packet.Motion) {
                     $pointerSafe = if ($authKeyboardOnly) {
                         $false

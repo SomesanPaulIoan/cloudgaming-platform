@@ -125,6 +125,8 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("@(17,18,91,92)", input_controller)
         self.assertIn("if ($authShortcutBlocked) { continue }", input_controller)
         self.assertIn("$pointerSafe = if ($authKeyboardOnly)", input_controller)
+        self.assertIn("[QAPilotInput]::WindowVisible($handle,$game.Id)", input_controller)
+        self.assertIn("($SyntheticPattern -or [QAPilotInput]::Foreground", input_controller)
         self.assertIn("Test-CustomerSteamAgreementWindow", input_controller)
         self.assertIn("Steam no longer reports an active Enhanced agreement", Path(
             "guest/windows/Test-QAWebRtc.ps1").read_text())

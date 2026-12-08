@@ -392,12 +392,19 @@ async function main() {
       .catch(async () => {
         await page.locator('#windows-video').click({position: {x: 20, y: 20}});
       });
+    await page.evaluate(() => {
+      document.querySelector('#windows-video')?.focus({preventScroll: true});
+    });
     await page.waitForFunction(() =>
       window.__pcgInputPresentProbe?.lastMarker !== null, null, {timeout: 15000});
 
     const trials = [];
     for (let attempt = 0; attempt < samplesRequested + 20
         && trials.filter(trial => trial.valid).length < samplesRequested; attempt++) {
+      await page.evaluate(() => {
+        const video = document.querySelector('#windows-video');
+        if (video && document.activeElement !== video) video.focus({preventScroll: true});
+      });
       const trial = await page.evaluate(() =>
         window.__pcgInputPresentProbe.beginTrial());
       await cdp.send('Input.dispatchKeyEvent', {
