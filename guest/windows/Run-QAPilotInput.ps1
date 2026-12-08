@@ -404,7 +404,7 @@ try {
                         $key -in 48..57 -or $key -in 65..90
                     $editing = $CustomerPhase -in @('auth','game') -and
                         $key -in @(46,186,187,188,189,190,191,192,219,220,221,222,226)
-                    $gameKey = $CustomerPhase -eq 'game' -and (
+                    $gameKey = ($CustomerPhase -eq 'game' -or $SyntheticPattern) -and (
                         $key -in @(12,20,33,34,35,36,45,144,145,164,165,256) -or
                         $key -in 96..107 -or $key -in 109..123)
                     if (!$common -and !$editing -and !$gameKey) { continue }
