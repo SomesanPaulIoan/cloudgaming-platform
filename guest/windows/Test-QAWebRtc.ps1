@@ -39,6 +39,20 @@ param(
     [ValidateRange(90,14700)][int]$DurationSeconds = 90
 )
 $ErrorActionPreference = 'Stop'
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+public static class CloudGamingDpi {
+    [DllImport("user32.dll")]
+    static extern bool SetProcessDpiAwarenessContext(IntPtr context);
+    public static bool EnablePerMonitorV2() {
+        return SetProcessDpiAwarenessContext(new IntPtr(-4));
+    }
+}
+'@
+if (![CloudGamingDpi]::EnablePerMonitorV2()) {
+    throw 'The streaming process could not enable per-monitor DPI awareness.'
+}
 $diagnosticDirectory = Join-Path $env:SystemRoot 'Temp\CloudGaming'
 $null = [IO.Directory]::CreateDirectory($diagnosticDirectory)
 $diagnosticPath = Join-Path $diagnosticDirectory 'catalog-sender.log'
