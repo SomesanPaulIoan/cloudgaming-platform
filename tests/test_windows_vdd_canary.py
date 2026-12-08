@@ -140,7 +140,7 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         digest = sha256(executable.read_bytes()).hexdigest()
         self.assertEqual(
             digest,
-            "a063d29efae6a34a5665270117ec8a635fe0ac03d50412dd556d7fac05db0a24",
+            "ecd077c4ce06728b9c9e48694c816f5b0ab32bc0bcbc3446feb790a848b62bf5",
         )
         self.assertIn(digest, Path("guest/windows/Show-QADirect3D.ps1").read_text())
         source = Path("guest/windows/QAPatternSwapchain.cpp").read_text()

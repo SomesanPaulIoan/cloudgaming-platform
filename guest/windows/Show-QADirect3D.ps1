@@ -69,7 +69,7 @@ $root = [Environment]::GetEnvironmentVariable('GSTREAMER_1_0_ROOT_MSVC_X86_64','
 if (-not $root) { $root = 'C:\gstreamer\1.0\msvc_x86_64' }
 $gst = Join-Path $root 'bin\gst-launch-1.0.exe'
 $patternExe = Join-Path $PSScriptRoot 'QAPatternSwapchain.exe'
-$patternSha256 = 'a063d29efae6a34a5665270117ec8a635fe0ac03d50412dd556d7fac05db0a24'
+$patternSha256 = 'ecd077c4ce06728b9c9e48694c816f5b0ab32bc0bcbc3446feb790a848b62bf5'
 if (!(Test-Path -LiteralPath $patternExe -PathType Leaf) -or
     (Get-FileHash -LiteralPath $patternExe -Algorithm SHA256).Hash.ToLowerInvariant() -ne
         $patternSha256) {
