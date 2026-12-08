@@ -346,22 +346,27 @@ public static class CloudGamingDisplayMode {{
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst=128)] public string DeviceID;
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst=128)] public string DeviceKey;
   }}
-  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+  [StructLayout(LayoutKind.Explicit, Size=220, CharSet=CharSet.Unicode)]
   public struct DEVMODE {{
-    [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmDeviceName;
-    public short dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
-    public int dmFields;
-    public int dmPositionX, dmPositionY, dmDisplayOrientation, dmDisplayFixedOutput;
-    public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
-    [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmFormName;
-    public short dmLogPixels;
-    public int dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags,
-      dmDisplayFrequency, dmICMMethod, dmICMIntent, dmMediaType, dmDitherType,
-      dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
+    [FieldOffset(0), MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)]
+    public string dmDeviceName;
+    [FieldOffset(68)] public short dmSize;
+    [FieldOffset(72)] public int dmFields;
+    [FieldOffset(168)] public int dmBitsPerPel;
+    [FieldOffset(172)] public int dmPelsWidth;
+    [FieldOffset(176)] public int dmPelsHeight;
+    [FieldOffset(184)] public int dmDisplayFrequency;
+  }}
+  [StructLayout(LayoutKind.Sequential)]
+  public struct RECT {{
+    public int Left, Top, Right, Bottom;
   }}
   [DllImport("user32.dll", CharSet=CharSet.Unicode)]
   static extern bool EnumDisplayDevices(string device, uint number,
     ref DISPLAY_DEVICE info, uint flags);
+  [DllImport("user32.dll", CharSet=CharSet.Unicode)]
+  static extern bool EnumDisplaySettings(string device, int mode,
+    ref DEVMODE settings);
   [DllImport("user32.dll", CharSet=CharSet.Unicode)]
   static extern int ChangeDisplaySettingsEx(string device, ref DEVMODE mode,
     IntPtr hwnd, uint flags, IntPtr parameters);
@@ -372,13 +377,21 @@ public static class CloudGamingDisplayMode {{
       if((display.StateFlags&1)==0 || (
           display.DeviceString.IndexOf("Virtual Display Driver",StringComparison.OrdinalIgnoreCase)<0 &&
           display.DeviceString.IndexOf("CloudGaming VDD",StringComparison.OrdinalIgnoreCase)<0)) continue;
-      DEVMODE mode=new DEVMODE(); mode.dmSize=(short)Marshal.SizeOf(mode);
-      mode.dmFields=0x00080000|0x00100000|0x00040000|0x00400000;
-      mode.dmPelsWidth=width; mode.dmPelsHeight=height;
-      mode.dmDisplayFrequency=60; mode.dmBitsPerPel=32;
-      int result=ChangeDisplaySettingsEx(display.DeviceName,ref mode,IntPtr.Zero,
-        __FLAGS__,IntPtr.Zero);
-      return display.DeviceName+":"+result;
+      for (int index=0; index<4096; index++) {{
+        DEVMODE mode=new DEVMODE(); mode.dmSize=220;
+        if(!EnumDisplaySettings(display.DeviceName,index,ref mode)) break;
+        if(mode.dmPelsWidth!=width || mode.dmPelsHeight!=height ||
+            mode.dmDisplayFrequency!=60 || mode.dmBitsPerPel!=32) continue;
+        mode.dmFields=0x00040000|0x00080000|0x00100000|0x00400000;
+        int test=ChangeDisplaySettingsEx(display.DeviceName,ref mode,IntPtr.Zero,0x00000002,IntPtr.Zero);
+        if(test!=0) return display.DeviceName+":"+test+":test";
+        int applied=ChangeDisplaySettingsEx(display.DeviceName,ref mode,IntPtr.Zero,
+          __FLAGS__,IntPtr.Zero);
+        if(applied!=0) return display.DeviceName+":"+applied+":apply";
+        int commit=ChangeDisplaySettingsEx(display.DeviceName,ref mode,IntPtr.Zero,0,IntPtr.Zero);
+        return display.DeviceName+":"+applied+":"+commit;
+      }}
+      return display.DeviceName+":MODE_MISSING";
     }}
     return "MISSING";
   }}
@@ -386,6 +399,18 @@ public static class CloudGamingDisplayMode {{
 '@
 $result=[CloudGamingDisplayMode]::Apply({width},{height})
 if ($result -eq 'MISSING') {{ throw 'VDD display output was not found' }}
+if ($result -notmatch ':\\d+:\\d+$') {{ throw "VDD display mode call failed: $result" }}
+Add-Type -AssemblyName System.Windows.Forms
+Start-Sleep -Milliseconds 500
+$screen=[Windows.Forms.Screen]::AllScreens | Where-Object {{
+  $_.Bounds.Width -eq {width} -and $_.Bounds.Height -eq {height}
+}} | Select-Object -First 1
+if (!$screen) {{
+    $actual=@([Windows.Forms.Screen]::AllScreens | ForEach-Object {{
+        "$($_.DeviceName)=$($_.Bounds.Width)x$($_.Bounds.Height)"
+    }}) -join ','
+    throw "VDD mode call returned $result but the desktop is $actual"
+}}
 $result | Set-Content -LiteralPath '{MODE_RESULT}' -Encoding UTF8
 """
     customer_console = Path(__file__).resolve().parents[1] / "guest" / "windows" / "CustomerConsole.cs"
