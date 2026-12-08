@@ -79,6 +79,13 @@ public sealed class QAInputHttp : WebClient {
         return req;
     }
 }
+public static class QAPilotMonitor {
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+    public static long FromWindow(IntPtr window) {
+        return MonitorFromWindow(window, 0).ToInt64();
+    }
+}
 '@
 if (-not ('QAPilotInput' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'QAPilotSendInput.cs') }
 $description = if ($Pipeline) { [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($Pipeline)) }
@@ -89,10 +96,12 @@ if ($GameOnlyWindow) {
         'false'
     }
     $windowSource = "d3d11screencapturesrc capture-api=wgc adapter=-?\d+ window-handle=$GameOnlyWindow window-capture-mode=client show-cursor=$showCursor !"
+    $monitorSource = "d3d11screencapturesrc capture-api=wgc adapter=-?\d+ monitor-handle=" +
+        [QAPilotMonitor]::FromWindow($handle) + " show-cursor=true !"
     if ($handle.ToInt64() -ne $GameOnlyWindow) { throw 'The verified GTA window changed before startup.' }
     if ([regex]::Matches($description,'\bd3d11screencapturesrc\b').Count -ne 1 -or
-        $description -cnotmatch $windowSource) {
-        throw 'The Game-Only pipeline does not target the verified GTA window.'
+        ($description -cnotmatch $windowSource -and $description -cnotmatch $monitorSource)) {
+        throw 'The Game-Only pipeline does not target the verified GTA window or monitor.'
     }
     # Activation is a trusted startup step and happens before publishing the offer.
     if (![QAPilotInput]::GameWindowActive($handle,$game.Id)) {
