@@ -140,12 +140,12 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         digest = sha256(executable.read_bytes()).hexdigest()
         self.assertEqual(
             digest,
-            "ecd077c4ce06728b9c9e48694c816f5b0ab32bc0bcbc3446feb790a848b62bf5",
+            "0550547f9135403ec364853c817c62009611efc2530c1c48b77480920698b36e",
         )
         self.assertIn(digest, Path("guest/windows/Show-QADirect3D.ps1").read_text())
         source = Path("guest/windows/QAPatternSwapchain.cpp").read_text()
         self.assertIn("WM_KEYDOWN", source)
-        self.assertIn("VK_F13", source)
+        self.assertIn("VK_F12", source)
         self.assertIn("marker = (marker + 1) & 0xff", source)
         benchmark = Path("scripts/qa-input-to-present.cjs").read_text()
         self.assertIn("requestVideoFrameCallback", benchmark)

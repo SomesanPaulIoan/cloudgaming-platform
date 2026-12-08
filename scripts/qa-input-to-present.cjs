@@ -21,13 +21,13 @@ const useBrowserSession = auth.use_browser_session === true;
 const samplesRequested = Number(auth.samples || 200);
 const width = Number(auth.width || 2560);
 const height = Number(auth.height || 1440);
-const sessionSeconds = Number(auth.session_seconds || 360);
+const sessionSeconds = Number(auth.session_seconds || 1800);
 const intervalMs = Number(auth.interval_ms || 180);
 const trialTimeoutMs = Number(auth.trial_timeout_ms || 1800);
 if (!output || (!useBrowserSession && (!token || token.length < 32))
     || !Number.isInteger(samplesRequested) || samplesRequested < 200 || samplesRequested > 1000
     || !((width === 1920 && height === 1080) || (width === 2560 && height === 1440))
-    || !Number.isInteger(sessionSeconds) || sessionSeconds < 120 || sessionSeconds > 1800
+    || !Number.isInteger(sessionSeconds) || sessionSeconds < 1800 || sessionSeconds > 7200
     || !Number.isFinite(intervalMs) || intervalMs < 100 || intervalMs > 2000
     || !Number.isFinite(trialTimeoutMs) || trialTimeoutMs < 500 || trialTimeoutMs > 5000
     || !/^https:\/\/(?:cloudgaming\.ro|31\.97\.46\.227)$/.test(origin)) {
@@ -56,6 +56,7 @@ function summary(values) {
 
 function installProbe() {
   if (window.__pcgInputPresentProbe) return;
+  const finite = value => Number.isFinite(value) ? value : null;
   const state = window.__pcgInputPresentProbe = {
     peers: [],
     channels: [],
@@ -102,7 +103,7 @@ function installProbe() {
   };
 
   document.addEventListener('keydown', event => {
-    if (event.code !== 'F13' || !state.activeTrial || state.activeTrial.eventAt !== null) return;
+    if (event.code !== 'F12' || !state.activeTrial || state.activeTrial.eventAt !== null) return;
     state.activeTrial.eventAt = performance.now();
     state.activeTrial.eventTimeStamp = finite(event.timeStamp) ? event.timeStamp : null;
   }, true);
@@ -164,7 +165,7 @@ function installProbe() {
     if (trial && marker === trial.expected && trial.eventAt !== null
         && metadata.presentationTime >= trial.eventAt) {
       const send = state.sends.find(sample =>
-        sample.at >= trial.eventAt - 5 && sample.keys.includes(124));
+        sample.at >= trial.eventAt - 5 && sample.keys.includes(123));
       trial.result = {
         eventAt: trial.eventAt,
         eventTimeStamp: trial.eventTimeStamp,
@@ -312,6 +313,7 @@ async function main() {
   }
   await context.addInitScript(installProbe);
   const page = await context.newPage();
+  await page.bringToFront();
   const cdp = await context.newCDPSession(page);
   page.on('pageerror', error => console.error('Page error:', error.message));
   let session = null;
@@ -366,6 +368,7 @@ async function main() {
       waitUntil: 'domcontentloaded',
       timeout: 30000,
     });
+    await page.bringToFront();
     await page.locator('#windows-video').waitFor({state: 'attached', timeout: 45000});
     const reconnect = page.locator('#stage-enter');
     if (await reconnect.isVisible().catch(() => false)) {
@@ -399,18 +402,18 @@ async function main() {
         window.__pcgInputPresentProbe.beginTrial());
       await cdp.send('Input.dispatchKeyEvent', {
         type: 'keyDown',
-        windowsVirtualKeyCode: 124,
-        nativeVirtualKeyCode: 124,
-        code: 'F13',
-        key: 'F13',
+        windowsVirtualKeyCode: 123,
+        nativeVirtualKeyCode: 123,
+        code: 'F12',
+        key: 'F12',
       });
       await sleep(35);
       await cdp.send('Input.dispatchKeyEvent', {
         type: 'keyUp',
-        windowsVirtualKeyCode: 124,
-        nativeVirtualKeyCode: 124,
-        code: 'F13',
-        key: 'F13',
+        windowsVirtualKeyCode: 123,
+        nativeVirtualKeyCode: 123,
+        code: 'F12',
+        key: 'F12',
       });
       const reached = await page.waitForFunction(() =>
         Boolean(window.__pcgInputPresentProbe.activeTrial?.result),
@@ -465,7 +468,7 @@ async function main() {
       acceptedMs,
       navigationToFirstDecodedMs: firstFrameAt - requestStarted,
       method: {
-        input: 'trusted Chrome F13 keydown through the production player DataChannel',
+        input: 'trusted Chrome F12 keydown through the production player DataChannel',
         response: 'unique eight-bit Direct3D marker sampled by requestVideoFrameCallback',
         softwareInputToPresent: 'input event performance.now to RTP video frame presentationTime',
         limitation: 'Physical keyboard scan, wireless, compositor scan-out and photon emission are not measured',
@@ -512,5 +515,5 @@ async function main() {
 
 main().catch(error => {
   console.error(error.stack || error);
-  process.exitCode = 1;
+  process.exit(1);
 });

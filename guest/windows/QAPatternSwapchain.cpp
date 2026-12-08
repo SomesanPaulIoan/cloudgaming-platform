@@ -35,7 +35,7 @@ struct Options {
 };
 
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
-    if (message == WM_KEYDOWN && wparam == VK_F13 && !(lparam & (1LL << 30))) {
+    if (message == WM_KEYDOWN && wparam == VK_F12 && !(lparam & (1LL << 30))) {
         marker = (marker + 1) & 0xff;
         return 0;
     }
