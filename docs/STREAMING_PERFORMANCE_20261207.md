@@ -1,5 +1,56 @@
 # CloudGaming.ro streaming performance — 2026-12-07
 
+## Update 2026-12-08 16:50 UTC — 4 ms WGC interval removes frame coalescing
+
+The DWM fix removed the 30 FPS ceiling, but a 16.666 ms WGC minimum update
+interval still coalesced occasional producer intervals slightly shorter than
+one 60 Hz frame. The same Rig 3 RTX 5080 slot and dynamic D3D11 swapchain were
+measured with a 4 ms interval:
+
+| Metric | 16.666 ms | 4 ms |
+|---|---:|---:|
+| Decoded FPS P50/P95/P99 | `55.594 / 58.337 / 58.457` | `60.245 / 60.498 / 60.572` |
+| Bitrate P50/P95 | `10.907 / 11.485 Mbps` | `11.900 / 12.563 Mbps` |
+| Decode P50/P95 | `7.117 / 7.883 ms` | `7.503 / 8.412 ms` |
+| RTT P50/P95/P99 | `1 / 3 / 3 ms` | `1 / 1 / 1 ms` |
+| Loss / drop / freeze | `0% / 0 / 0` | `0% / 0 / 0` |
+
+The reviewed 4 ms plugin is
+`guest/windows/assets/gstd3d11-wgc-1.28.9-4ms.dll`, SHA-256
+`13c9ada5fec2d8ad2f17adba3f6a1c3de047aa703ea8ef3d21b410b86eed8dc9`.
+The stock rollback DLL is preserved and checked by the installer.
+
+Final representative release `20261208T1628Z` results:
+
+| Rig / slot | GPU | FPS P50/P95/P99 | RTT P50/P95/P99 |
+|---|---|---:|---:|
+| Rig 1 `17` | RTX 4080 | `60.056 / 60.429 / 60.471` | `1 / 1 / 2 ms` |
+| Rig 2 `01` | RTX 4090 | `60.171 / 60.464 / 60.467` | `1 / 2 / 60 ms` |
+| Rig 3 `41` | RTX 5080 | `60.199 / 60.486 / 60.517` | `1 / 2 / 2 ms` |
+| Rig 4 `01` | RTX 5080 | `60.253 / 60.609 / 61.422` | `4 / 5 / 5 ms` |
+
+All four sessions reported zero packet loss, zero dropped frames during the
+sample and zero freezes during the sample. The Rig 2 RTT P99 was one isolated
+60 ms sample while P50/P95 remained `1/2 ms`.
+
+This remains a dynamic synthetic WGC scene, not GTA gameplay. Browser
+presentation pacing is unmeasured because the QA Chromium build lacks
+`requestVideoFrameCallback`. RTT is not input-to-display latency. The browser
+was on the Rig 2 control host, not the owner's MacBook Wi-Fi.
+
+Evidence:
+
+- `docs/evidence/wgc-4ms-comparison-20261208/`
+- `docs/evidence/qualification-1440p60-release-1628Z-20261208/`
+
+The rolling rollout completed on all 19 GPUs. The final QGA audit found the
+reviewed 4 ms plugin in every VM, all 19 services active from release `1628Z`,
+fresh heartbeats for all slots and no active sessions. The VDD is attached for
+customer sessions and intentionally falls back to Titan while idle. The full
+19-row qualification table, cleanup/share observations and remaining gates are
+in
+`docs/evidence/qualification-1440p60-release-1628Z-20261208/FLEET_QUALIFICATION.md`.
+
 ## Update 2026-12-08 13:10 UTC — native WGC capture reached 60 FPS
 
 The remaining 30 FPS capture limit was in DWM composition, not in VDD mode

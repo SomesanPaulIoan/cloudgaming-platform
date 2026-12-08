@@ -1,0 +1,31 @@
+{
+  "sessionId": "8f6c4a3e-96f4-4e35-bb2c-063eed5a953a",
+  "transport": "direct",
+  "measuredAt": "2026-12-08T17:32:53.739Z",
+  "error": "No decoded video frame appeared",
+  "acceptedMs": 388,
+  "clientCapabilities": {
+    "secureContext": true,
+    "mediaCapabilities": {
+      "supported": true,
+      "smooth": true,
+      "powerEfficient": false
+    },
+    "videoDecoderH264": false
+  },
+  "consoleMessages": [
+    {
+      "type": "error",
+      "text": "Failed to load resource: the server responded with a status of 409 ()"
+    },
+    {
+      "type": "warning",
+      "text": "An iframe which has both allow-scripts and allow-same-origin for its sandbox attribute can escape its sandboxing."
+    },
+    {
+      "type": "warning",
+      "text": "Allow attribute will take precedence over 'allowfullscreen'."
+    }
+  ],
+  "stage": "Pregătirea poate dura câteva minute."
+}

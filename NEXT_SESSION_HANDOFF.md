@@ -1,5 +1,65 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-08 16:50 UTC` — WGC 4 ms release reaches stable 60 FPS
+
+The 16.666 ms WGC ceiling still coalesced occasional source intervals that
+were slightly shorter than one 60 Hz frame. Lowering
+`IGraphicsCaptureSession5::MinUpdateInterval` to 4 ms removed that
+coalescing. On the same Rig 3 RTX 5080 slot and with the same direct H.264
+UDP path, decoded FPS changed from `55.594/58.337` P50/P95 to
+`60.245/60.498` P50/P95.
+
+The reviewed plugin is now:
+
+```text
+guest/windows/assets/gstd3d11-wgc-1.28.9-4ms.dll
+SHA-256 13c9ada5fec2d8ad2f17adba3f6a1c3de047aa703ea8ef3d21b410b86eed8dc9
+```
+
+The stock `gstd3d11.dll` rollback remains:
+
+```text
+178489dbccb3e9dcc92db20875176dca1df71892a9b1787ab4342f0465250b96
+```
+
+Final representative release qualification at native `2560x1440`, H.264,
+direct UDP:
+
+| Rig / slot | FPS P50/P95/P99 | Loss / drop / freeze |
+|---|---:|---:|
+| Rig 1 `17` | `60.056 / 60.429 / 60.471` | `0 / 0 / 0` |
+| Rig 2 `01` | `60.171 / 60.464 / 60.467` | `0 / 0 / 0` |
+| Rig 3 `41` | `60.199 / 60.486 / 60.517` | `0 / 0 / 0` |
+| Rig 4 `01` | `60.253 / 60.609 / 61.422` | `0 / 0 / 0` |
+
+Release:
+
+```text
+/opt/cloudgaming-windows-all-20261208T1628Z
+SHA256SUMS d757613269ac71b292294ee8edab545afcd5f86a8f8be00d0fdcdc4ec5c89c84
+Git runtime commit da2a1e7b339150c12ad761078fb1e607fe8187b2
+```
+
+Evidence is under
+`docs/evidence/qualification-1440p60-release-1628Z-20261208/`.
+
+The worker now rechecks the `mining` phase every five seconds and certifies
+the slot as durable `idle` only after `MINER_SHARE_ACCEPTED`; this check does
+not block commercial capacity or game checkout.
+
+The 1440p rollout is complete on all 19 GPUs: 4 × RTX 4080/4080 SUPER, 5 ×
+RTX 4090 and 10 × RTX 5080. Every slot has a native 1440p browser report, a
+fresh final heartbeat, the reviewed 4 ms plugin, successful cleanup and a
+durable `idle` mining phase. The full per-slot table and explicit unmeasured
+gates are in
+`docs/evidence/qualification-1440p60-release-1628Z-20261208/FLEET_QUALIFICATION.md`.
+
+No slot is promoted to the broader production `READY` state from heartbeat
+alone. Browser presentation pacing remains `NOT_MEASURED` because the QA
+Chromium build does not expose `requestVideoFrameCallback`. GTA gameplay,
+physical owner-device testing and the A→B→A hardware isolation qualification
+remain separate gates.
+
 ## Update `2026-12-08 13:10 UTC` — WGC 60 FPS root cause removed
 
 The 30 FPS WGC ceiling was caused by DWM, not NAT, ICE, the VDD mode, NVENC,
