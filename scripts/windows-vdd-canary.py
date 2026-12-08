@@ -337,7 +337,7 @@ Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
 public static class CloudGamingDisplayMode {{
-  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)]
+  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Ansi)]
   public struct DISPLAY_DEVICE {{
     public int cb;
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string DeviceName;
@@ -346,52 +346,49 @@ public static class CloudGamingDisplayMode {{
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst=128)] public string DeviceID;
     [MarshalAs(UnmanagedType.ByValTStr, SizeConst=128)] public string DeviceKey;
   }}
-  [StructLayout(LayoutKind.Explicit, Size=220, CharSet=CharSet.Unicode)]
+  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Ansi)]
   public struct DEVMODE {{
-    [FieldOffset(0), MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)]
-    public string dmDeviceName;
-    [FieldOffset(68)] public short dmSize;
-    [FieldOffset(72)] public int dmFields;
-    [FieldOffset(168)] public int dmBitsPerPel;
-    [FieldOffset(172)] public int dmPelsWidth;
-    [FieldOffset(176)] public int dmPelsHeight;
-    [FieldOffset(184)] public int dmDisplayFrequency;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmDeviceName;
+    public ushort dmSpecVersion, dmDriverVersion, dmSize, dmDriverExtra;
+    public uint dmFields;
+    public int dmPositionX, dmPositionY;
+    public uint dmDisplayOrientation, dmDisplayFixedOutput;
+    public short dmColor, dmDuplex, dmYResolution, dmTTOption, dmCollate;
+    [MarshalAs(UnmanagedType.ByValTStr, SizeConst=32)] public string dmFormName;
+    public ushort dmLogPixels;
+    public uint dmBitsPerPel, dmPelsWidth, dmPelsHeight, dmDisplayFlags,
+      dmDisplayFrequency;
+    public uint dmICMMethod, dmICMIntent, dmMediaType, dmDitherType,
+      dmReserved1, dmReserved2, dmPanningWidth, dmPanningHeight;
   }}
-  [StructLayout(LayoutKind.Sequential)]
-  public struct RECT {{
-    public int Left, Top, Right, Bottom;
-  }}
-  [DllImport("user32.dll", CharSet=CharSet.Unicode)]
-  static extern bool EnumDisplayDevices(string device, uint number,
+  [DllImport("user32.dll", CharSet=CharSet.Ansi)]
+  static extern bool EnumDisplayDevicesA(string device, uint number,
     ref DISPLAY_DEVICE info, uint flags);
-  [DllImport("user32.dll", CharSet=CharSet.Unicode)]
-  static extern bool EnumDisplaySettings(string device, int mode,
+  [DllImport("user32.dll", CharSet=CharSet.Ansi)]
+  static extern bool EnumDisplaySettingsA(string device, int mode,
     ref DEVMODE settings);
-  [DllImport("user32.dll", CharSet=CharSet.Unicode)]
-  static extern int ChangeDisplaySettingsEx(string device, ref DEVMODE mode,
+  [DllImport("user32.dll", CharSet=CharSet.Ansi)]
+  static extern int ChangeDisplaySettingsExA(string device, ref DEVMODE mode,
     IntPtr hwnd, uint flags, IntPtr parameters);
   public static string Apply(int width, int height) {{
     for (uint i=0;;i++) {{
       DISPLAY_DEVICE display=new DISPLAY_DEVICE(); display.cb=Marshal.SizeOf(display);
-      if(!EnumDisplayDevices(null,i,ref display,0)) break;
+      if(!EnumDisplayDevicesA(null,i,ref display,0)) break;
       if((display.StateFlags&1)==0 || (
           display.DeviceString.IndexOf("Virtual Display Driver",StringComparison.OrdinalIgnoreCase)<0 &&
           display.DeviceString.IndexOf("CloudGaming VDD",StringComparison.OrdinalIgnoreCase)<0)) continue;
-      for (int index=0; index<4096; index++) {{
-        DEVMODE mode=new DEVMODE(); mode.dmSize=220;
-        if(!EnumDisplaySettings(display.DeviceName,index,ref mode)) break;
-        if(mode.dmPelsWidth!=width || mode.dmPelsHeight!=height ||
-            mode.dmDisplayFrequency!=60 || mode.dmBitsPerPel!=32) continue;
-        mode.dmFields=0x00040000|0x00080000|0x00100000|0x00400000;
-        int test=ChangeDisplaySettingsEx(display.DeviceName,ref mode,IntPtr.Zero,0x00000002,IntPtr.Zero);
-        if(test!=0) return display.DeviceName+":"+test+":test";
-        int applied=ChangeDisplaySettingsEx(display.DeviceName,ref mode,IntPtr.Zero,
-          __FLAGS__,IntPtr.Zero);
-        if(applied!=0) return display.DeviceName+":"+applied+":apply";
-        int commit=ChangeDisplaySettingsEx(display.DeviceName,ref mode,IntPtr.Zero,0,IntPtr.Zero);
-        return display.DeviceName+":"+applied+":"+commit;
-      }}
-      return display.DeviceName+":MODE_MISSING";
+      DEVMODE mode=new DEVMODE(); mode.dmSize=(ushort)Marshal.SizeOf(mode);
+      if(!EnumDisplaySettingsA(display.DeviceName,-1,ref mode)) return display.DeviceName+":CURRENT_MISSING";
+      mode.dmPelsWidth=(uint)width; mode.dmPelsHeight=(uint)height;
+      mode.dmDisplayFrequency=60;
+      mode.dmFields=0x00080000|0x00100000|0x00400000;
+      int test=ChangeDisplaySettingsExA(display.DeviceName,ref mode,IntPtr.Zero,0x00000002,IntPtr.Zero);
+      if(test!=0) return display.DeviceName+":"+test+":test";
+      int applied=ChangeDisplaySettingsExA(display.DeviceName,ref mode,IntPtr.Zero,
+        __FLAGS__,IntPtr.Zero);
+      if(applied!=0) return display.DeviceName+":"+applied+":apply";
+      int commit=ChangeDisplaySettingsExA(display.DeviceName,ref mode,IntPtr.Zero,0,IntPtr.Zero);
+      return display.DeviceName+":"+applied+":"+commit;
     }}
     return "MISSING";
   }}
@@ -399,7 +396,7 @@ public static class CloudGamingDisplayMode {{
 '@
 $result=[CloudGamingDisplayMode]::Apply({width},{height})
 if ($result -eq 'MISSING') {{ throw 'VDD display output was not found' }}
-if ($result -notmatch ':\\d+:\\d+$') {{ throw "VDD display mode call failed: $result" }}
+if ($result -notmatch ':[0-9]+:[0-9]+$') {{ throw "VDD display mode call failed: $result" }}
 Add-Type -AssemblyName System.Windows.Forms
 Start-Sleep -Milliseconds 500
 $screen=[Windows.Forms.Screen]::AllScreens | Where-Object {{
