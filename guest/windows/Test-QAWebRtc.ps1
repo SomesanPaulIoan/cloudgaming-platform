@@ -388,8 +388,17 @@ if ($PatternWindowPid) {
         throw 'The interactive QA pattern window is not available.'
     }
     $probeLog = Join-Path $env:TEMP 'cloudgaming-wgc-probe.stderr'
-    $capture = @('capture-api=wgc',"adapter=$AdapterIndex","window-handle=$($handle.ToInt64())")
-    if ($PilotGameOnly) {
+    if ($UseWindowAdapter) {
+        $monitor = [QAGtaWindow]::MonitorFromWindow($handle, 0)
+        if ($monitor -eq [IntPtr]::Zero) {
+            throw 'The approved window is not attached to the virtual monitor.'
+        }
+        $capture = @('capture-api=wgc',"adapter=$AdapterIndex",
+            "monitor-handle=$($monitor.ToInt64())",'show-cursor=true')
+    } else {
+        $capture = @('capture-api=wgc',"adapter=$AdapterIndex","window-handle=$($handle.ToInt64())")
+    }
+    if ($PilotGameOnly -and !$UseWindowAdapter) {
         $showCursor = if ($CustomerPhase -eq 'auth' -or $CustomerAppId -in @(730, 230410, 2357570)) {
             'true'
         } else {

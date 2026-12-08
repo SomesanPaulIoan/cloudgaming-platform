@@ -68,6 +68,7 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("$nativeDisplay.Mode.Width", capture)
         self.assertIn("No NVIDIA render adapter is available for WGC.", capture)
         self.assertIn("EnablePerMonitorV2", capture)
+        self.assertIn('"monitor-handle=$($monitor.ToInt64())"', capture)
         self.assertIn('media["PCG_CS2_WIDTH"] == 2560', sender)
         self.assertIn('args += " -UseWindowAdapter"', sender)
 
