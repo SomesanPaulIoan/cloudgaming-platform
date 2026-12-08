@@ -133,10 +133,14 @@ class WindowsWarmLibrary:
     def _fast_detach(self):
         """Retire an unused disposable library without waiting on storage PnP."""
         self.qmp(self.qmp_path, "device_del", {"id": self.device})
-        deadline = monotonic() + 20
+        # The overlay is disposable and the guest process is already stopped.
+        # Give QMP a short opportunity to release the block node before asking
+        # Windows to take the disk offline. A long wait here dominated cleanup.
+        deadline = monotonic() + 3
         while monotonic() < deadline:
             try:
                 self.qmp(self.qmp_path, "blockdev-del", {"node-name": self.node})
+                LOG.info("Warm game library detached by QMP after device retirement")
                 return True
             except RuntimeError as error:
                 if "in use" not in str(error).lower():
@@ -149,6 +153,7 @@ class WindowsWarmLibrary:
         if self._fast_detach():
             self._retire_overlay()
             return
+        LOG.info("Warm game library requires a guest storage-offline transition")
         with ready_agent(self.agent_path, timeout=60) as send:
             result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
 $ErrorActionPreference='Stop'
