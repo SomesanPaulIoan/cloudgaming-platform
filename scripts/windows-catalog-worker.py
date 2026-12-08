@@ -245,22 +245,9 @@ def install_canary_virtual_display(runtime, spec):
         else:
             raise RuntimeError("The canary virtual display reboot did not complete")
 
-    last_error = None
-    deadline = monotonic() + 120
-    while monotonic() < deadline:
-        try:
-            if invoke("enable-vdd") != "VDD_ENABLED":
-                raise RuntimeError("The VDD device did not enable")
-            selected = invoke("mode-dormant")
-            if selected.get("mode", "").endswith(":0"):
-                if invoke("remove-vdd") != "VDD_DEVICE_ABSENT":
-                    raise RuntimeError("The VDD device instance remained attached")
-                return selected
-            last_error = RuntimeError("The virtual display mode was rejected")
-        except (RuntimeError, json.JSONDecodeError, OSError) as error:
-            last_error = error
-        sleep(3)
-    raise RuntimeError("The canary virtual display mode could not be selected") from last_error
+    if invoke("remove-vdd") != "VDD_DEVICE_ABSENT":
+        raise RuntimeError("The startup VDD device instance remained attached")
+    return {"mode": "deferred-after-customer-logon"}
 
 
 def set_canary_virtual_display(runtime, spec, enabled):
