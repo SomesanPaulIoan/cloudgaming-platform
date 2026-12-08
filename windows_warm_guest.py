@@ -119,11 +119,11 @@ finally {{
             name.encode() + b"\0" + content
             for name, content in sorted(contents.items())
         )).hexdigest()
-        with ready_agent(self.runtime.sockets / "agent.sock") as send:
-            WindowsSaveQga._write(send, SCRIPTS / register, source.read_bytes())
         task_state = (task_identity, self.username_value)
         if getattr(self.runtime, "customer_tasks_state", None) == task_state:
             return task_identity
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            WindowsSaveQga._write(send, SCRIPTS / register, source.read_bytes())
         marker = SCRIPTS / f"tasks-{task_identity}.sha256"
         receipt = sender.invoke(rf"""
 $ErrorActionPreference = 'Stop'

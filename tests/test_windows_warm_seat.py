@@ -570,6 +570,31 @@ class WarmMultiGameTests(TestCase):
         with self.assertRaisesRegex(RuntimeError, "another Windows seat"):
             guest.prewarm(sender, gta_prerequisites=True)
 
+    def test_cached_customer_tasks_skip_the_guest_agent_round_trip(self):
+        guest = object.__new__(WindowsWarmGuest)
+        guest.runtime = SimpleNamespace(sockets=Path("/unused"))
+        guest.username_value = "pcg-client"
+        names = (
+            "Control-CustomerGta.ps1", "Start-QAGame.ps1", "Get-QAGameImage.ps1",
+            "Get-CustomerStreamWindow.ps1", "Observe-CustomerWindow.ps1",
+            "QAPilotSendInput.cs", "PilotGst.cs", "CustomerConsole.cs",
+            "Test-QAWebRtc.ps1", "Run-QAPilotInput.ps1", "Test-QAGraphics.ps1",
+            "Register-CustomerGtaTasks.ps1",
+        )
+        from hashlib import sha256
+        root = Path("guest/windows")
+        identity = sha256(b"".join(
+            name.encode() + b"\0" + (root / name).read_bytes() for name in sorted(names)
+        )).hexdigest()
+        guest.runtime.customer_tasks_state = (identity, "pcg-client")
+        sender = Mock()
+
+        with patch("windows_warm_guest.ready_agent") as agent:
+            self.assertEqual(guest._ensure_customer_tasks(sender), identity)
+
+        agent.assert_not_called()
+        sender.invoke.assert_not_called()
+
     def test_cs2_warm_guest_uses_the_portable_steam_and_writable_overlay(self):
         runtime = Mock()
         sender = Mock()
