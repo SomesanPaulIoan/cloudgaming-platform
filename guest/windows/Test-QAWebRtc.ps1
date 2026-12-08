@@ -186,11 +186,13 @@ public static class CustomerDisplayMode {
         $_.Attached -and $_.Width -eq $PilotWidth -and $_.Height -eq $PilotHeight
     })) {
         # IddCx adapters are intentionally absent from DXGI adapter enumeration.
-        # Verify the native virtual desktop through Win32 and let WGC resolve
+        # Verify the native CCD mode and let WGC resolve
         # the rendering adapter from the approved window (-UseWindowAdapter).
-        Add-Type -AssemblyName System.Windows.Forms
-        $nativeScreen = [Windows.Forms.Screen]::AllScreens | Where-Object {
-            $_.Bounds.Width -eq $PilotWidth -and $_.Bounds.Height -eq $PilotHeight
+        Import-Module 'C:\ProgramData\CloudGamingV2\DisplayConfig\DisplayConfig.psd1' -Force
+        $nativeDisplay = Get-DisplayInfo | Where-Object {
+            $_.Active -and $_.Mode.Width -eq $PilotWidth -and
+            $_.Mode.Height -eq $PilotHeight -and $_.Mode.RefreshRate -eq 60 -and
+            $_.DisplayName -match 'VDD by MTT|Virtual Display Driver|CloudGaming VDD'
         } | Select-Object -First 1
         $nativeIdd = Get-CimInstance Win32_VideoController | Where-Object {
             $_.Status -eq 'OK' -and
@@ -199,11 +201,16 @@ public static class CustomerDisplayMode {
             $_.CurrentVerticalResolution -eq $PilotHeight -and
             $_.CurrentRefreshRate -eq 60
         } | Select-Object -First 1
-        if (!$nativeScreen -or !$nativeIdd) {
+        if (!$nativeDisplay -or !$nativeIdd) {
             throw "No active ${PilotWidth}x${PilotHeight} IDD output is verified."
         }
+        $renderAdapter = @($adapterInventory | Where-Object {
+            $_.Vendor -eq 4318 -and !$_.Software
+        } | Sort-Object Index | Select-Object -First 1)
+        if (!$renderAdapter) { throw 'No NVIDIA render adapter is available for WGC.' }
+        $AdapterIndex = [int]$renderAdapter.Index
         Write-CatalogSenderLog (
-            'NATIVE_IDD_READY ' + $nativeIdd.Name + ' ' +
+            'NATIVE_IDD_READY ' + $nativeIdd.Name + ' adapter=' + $AdapterIndex + ' ' +
             $nativeIdd.CurrentHorizontalResolution + 'x' +
             $nativeIdd.CurrentVerticalResolution + '@' +
             $nativeIdd.CurrentRefreshRate)
@@ -237,11 +244,13 @@ public static class QACustomerWindowPlacement {
     }
 }
 '@
-            $screen = [Windows.Forms.Screen]::AllScreens | Where-Object {
-                $_.Bounds.Width -eq 2560 -and $_.Bounds.Height -eq 1440
-            } | Select-Object -First 1
-            if (!$screen) { throw 'The native 1440p customer display is unavailable.' }
-            $bounds = $screen.Bounds
+            if (!$nativeDisplay) { throw 'The native 1440p customer display is unavailable.' }
+            $bounds = [pscustomobject]@{
+                X = $nativeDisplay.Position.x
+                Y = $nativeDisplay.Position.y
+                Width = $nativeDisplay.Mode.Width
+                Height = $nativeDisplay.Mode.Height
+            }
             if (![QACustomerWindowPlacement]::FitClient($target.Handle,
                     $bounds.X, $bounds.Y, $bounds.Width, $bounds.Height)) {
                 throw 'The customer window could not be resized to native 1440p.'

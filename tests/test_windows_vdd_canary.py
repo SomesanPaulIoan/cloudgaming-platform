@@ -65,6 +65,8 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("The native 1440p customer display is unavailable.", capture)
         self.assertIn("IddCx adapters are intentionally absent", capture)
         self.assertIn("NATIVE_IDD_READY", capture)
+        self.assertIn("$nativeDisplay.Mode.Width", capture)
+        self.assertIn("No NVIDIA render adapter is available for WGC.", capture)
         self.assertIn('media["PCG_CS2_WIDTH"] == 2560', sender)
         self.assertIn('args += " -UseWindowAdapter"', sender)
 
