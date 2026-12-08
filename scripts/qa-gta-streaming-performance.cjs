@@ -307,6 +307,21 @@ async function main() {
 
     const samples = [];
     let previous = null;
+    const motion = process.env.PCG_QA_MOTION === '1'
+      ? await page.locator('#windows-video').boundingBox() : null;
+    let motionStopped = false;
+    const motionTask = motion ? (async () => {
+      let motionStep = 0;
+      while (!motionStopped) {
+        const inset = Math.min(80, motion.width / 8, motion.height / 8);
+        const offset = (motionStep++ % 40) - 20;
+        await page.mouse.move(
+          motion.x + motion.width / 2 + offset,
+          motion.y + motion.height / 2 - inset + Math.abs(offset),
+        ).catch(() => {});
+        await sleep(16);
+      }
+    })() : Promise.resolve();
     const measureStarted = Date.now();
     while (Date.now() - measureStarted < durationSeconds * 1000) {
       const sample = await page.evaluate(async () => {
@@ -343,6 +358,8 @@ async function main() {
       }
       await sleep(1000);
     }
+    motionStopped = true;
+    await motionTask;
     await page.screenshot({path: path.join(output, 'gameplay.png'), fullPage: true});
     const report = {
       sessionId: session.id,
