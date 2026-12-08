@@ -23,8 +23,11 @@ DEVICE_NAME = "CloudGaming VDD 26.12.3"
 DEVICE_HARDWARE_ID = r"Root\MttVDD"
 MODE_RESULT = r"C:\ProgramData\CloudGamingV2\VddMode\result.txt"
 DISPLAYCONFIG_FILES = {
+    "DisplayConfig.deps.json": "4ab055a63b9ac0845ff502302bbcec7edf072368119b5a2210e0a11b86067017",
     "DisplayConfig.dll": "081fd8967ef5b37a5b011a0e7f96b00c1d4e50e3d5e31730366bd161ccfb99f3",
     "DisplayConfig.psd1": "eccaaf77fef551fee10f3f725e364d9004220ac84d9baae998e1314e05163b26",
+    "DisplayConfigFormat.ps1xml": "9abe0076533da9838df88bb81ba38da199c3109e5f155b1dd10d3f421b29bb44",
+    "DisplayConfigType.ps1xml": "522f68acda528bec58fc22838698d171a7c62746e7b0a630293815a826d50944",
     "LICENSE": "14c4dd5d2bbb1a579d175fec980f060644425751ac76cc9328ca902527d1a3e3",
 }
 
