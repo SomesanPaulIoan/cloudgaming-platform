@@ -70,6 +70,16 @@ class SteamEgressTests(unittest.TestCase):
             'ct status dnat counter accept',
             rules,
         )
+        self.assertIn("set browser_ip { type ipv4_addr; }", rules)
+        self.assertIn(
+            'iifname "eno2" ip saddr @browser_ip ip daddr 192.168.1.115 '
+            'udp dport 52000 counter dnat ip to 172.31.240.2:52000',
+            rules,
+        )
+        self.assertIn(
+            'ip daddr @browser_ip udp dport 1024-65535 counter accept',
+            rules,
+        )
 
     def test_windows_media_ingress_requires_an_exact_private_endpoint(self):
         with self.assertRaises(ValueError):

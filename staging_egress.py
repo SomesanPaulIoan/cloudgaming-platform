@@ -295,19 +295,26 @@ class SteamEgress:
         windows_reply = ""
         if self.windows_media:
             port, ingress = self.windows_media_port, self.windows_media_ingress
-            media_set = "    set browser_udp { type ipv4_addr . inet_service; }\n"
+            media_set = (
+                "    set browser_udp { type ipv4_addr . inet_service; }\n"
+                "    set browser_ip { type ipv4_addr; }\n"
+            )
             # The established generic Steam reply rule must not bypass revocation.
             media_forward = f'''        {from_guest} ip daddr 31.97.46.227 udp dport 27049 counter accept
         {from_guest} ip daddr . udp dport @browser_udp counter accept
+        {from_guest} ip daddr @browser_ip udp dport 1024-65535 counter accept
         iifname "{wan}" oifname "{tap}" ip saddr . udp sport @browser_udp ip daddr {src} udp dport {port} ct direction original ct state {{ new, established }} ct status dnat counter accept
+        iifname "{wan}" oifname "{tap}" ip saddr @browser_ip ip daddr {src} udp dport {port} ct direction original ct state {{ new, established }} ct status dnat counter accept
 '''
             media_ingress = f"""
     chain media_ingress {{
         type nat hook prerouting priority dstnat - 5; policy accept;
         iifname "{wan}" ip saddr . udp sport @browser_udp ip daddr {ingress} udp dport {port} counter dnat ip to {src}:{port}
+        iifname "{wan}" ip saddr @browser_ip ip daddr {ingress} udp dport {port} counter dnat ip to {src}:{port}
     }}
 """
             windows_reply = f'''        iifname "{wan}" oifname "{tap}" ip daddr {src} ip saddr . udp sport @browser_udp ct direction reply ct state established ct status snat counter accept
+        iifname "{wan}" oifname "{tap}" ip daddr {src} ip saddr @browser_ip ct direction reply ct state established ct status snat counter accept
         iifname "{wan}" oifname "{tap}" ip daddr {src} udp sport 32768-65535 counter drop
 '''
         if self.media:

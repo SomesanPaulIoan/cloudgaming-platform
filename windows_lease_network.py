@@ -239,7 +239,13 @@ class WindowsLeaseNetwork:
         if not 1 <= len(approved) <= 4:
             raise ValueError("Expected one to four approved UDP media endpoints")
         added = []
+        added_addresses = []
         try:
+            for address, _port in sorted(approved):
+                address_element = ("inet", self.table, "browser_ip", "{", address, "}")
+                if address not in added_addresses:
+                    self.execute("nft", "add", "element", *address_element)
+                    added_addresses.append(address)
             for address, port in sorted(approved):
                 element = ("inet", self.table, "browser_udp", "{", address, ".", str(port), "}")
                 self.execute("nft", "add", "element", *element)
@@ -248,6 +254,9 @@ class WindowsLeaseNetwork:
         finally:
             for element in reversed(added):
                 self.execute("nft", "delete", "element", *element)
+            for address in reversed(added_addresses):
+                self.execute("nft", "delete", "element", "inet", self.table,
+                             "browser_ip", "{", address, "}")
 
     @contextmanager
     def signal(self, exchange):

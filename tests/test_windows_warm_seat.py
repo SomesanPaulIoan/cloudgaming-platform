@@ -15,6 +15,7 @@ from windows_warm_bootstrap import ensure_idle_account, ensure_idle_console
 from windows_warm_seat import WindowsHandoffCancelled, WindowsWarmSeat
 from windows_warm_guest import WindowsWarmGuest, _CS2CustomerLease, _CustomerLease
 from windows_profile_volume import WindowsProfileVolume
+from windows_lease_network import WindowsLeaseNetwork
 from windows_warm_runtime import WindowsWarmLease, WindowsWarmLibrary
 from windows_worker import WindowsGameCloseTimeout
 
@@ -295,6 +296,26 @@ class WarmGameCleanupTests(TestCase):
 
 
 class WarmMultiGameTests(TestCase):
+    def test_dynamic_media_authorization_tracks_both_endpoint_and_reflexive_ip(self):
+        network = object.__new__(WindowsLeaseNetwork)
+        network.table = "pcg_test"
+        network.assert_lease = Mock()
+        network.execute = Mock()
+
+        with network.permit_media_endpoints((("188.27.131.250", 62134),)):
+            pass
+
+        self.assertEqual(network.execute.call_args_list, [
+            call("nft", "add", "element", "inet", "pcg_test", "browser_ip",
+                 "{", "188.27.131.250", "}"),
+            call("nft", "add", "element", "inet", "pcg_test", "browser_udp",
+                 "{", "188.27.131.250", ".", "62134", "}"),
+            call("nft", "delete", "element", "inet", "pcg_test", "browser_udp",
+                 "{", "188.27.131.250", ".", "62134", "}"),
+            call("nft", "delete", "element", "inet", "pcg_test", "browser_ip",
+                 "{", "188.27.131.250", "}"),
+        ])
+
     def test_portable_password_is_stable_and_used_for_enrollment(self):
         with TemporaryDirectory() as directory:
             volume = object.__new__(WindowsProfileVolume)
