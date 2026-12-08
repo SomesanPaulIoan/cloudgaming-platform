@@ -522,7 +522,8 @@ class WindowsWarmLease:
         self.volume.verify_user_profile(self.username, portable=True)
         console_ready = monotonic()
         self.pattern_sender = host.guest.prepare_pattern(
-            self.session, self.account, self.username, self.app_id)
+            self.session, self.account, self.username, self.app_id,
+            getattr(host, "ice_port_range", None))
         LOG.info(
             "Warm synthetic lease %s timings: network=%.2fs profile=%.2fs "
             "console=%.2fs guest=%.2fs total=%.2fs",

@@ -618,7 +618,7 @@ class WarmMultiGameTests(TestCase):
         self.assertIs(sender, pattern_sender)
         self.assertIs(returned, network)
         guest.prepare_pattern.assert_called_once_with(
-            session, 1, "pcg-client", 3240220)
+            session, 1, "pcg-client", 3240220, None)
         volume.bind_user_profile.assert_called_once_with("pcg-client", bind=True)
         volume.switch_console.assert_called_once_with(
             "pcg-idle", "pcg-client", portable_target=True, reboot=False)
