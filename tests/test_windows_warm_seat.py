@@ -440,6 +440,7 @@ class WarmMultiGameTests(TestCase):
             library.device = "pcg-warm-game-ctrl"
             library.node = "pcg-warm-game"
             library.overlay = overlay
+            library.attached = True
             library.verify_owner = Mock()
             library.qmp = Mock()
 
@@ -456,6 +457,7 @@ class WarmMultiGameTests(TestCase):
             )
             self.assertFalse(overlay.exists())
             self.assertFalse(overlay_parent.exists())
+            self.assertFalse(library.attached)
 
     def test_gta_launch_uses_the_official_steam_handoff(self):
         from types import SimpleNamespace
@@ -570,6 +572,27 @@ class WarmMultiGameTests(TestCase):
         volume.bind_user_profile.assert_called_with("pcg-client", bind=False)
         guest.cleanup.assert_called_once_with(
             lease.session, 1, "pcg-client", False, 730)
+
+    def test_warm_lease_reuses_the_attached_prewarm_library(self):
+        runtime = SimpleNamespace(
+            sockets=Path("/unused"), directory=Path("/unused"), active_session=None)
+        network = Mock()
+        network.saves.return_value = nullcontext()
+        guest = Mock()
+        guest.prepare.return_value = True
+        host = SimpleNamespace(
+            verify_owner=Mock(), idle_username="pcg-idle", runtime=runtime,
+            active_session=None, subnet=IPv4Network("172.31.22.0/30"),
+            guest=guest, save_upstream=Mock())
+        volume = Mock()
+        library = Mock(attached=True)
+        lease = WindowsWarmLease(
+            host, uuid4(), 1, "pcg-client", volume, False, 3240220, library)
+
+        with patch("windows_warm_runtime.WindowsLeaseNetwork", return_value=network):
+            lease.prepare()
+
+        library.attach.assert_not_called()
 
     def test_guest_prewarms_reusable_capture_tasks_and_gta_prerequisites(self):
         runtime = SimpleNamespace(gta_prerequisites_ready=False)

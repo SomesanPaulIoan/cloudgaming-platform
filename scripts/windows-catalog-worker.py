@@ -667,17 +667,26 @@ if ($active.Count -ne 1) {
                                           steam_local_vdf=steam_local_vdf)
                 prewarm_started = monotonic()
                 prewarm_sender = WindowsSender(runtime, username, egress, app_id=3240220)
+                gta_spec = games[3240220]
                 prewarm_library = WindowsWarmLibrary(
                     runtime.sockets / "qmp.sock", runtime.sockets / "agent.sock",
-                    games[3240220]["library"], app_id=3240220, writable=True,
+                    gta_spec["library"], app_id=3240220, writable=True,
                     workspace=runtime.directory, bus="warm-library",
                     qemu_uid=identity.pw_uid, qemu_gid=qemu_gid,
                     verify_owner=verify_owner)
                 prewarm_library.attach()
                 try:
+                    if not prewarm_sender.mount_library(gta_spec["build"]):
+                        raise RuntimeError("The prewarm GTA library did not come online")
                     warm.guest.prewarm(prewarm_sender, gta_prerequisites=True)
-                finally:
+                except Exception:
                     prewarm_library.detach()
+                    raise
+                # Keep the disposable, verified overlay attached for the first
+                # customer lease. Retiring it immediately after prewarm failed
+                # because Windows keeps a mounted NVMe device from completing
+                # asynchronous PCIe removal.
+                warm.prewarm_library = prewarm_library
                 logging.info(
                     "Permanent Windows customer assets prewarmed in %.2fs on %s",
                     monotonic() - prewarm_started, bdf)

@@ -77,6 +77,7 @@ class WindowsWarmLibrary:
         self.device = "pcg-warm-game-ctrl" if self.nvme else "pcg-warm-game-usb"
         self.serial = "pcg-games"
         self.overlay = None
+        self.attached = False
         if writable:
             directory = self.workspace / "warm-games"
             directory.mkdir(mode=0o700, exist_ok=True)
@@ -97,6 +98,8 @@ class WindowsWarmLibrary:
 
     def attach(self):
         self.verify_owner()
+        if self.attached:
+            raise RuntimeError("Warm game library is already attached")
         options = {
             "driver": "qcow2", "node-name": self.node,
             "file": {"driver": "file", "filename": str(self.image)},
@@ -121,6 +124,7 @@ class WindowsWarmLibrary:
             except RuntimeError as cleanup:
                 raise RuntimeError("Game library attachment requires reconciliation") from cleanup
             raise
+        self.attached = True
 
     def _retire_overlay(self):
         if self.overlay is not None:
@@ -141,6 +145,7 @@ class WindowsWarmLibrary:
             try:
                 self.qmp(self.qmp_path, "blockdev-del", {"node-name": self.node})
                 LOG.info("Warm game library detached by QMP after device retirement")
+                self.attached = False
                 return True
             except RuntimeError as error:
                 if "in use" not in str(error).lower():
@@ -150,6 +155,9 @@ class WindowsWarmLibrary:
 
     def detach(self):
         self.verify_owner()
+        if not self.attached:
+            self._retire_overlay()
+            return
         if self._fast_detach():
             self._retire_overlay()
             return
@@ -214,6 +222,7 @@ if ($disks.Count -eq 0) {{
         else:
             detail = f": {last_error}" if last_error else ""
             raise TimeoutError(f"QEMU still retains the warm game disk{detail}")
+        self.attached = False
         with ready_agent(self.agent_path, timeout=60) as send:
             result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
 $ErrorActionPreference='Stop'
@@ -254,6 +263,7 @@ class WindowsWarmRuntime:
         self.qemu_uid, self.qemu_gid = qemu_uid, qemu_gid
         self.verify_owner = verify_owner
         self.active_session = None
+        self.prewarm_library = None
         self._license_health = None
         self._license_health_at = 0.0
 
@@ -361,18 +371,26 @@ $code = if ($product.Name -match 'Evaluation') {
             if app_id not in self.games:
                 raise ValueError("Unsupported warm Windows catalog title")
             spec = self.games[app_id]
-            library = WindowsWarmLibrary(
-                self.runtime.sockets / "qmp.sock",
-                self.runtime.sockets / "agent.sock",
-                # Windows may update NTFS metadata while mounting even when
-                # gameplay should not modify the approved library. Keep the
-                # base immutable and discard a disposable writable overlay.
-                spec["library"], app_id=app_id, writable=True,
-                workspace=self.runtime.directory,
-                bus=self.library_bus, qemu_uid=self.qemu_uid, qemu_gid=self.qemu_gid,
-                verify_owner=self.verify_owner,
-                backing_library=spec.get("backing_library"),
-                backing_sha256=spec.get("backing_sha256"))
+            if (self.prewarm_library is not None
+                    and self.prewarm_library.app_id == app_id):
+                library = self.prewarm_library
+                self.prewarm_library = None
+            else:
+                if self.prewarm_library is not None:
+                    self.prewarm_library.detach()
+                    self.prewarm_library = None
+                library = WindowsWarmLibrary(
+                    self.runtime.sockets / "qmp.sock",
+                    self.runtime.sockets / "agent.sock",
+                    # Windows may update NTFS metadata while mounting even when
+                    # gameplay should not modify the approved library. Keep the
+                    # base immutable and discard a disposable writable overlay.
+                    spec["library"], app_id=app_id, writable=True,
+                    workspace=self.runtime.directory,
+                    bus=self.library_bus, qemu_uid=self.qemu_uid, qemu_gid=self.qemu_gid,
+                    verify_owner=self.verify_owner,
+                    backing_library=spec.get("backing_library"),
+                    backing_sha256=spec.get("backing_sha256"))
         return WindowsWarmLease(self, session, account, username, volume, setup,
                                 app_id, library)
 
@@ -423,7 +441,8 @@ class WindowsWarmLease:
         # flags even if one side fails and the other completes.
         with ThreadPoolExecutor(max_workers=2) as parallel:
             def attach_library():
-                self.library.attach()
+                if getattr(self.library, "attached", False) is not True:
+                    self.library.attach()
                 self.library_attached = True
 
             def bind_profile():
