@@ -19,6 +19,13 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("did not initialize", helper)
         self.assertIn("VddMode\\result.txt", helper)
         self.assertIn("def force_native_1440p_settings", helper)
+        self.assertIn("def stage_displayconfig", helper)
+        self.assertIn("Set-DisplayResolution", helper)
+        self.assertEqual(
+            sha256(Path(
+                "guest/windows/assets/displayconfig-3.0.2/DisplayConfig.dll").read_bytes()).hexdigest(),
+            "081fd8967ef5b37a5b011a0e7f96b00c1d4e50e3d5e31730366bd161ccfb99f3",
+        )
         with ZipFile(archive) as package:
             self.assertIn(
                 b"<D3D12SwapChain>true</D3D12SwapChain>",

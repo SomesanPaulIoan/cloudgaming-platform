@@ -22,6 +22,11 @@ ROOT = r"C:\VirtualDisplayDriver"
 DEVICE_NAME = "CloudGaming VDD 26.12.3"
 DEVICE_HARDWARE_ID = r"Root\MttVDD"
 MODE_RESULT = r"C:\ProgramData\CloudGamingV2\VddMode\result.txt"
+DISPLAYCONFIG_FILES = {
+    "DisplayConfig.dll": "081fd8967ef5b37a5b011a0e7f96b00c1d4e50e3d5e31730366bd161ccfb99f3",
+    "DisplayConfig.psd1": "eccaaf77fef551fee10f3f725e364d9004220ac84d9baae998e1314e05163b26",
+    "LICENSE": "14c4dd5d2bbb1a579d175fec980f060644425751ac76cc9328ca902527d1a3e3",
+}
 
 
 def run(agent, code, timeout=90):
@@ -154,6 +159,30 @@ def force_native_1440p_settings(settings):
             node = ElementTree.SubElement(preferred, name)
         node.text = value
     return ElementTree.tostring(root, encoding="utf-8", xml_declaration=True)
+
+
+def stage_displayconfig(agent):
+    source = (Path(__file__).resolve().parents[1] / "guest" / "windows" /
+              "assets" / "displayconfig-3.0.2")
+    payload = {}
+    for name, expected in DISPLAYCONFIG_FILES.items():
+        content = (source / name).read_bytes()
+        if sha256(content).hexdigest() != expected:
+            raise RuntimeError(f"DisplayConfig asset digest mismatch for {name}")
+        payload[name] = content
+    target = Path(r"C:\ProgramData\CloudGamingV2\DisplayConfig")
+    with ready_agent(agent, timeout=30) as send:
+        for name, content in payload.items():
+            WindowsSaveQga._write(send, target / name, content)
+        return powershell(send, [
+            "-NoProfile", "-NonInteractive", "-Command",
+            rf"""
+$root='{target}'
+Get-ChildItem -LiteralPath $root -File | Unblock-File
+& icacls.exe $root /grant '*S-1-5-32-545:RX' | Out-Null
+if ($LASTEXITCODE -ne 0) {{ throw 'Could not grant DisplayConfig module access' }}
+'DISPLAYCONFIG_READY'
+"""], timeout=45)
 
 
 def install(agent, archive):
@@ -360,6 +389,28 @@ throw 'VDD did not reach the requested PnP state'
 def set_mode(agent, width, height, *, primary=True):
     script = rf"""
 $ErrorActionPreference = 'Stop'
+$displayConfig = 'C:\ProgramData\CloudGamingV2\DisplayConfig\DisplayConfig.psd1'
+if (Test-Path -LiteralPath $displayConfig -PathType Leaf) {{
+    Import-Module $displayConfig -Force
+    $vdd = @(Get-DisplayInfo | Where-Object {{
+        $_.DisplayName -match 'VDD by MTT|Virtual Display Driver|CloudGaming VDD'
+    }}) | Select-Object -First 1
+    if ($vdd) {{
+        if ({'$true' if primary else '$false'}) {{
+            Set-DisplayPrimary -DisplayId $vdd.DisplayId
+        }}
+        Set-DisplayResolution -DisplayId $vdd.DisplayId -Width {width} -Height {height} -AllowChanges
+        Start-Sleep -Milliseconds 500
+        Add-Type -AssemblyName System.Windows.Forms
+        $nativeScreen = [Windows.Forms.Screen]::AllScreens | Where-Object {{
+            $_.Bounds.Width -eq {width} -and $_.Bounds.Height -eq {height}
+        }} | Select-Object -First 1
+        if ($nativeScreen) {{
+            'DISPLAY_MODE:' + $vdd.DisplayId + ':0:0' | Set-Content -LiteralPath '{MODE_RESULT}' -Encoding UTF8
+            return
+        }}
+    }}
+}}
 Add-Type -TypeDefinition @'
 using System;
 using System.Runtime.InteropServices;
@@ -447,6 +498,8 @@ $result | Set-Content -LiteralPath '{MODE_RESULT}' -Encoding UTF8
     mode_script = r"C:\ProgramData\CloudGamingV2\CloudGamingVddMode.ps1"
     customer_console_path = r"C:\ProgramData\CloudGamingV2\CustomerConsole.cs"
     script = script.replace("__FLAGS__", "0x00000001|0x00000010" if primary else "0x00000001")
+    if stage_displayconfig(agent) != "DISPLAYCONFIG_READY":
+        raise RuntimeError("The reviewed DisplayConfig module was not staged")
     with ready_agent(agent, timeout=30) as send:
         WindowsSaveQga._write(send, customer_console_path, source)
         WindowsSaveQga._write(send, mode_script, script.encode("utf-8-sig"))
