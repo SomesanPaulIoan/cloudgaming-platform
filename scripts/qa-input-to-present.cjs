@@ -294,13 +294,13 @@ async function mediaSummary(page) {
 
 async function main() {
   const browser = process.env.PCG_QA_CDP
-    ? await chromium.connectOverCDP(process.env.PCG_QA_CDP)
+    ? await chromium.connectOverCDP(process.env.PCG_QA_CDP, {noDefaults: true})
     : await chromium.launch({channel: 'chromium', headless: true});
   const context = useBrowserSession
     ? browser.contexts()[0]
     : await browser.newContext({viewport: {width: 1440, height: 900}});
   if (!context) throw new Error('The remote browser does not expose a default context');
-  if (!useBrowserSession) {
+  if (!useBrowserSession || token) {
     await context.addCookies([{
       name: '__Host-pcg-auth',
       value: token,
