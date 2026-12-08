@@ -192,8 +192,41 @@ async function main() {
   });
 
   let session;
+  let clientCapabilities = null;
   try {
     await page.goto(origin + '/cont', {waitUntil: 'domcontentloaded', timeout: 30000});
+    clientCapabilities = await page.evaluate(async () => {
+      const config = {
+        type: 'webrtc',
+        video: {
+          contentType: 'video/H264',
+          width: 2560,
+          height: 1440,
+          bitrate: 25000000,
+          framerate: 60,
+        },
+      };
+      const capabilities = await navigator.mediaCapabilities?.decodingInfo(config)
+        .catch(() => null);
+      let webCodecs = null;
+      if (typeof VideoDecoder !== 'undefined') {
+        webCodecs = await VideoDecoder.isConfigSupported({
+          codec: 'avc1.42E01F',
+          codedWidth: 2560,
+          codedHeight: 1440,
+          hardwareAcceleration: 'prefer-hardware',
+        }).then(result => Boolean(result.supported)).catch(() => null);
+      }
+      return {
+        secureContext: window.isSecureContext,
+        mediaCapabilities: capabilities && {
+          supported: capabilities.supported,
+          smooth: capabilities.smooth,
+          powerEfficient: capabilities.powerEfficient,
+        },
+        videoDecoderH264: webCodecs,
+      };
+    });
     const requestStarted = Date.now();
     session = await page.evaluate(async ({duration, rig, gpu}) => {
       const payload = {
@@ -323,6 +356,7 @@ async function main() {
       },
       acceptedMs,
       navigationMs: Date.now() - navigationStarted,
+      clientCapabilities,
       firstDecoded,
       firstPresented,
       summary: summarize(samples),
