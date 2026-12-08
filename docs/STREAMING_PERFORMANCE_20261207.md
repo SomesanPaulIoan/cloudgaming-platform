@@ -66,6 +66,8 @@ SHA256SUMS SHA-256:
 0b3da864a0e5a0cfbf3617fc3a85ad40b3b431ab83413912e73bec5e135c5a31
 ```
 
+Git tag: `streaming-performance-20261208-direct-1440p`
+
 The release adds early ICE authorization, bounds asynchronous NVMe retirement,
 and keeps the verified, disposable GTA prewarm overlay attached for the first
 customer lease. The old startup path mounted the overlay, used it only for
