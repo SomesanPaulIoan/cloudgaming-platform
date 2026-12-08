@@ -311,6 +311,18 @@ class WindowsResources(UbuntuResources):
         if domain.request.guest != "windows11":
             raise ValueError("Expected a Windows resource lease")
         runtime = super().prepare(domain, token)
+        if self.uid != 0:
+            # The catalog root is intentionally root:kvm 0700 on remote hosts,
+            # while the dedicated QEMU account is not in kvm. Grant that exact
+            # account traversal only to its own slot and session directories.
+            for path, permissions in (
+                    (self.workspace.parent, "x"),
+                    (self.workspace, "rx"),
+                    (runtime.directory, "rx")):
+                subprocess.run(
+                    ["setfacl", "-m", f"u:{self.uid}:{permissions}", str(path)],
+                    check=True, timeout=5, capture_output=True,
+                )
         session = domain.request.session
         if self.warm_library_bus is not None:
             runtime.warm_library_bus = self.warm_library_bus
@@ -363,12 +375,21 @@ class WindowsResources(UbuntuResources):
             command += ["env", f"LD_LIBRARY_PATH={libraries}:{libraries / 'swtpm'}"]
         command += [str(self.tpm_binary), "socket", "--tpm2", "--tpmstate",
                     f"dir={qemu_field(state)}", "--ctrl", f"type=unixio,path={qemu_field(socket)}"]
-        process = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                   stderr=subprocess.DEVNULL, start_new_session=True)
+        tpm_log_path = runtime.sockets / "tpm.log"
+        with tpm_log_path.open("ab") as tpm_log:
+            process = subprocess.Popen(
+                command, stdin=subprocess.DEVNULL, stdout=tpm_log, stderr=tpm_log,
+                start_new_session=True)
         self.tpm_processes[session] = process
         for _ in range(100):
             if process.poll() is not None:
-                raise RuntimeError("Windows TPM failed to start")
+                detail = ""
+                try:
+                    detail = tpm_log_path.read_text(errors="replace").strip()[-1200:]
+                except OSError:
+                    pass
+                suffix = f": {detail}" if detail else ""
+                raise RuntimeError(f"Windows TPM failed to start{suffix}")
             if socket.is_socket():
                 return runtime
             time.sleep(0.1)
