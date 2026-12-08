@@ -193,6 +193,19 @@ public static class CustomerDisplayMode {
         })
         Trace-Startup 'customer-display-applied'
     }
+    if ($UseWindowAdapter) {
+        Import-Module 'C:\ProgramData\CloudGamingV2\DisplayConfig\DisplayConfig.psd1' -Force
+        $nativeDisplay = Get-DisplayInfo | Where-Object {
+            $_.Active -and $_.Mode.Width -eq $PilotWidth -and
+            $_.Mode.Height -eq $PilotHeight -and $_.Mode.RefreshRate -eq 60 -and
+            $_.DisplayName -match 'VDD by MTT|Virtual Display Driver|CloudGaming VDD'
+        } | Select-Object -First 1
+        $renderAdapter = @($adapterInventory | Where-Object {
+            $_.Vendor -eq 4318 -and !$_.Software
+        } | Sort-Object Index | Select-Object -First 1)
+        if (!$renderAdapter) { throw 'No NVIDIA render adapter is available for WGC.' }
+        $AdapterIndex = [int]$renderAdapter.Index
+    }
     if (-not $UseWindowAdapter) {
         if ($nvidia.Count -ne 1) { throw "The required ${PilotWidth}x${PilotHeight} NVIDIA output is not verified." }
         $AdapterIndex = [int]$nvidia[0].Index
@@ -202,12 +215,6 @@ public static class CustomerDisplayMode {
         # IddCx adapters are intentionally absent from DXGI adapter enumeration.
         # Verify the native CCD mode and let WGC resolve
         # the rendering adapter from the approved window (-UseWindowAdapter).
-        Import-Module 'C:\ProgramData\CloudGamingV2\DisplayConfig\DisplayConfig.psd1' -Force
-        $nativeDisplay = Get-DisplayInfo | Where-Object {
-            $_.Active -and $_.Mode.Width -eq $PilotWidth -and
-            $_.Mode.Height -eq $PilotHeight -and $_.Mode.RefreshRate -eq 60 -and
-            $_.DisplayName -match 'VDD by MTT|Virtual Display Driver|CloudGaming VDD'
-        } | Select-Object -First 1
         $nativeIdd = Get-CimInstance Win32_VideoController | Where-Object {
             $_.Status -eq 'OK' -and
             $_.Name -match 'Virtual Display Driver|CloudGaming VDD' -and
