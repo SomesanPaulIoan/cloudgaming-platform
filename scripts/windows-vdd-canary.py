@@ -4,6 +4,7 @@ from argparse import ArgumentParser
 from hashlib import sha256
 from pathlib import Path
 from zipfile import ZipFile
+from xml.etree import ElementTree
 import json
 import sys
 
@@ -131,6 +132,30 @@ throw "VDD device $target did not initialize: status=$($device.Status) problem=$
 """, timeout=180)
 
 
+def force_native_1440p_settings(settings):
+    """Make the canary IDD expose one deterministic native mode."""
+    root = ElementTree.fromstring(settings)
+    global_modes = root.find("global")
+    resolutions = root.find("resolutions")
+    preferred = root.find("./auto_resolutions/preferred_mode")
+    if global_modes is None or resolutions is None or preferred is None:
+        raise RuntimeError("VDD settings are incomplete")
+    for node in list(global_modes.findall("g_refresh_rate")):
+        global_modes.remove(node)
+    ElementTree.SubElement(global_modes, "g_refresh_rate").text = "60"
+    resolutions.clear()
+    resolution = ElementTree.SubElement(resolutions, "resolution")
+    for name, value in (("width", "2560"), ("height", "1440"), ("refresh_rate", "60")):
+        ElementTree.SubElement(resolution, name).text = value
+    for name, value in (("fallback_width", "2560"), ("fallback_height", "1440"),
+                        ("fallback_refresh", "60")):
+        node = preferred.find(name)
+        if node is None:
+            node = ElementTree.SubElement(preferred, name)
+        node.text = value
+    return ElementTree.tostring(root, encoding="utf-8", xml_declaration=True)
+
+
 def install(agent, archive):
     raw = archive.read_bytes()
     if sha256(raw).hexdigest() != ZIP_SHA256:
@@ -148,6 +173,8 @@ def install(agent, archive):
                 b"<D3D12SwapChain>true</D3D12SwapChain>",
                 b"<D3D12SwapChain>false</D3D12SwapChain>",
             )
+            contents["vdd_settings.xml"] = force_native_1440p_settings(
+                contents["vdd_settings.xml"])
         except KeyError:
             raise RuntimeError("VDD settings are missing") from None
 
