@@ -80,13 +80,13 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn('media["PCG_CS2_WIDTH"] == 2560', sender)
         self.assertIn('args += " -UseWindowAdapter"', sender)
 
-    def test_reviewed_wgc_60fps_plugin_has_exact_stock_rollback(self):
+    def test_reviewed_wgc_4ms_plugin_has_exact_stock_rollback(self):
         plugin = Path(
-            "guest/windows/assets/gstd3d11-wgc-1.28.9-dwm60.dll"
+            "guest/windows/assets/gstd3d11-wgc-1.28.9-4ms.dll"
         )
         self.assertEqual(
             sha256(plugin.read_bytes()).hexdigest(),
-            "b5f1253a958be5ee73449724de4cd9cc8dab98fa27cbb9bd4994827747fee7d0",
+            "13c9ada5fec2d8ad2f17adba3f6a1c3de047aa703ea8ef3d21b410b86eed8dc9",
         )
         worker = Path("scripts/windows-catalog-worker.py").read_text()
         self.assertIn(
@@ -95,7 +95,7 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
             worker,
         )
         self.assertIn(
-            "def install_wgc_60fps_plugin(runtime):",
+            "def install_wgc_4ms_plugin(runtime):",
             worker,
         )
         self.assertIn(

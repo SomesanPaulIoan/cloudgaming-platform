@@ -420,7 +420,7 @@ public static class QAGtaWindow {
             "monitor-handle=$($monitor.ToInt64())",'show-cursor=true')
     } elseif ($SyntheticPattern) {
         # Capture the composited full monitor through the patched WGC plugin.
-        # MinUpdateInterval is set to 16.666 ms in the reviewed plugin build.
+        # MinUpdateInterval is set to 4 ms in the reviewed plugin build.
         $capture = @('capture-api=wgc',
             "window-handle=$($handle.ToInt64())",'window-capture-mode=client',
             'show-cursor=true')

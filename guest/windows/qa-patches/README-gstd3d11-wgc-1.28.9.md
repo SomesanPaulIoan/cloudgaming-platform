@@ -3,8 +3,8 @@
 The production installer uses this server-side plugin:
 
 ```text
-guest/windows/assets/gstd3d11-wgc-1.28.9-dwm60.dll
-SHA-256 b5f1253a958be5ee73449724de4cd9cc8dab98fa27cbb9bd4994827747fee7d0
+guest/windows/assets/gstd3d11-wgc-1.28.9-4ms.dll
+SHA-256 13c9ada5fec2d8ad2f17adba3f6a1c3de047aa703ea8ef3d21b410b86eed8dc9
 ```
 
 It is built from the official GStreamer `1.28.9` source archive:
@@ -17,7 +17,7 @@ https://gstreamer.freedesktop.org/src/gstreamer/gstreamer-1.28.9.tar.xz
 
 The complete set of local source changes is preserved as patches in this
 directory. The reviewed WGC change is
-`gst-1.28.9-wgc-166666.patch`; the session scoping, UUID and no-desktop
+`gst-1.28.9-wgc-4ms.patch`; the session scoping, UUID and no-desktop
 fallback patches are also retained so the exact plugin can be reproduced.
 
 The installer accepts only the reviewed DLL digest. It requires the existing

@@ -98,6 +98,9 @@ function summarize(samples) {
   const bitrate = video.map(sample => sample.bitrateKbps).filter(Number.isFinite);
   const decode = video.map(sample => sample.decodeMs).filter(Number.isFinite);
   const rtt = samples.map(sample => sample.rttMs).filter(Number.isFinite);
+  const freezes = samples.map(sample => sample.freezeCount).filter(Number.isFinite);
+  const freezeDuration = samples.map(sample => sample.freezeDurationMs).filter(Number.isFinite);
+  const dropped = samples.map(sample => sample.framesDropped).filter(Number.isFinite);
   const lost = samples.map(sample => sample.packetsLost).filter(Number.isFinite);
   const received = samples.map(sample => sample.packetsReceived).filter(Number.isFinite);
   return {
@@ -134,8 +137,14 @@ function summarize(samples) {
       p95: round(percentile(pacing, 0.95)),
       p99: round(percentile(pacing, 0.99)),
     },
-    freezeCount: Math.max(0, ...samples.map(sample => sample.freezeCount || 0)),
-    framesDropped: Math.max(0, ...samples.map(sample => sample.framesDropped || 0)),
+    freezeCount: freezes.length > 1
+      ? Math.max(0, freezes.at(-1) - freezes[0]) : Math.max(0, ...freezes),
+    freezeDurationMs: freezeDuration.length > 1
+      ? round(Math.max(0, freezeDuration.at(-1) - freezeDuration[0])) : null,
+    cumulativeFreezeCount: Math.max(0, ...freezes),
+    framesDropped: dropped.length > 1
+      ? Math.max(0, dropped.at(-1) - dropped[0]) : Math.max(0, ...dropped),
+    cumulativeFramesDropped: Math.max(0, ...dropped),
   };
 }
 

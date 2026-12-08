@@ -23,11 +23,13 @@ diff --git a/subprojects/gst-plugins-bad/sys/d3d11/gstd3d11winrtcapture.cpp b/su
      session3->put_IsBorderRequired (self->show_border);
 +
 +  /* WGC otherwise defaults to a 30 FPS update ceiling even when the target
-+   * monitor and producer are running at 60 Hz. */
++   * monitor and producer are running at 60 Hz. A 16.666 ms ceiling still
++   * coalesced occasional 16.4 ms producer intervals, so accept every source
++   * frame inside the 60 Hz render loop. */
 +  ComPtr < IGraphicsCaptureSession5MinUpdate > session5;
 +  hr = inner->session.As (&session5);
 +  if (SUCCEEDED (hr) && session5) {
-+    TimeSpan interval = { 166666 };
++    TimeSpan interval = { 4000 };
 +    hr = session5->put_MinUpdateInterval (interval);
 +    if (FAILED (hr))
 +      GST_WARNING_OBJECT (self, "Could not set WGC MinUpdateInterval");
