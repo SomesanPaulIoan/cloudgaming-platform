@@ -404,18 +404,23 @@ public static class CloudGamingDisplayMode {{
       if((display.StateFlags&1)==0 || (
           display.DeviceString.IndexOf("Virtual Display Driver",StringComparison.OrdinalIgnoreCase)<0 &&
           display.DeviceString.IndexOf("CloudGaming VDD",StringComparison.OrdinalIgnoreCase)<0)) continue;
-      DEVMODE mode=new DEVMODE(); mode.dmSize=(ushort)Marshal.SizeOf(mode);
-      if(!EnumDisplaySettingsA(display.DeviceName,-1,ref mode)) return display.DeviceName+":CURRENT_MISSING";
-      mode.dmPelsWidth=(uint)width; mode.dmPelsHeight=(uint)height;
-      mode.dmDisplayFrequency=60;
-      mode.dmFields=0x00080000|0x00100000|0x00400000;
-      int test=ChangeDisplaySettingsExA(display.DeviceName,ref mode,IntPtr.Zero,0x00000002,IntPtr.Zero);
-      if(test!=0) return display.DeviceName+":"+test+":test";
-      int applied=ChangeDisplaySettingsExA(display.DeviceName,ref mode,IntPtr.Zero,
-        __FLAGS__,IntPtr.Zero);
-      if(applied!=0) return display.DeviceName+":"+applied+":apply";
-      int commit=ChangeDisplaySettingsExA(display.DeviceName,ref mode,IntPtr.Zero,0,IntPtr.Zero);
-      return display.DeviceName+":"+applied+":"+commit;
+      var available=new System.Collections.Generic.List<string>();
+      for (int index=0; index<4096; index++) {{
+        DEVMODE mode=new DEVMODE(); mode.dmSize=(ushort)Marshal.SizeOf(mode);
+        if(!EnumDisplaySettingsA(display.DeviceName,index,ref mode)) break;
+        available.Add(mode.dmPelsWidth+"x"+mode.dmPelsHeight+"@"+mode.dmDisplayFrequency);
+        if(mode.dmPelsWidth!=(uint)width || mode.dmPelsHeight!=(uint)height ||
+            mode.dmDisplayFrequency!=60) continue;
+        mode.dmFields=0x00040000|0x00080000|0x00100000|0x00400000;
+        int test=ChangeDisplaySettingsExA(display.DeviceName,ref mode,IntPtr.Zero,0x00000002,IntPtr.Zero);
+        if(test!=0) return display.DeviceName+":"+test+":test";
+        int applied=ChangeDisplaySettingsExA(display.DeviceName,ref mode,IntPtr.Zero,
+          __FLAGS__,IntPtr.Zero);
+        if(applied!=0) return display.DeviceName+":"+applied+":apply";
+        int commit=ChangeDisplaySettingsExA(display.DeviceName,ref mode,IntPtr.Zero,0,IntPtr.Zero);
+        return display.DeviceName+":"+applied+":"+commit;
+      }}
+      return display.DeviceName+":MODE_MISSING:"+String.Join(",",available.ToArray());
     }}
     return "MISSING";
   }}
