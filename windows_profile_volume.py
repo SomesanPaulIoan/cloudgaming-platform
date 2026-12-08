@@ -251,8 +251,9 @@ if (!$profile.Loaded -or $profile.LocalPath -ne '{profile_path}' -or
         with ready_agent(self.agent_path, timeout=30) as send:
             for name in ("CustomerConsole.cs", enroll.name, switch.name):
                 WindowsSaveQga._write(send, root / name, (assets / name).read_bytes())
-            result = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy",
-                "RemoteSigned", "-Command", rf"""
+            try:
+                result = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                    "RemoteSigned", "-Command", rf"""
 $ErrorActionPreference='Stop'
 Add-Type -Path '{root / 'CustomerConsole.cs'}'
 $source = Get-LocalUser -Name '{source_user}'
@@ -280,6 +281,16 @@ try {{
     Set-ItemProperty -LiteralPath $winlogon -Name ForceAutoLogon -Value '0'
 }}
 """], timeout=260)
+            except TimeoutError:
+                LOG.warning("Windows console switch timed out; using the verified reboot logon path")
+                return self._switch_console_reboot(
+                    source_user, target_user, portable_target=portable_target)
+            except RuntimeError as error:
+                if "Unexpected console owner" not in str(error):
+                    raise
+                LOG.warning("Windows console owner was lost; using the verified reboot logon path")
+                return self._switch_console_reboot(
+                    source_user, target_user, portable_target=portable_target)
         if (result.startswith("PORTABLE_CONSOLE_ERROR: ")
                 and "session-4-token-error-1008" in result
                 and not reboot):
