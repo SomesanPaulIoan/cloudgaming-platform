@@ -205,6 +205,20 @@ class WarmCatalogHandoffTests(TestCase):
         warm.seat.reconcile.assert_called_once_with()
         backend.request.assert_not_called()
 
+    def test_mining_slot_verifies_share_without_losing_catalog_capacity(self):
+        backend = Mock()
+        backend.request.return_value = None
+        warm = Mock()
+        warm.games = {3240220: {}, 730: {}}
+        warm.seat.idle.return_value = True
+        warm.seat.phase.return_value = "mining"
+        warm.seat.reconcile.return_value = False
+        worker = WindowsCatalogWorker(backend, Mock(), str(uuid4()), Mock(), "pcg-client",
+                                      stopping=lambda: False, warm_runtime=warm)
+        self.assertFalse(worker.run_pending())
+        warm.seat.reconcile.assert_called_once_with()
+        backend.request.assert_called_once()
+
     def test_safely_cancelled_handoff_releases_the_catalog_session(self):
         backend = Mock()
         warm = Mock()

@@ -34,6 +34,7 @@ class WindowsCatalogWorker:
         self.display_mode = display_mode
         self.configure_dwm = configure_dwm
         self.next_health_check = 0
+        self.next_mining_check = 0
 
     def serve(self, stop_event, wait_seconds=2):
         """Poll for customer leases until the service is asked to stop."""
@@ -68,6 +69,16 @@ class WindowsCatalogWorker:
                     # instead of forcing a full slot reboot.
                     LOG.exception("Windows idle miner reconciliation will retry")
                 return False
+            # Mining remains a commercially available state while Pearl waits
+            # for its first accepted post-lease share. Verify that share on a
+            # bounded cadence without delaying the catalog heartbeat.
+            if (self.warm_runtime.seat.phase() == "mining"
+                    and now >= self.next_mining_check):
+                try:
+                    self.warm_runtime.seat.reconcile()
+                except Exception:
+                    LOG.exception("Windows Pearl share verification will retry")
+                self.next_mining_check = monotonic() + 5
             health = self.warm_runtime.health()
         pending = self.backend.request(self.gpu, "windows-pending", [], apps=applications,
                                        health=health)

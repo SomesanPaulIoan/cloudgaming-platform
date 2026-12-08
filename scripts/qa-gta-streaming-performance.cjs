@@ -105,10 +105,26 @@ function summarize(samples) {
     resolution: video.at(-1) ? `${video.at(-1).width}x${video.at(-1).height}` : null,
     codec: video.at(-1)?.codec || null,
     decoder: video.at(-1)?.decoder || null,
-    decodedFps: {p50: round(median(fps)), p95: round(percentile(fps, 0.95))},
-    bitrateMbps: {p50: round(median(bitrate) / 1000), p95: round(percentile(bitrate, 0.95) / 1000)},
-    decodeMs: {p50: round(median(decode)), p95: round(percentile(decode, 0.95))},
-    rttMs: {p50: round(median(rtt)), p95: round(percentile(rtt, 0.95))},
+    decodedFps: {
+      p50: round(median(fps)),
+      p95: round(percentile(fps, 0.95)),
+      p99: round(percentile(fps, 0.99)),
+    },
+    bitrateMbps: {
+      p50: round(median(bitrate) / 1000),
+      p95: round(percentile(bitrate, 0.95) / 1000),
+      p99: round(percentile(bitrate, 0.99) / 1000),
+    },
+    decodeMs: {
+      p50: round(median(decode)),
+      p95: round(percentile(decode, 0.95)),
+      p99: round(percentile(decode, 0.99)),
+    },
+    rttMs: {
+      p50: round(median(rtt)),
+      p95: round(percentile(rtt, 0.95)),
+      p99: round(percentile(rtt, 0.99)),
+    },
     packetLossPercent: received.reduce((sum, value) => sum + value, 0) > 0
       ? round(100 * lost.reduce((sum, value) => sum + value, 0)
         / (received.reduce((sum, value) => sum + value, 0) + lost.reduce((sum, value) => sum + value, 0)))

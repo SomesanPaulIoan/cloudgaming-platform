@@ -110,6 +110,12 @@ $ErrorActionPreference='Stop'
             sleep(5)
         return False
 
+    def phase(self):
+        """Return the durable handoff phase without consuming the handoff lock."""
+        if not self.state_path.is_file():
+            return None
+        return json.loads(self.state_path.read_text()).get("phase")
+
     def idle(self):
         if not self.state_path.is_file():
             return False
