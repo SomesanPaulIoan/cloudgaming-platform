@@ -96,6 +96,26 @@ customer-to-idle cycle: VDD remains dormant during console transitions, attaches
 after customer logon, and is removed before cleanup. A full two-customer A→B→A
 isolation test is still required.
 
+### Fixed canary stream configuration
+
+The validated path uses:
+
+| Stage | Configuration |
+|---|---|
+| Capture | native WGC through `d3d11screencapturesrc` |
+| Surface | native `2560x1440@60`, D3D11 memory |
+| Conversion | `d3d11convert` without a GPU→CPU readback |
+| Encoder | hardware `nvd3d11h264enc` |
+| NVENC preset | `p3`, B-frames `0`, lookahead `0`, GOP `60`, zero latency |
+| Rate control | CBR with a bounded VBV buffer |
+| RTP | zero-latency aggregation, exact slot UDP port `51002` |
+| Signaling | GStreamer `webrtcsink` with dynamic, exact browser endpoint permission |
+| Codec | H.264 |
+
+HEVC and AV1 are not active defaults. They will remain unqualified until codec
+negotiation, decoder capability, latency and dropped-frame results are measured
+with the same topology.
+
 ### Rollback
 
 This work did not change the stable production 1080p release or
