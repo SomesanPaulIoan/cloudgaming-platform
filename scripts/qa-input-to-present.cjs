@@ -312,6 +312,7 @@ async function main() {
   }
   await context.addInitScript(installProbe);
   const page = await context.newPage();
+  const cdp = await context.newCDPSession(page);
   page.on('pageerror', error => console.error('Page error:', error.message));
   let session = null;
   try {
@@ -396,9 +397,21 @@ async function main() {
         && trials.filter(trial => trial.valid).length < samplesRequested; attempt++) {
       const trial = await page.evaluate(() =>
         window.__pcgInputPresentProbe.beginTrial());
-      await page.keyboard.down('F13');
+      await cdp.send('Input.dispatchKeyEvent', {
+        type: 'keyDown',
+        windowsVirtualKeyCode: 124,
+        nativeVirtualKeyCode: 124,
+        code: 'F13',
+        key: 'F13',
+      });
       await sleep(35);
-      await page.keyboard.up('F13');
+      await cdp.send('Input.dispatchKeyEvent', {
+        type: 'keyUp',
+        windowsVirtualKeyCode: 124,
+        nativeVirtualKeyCode: 124,
+        code: 'F13',
+        key: 'F13',
+      });
       const reached = await page.waitForFunction(() =>
         Boolean(window.__pcgInputPresentProbe.activeTrial?.result),
       null, {timeout: trialTimeoutMs}).then(() => true, () => false);

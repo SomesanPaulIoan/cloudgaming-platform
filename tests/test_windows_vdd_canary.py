@@ -151,6 +151,12 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("requestVideoFrameCallback", benchmark)
         self.assertIn("inputToPresentMs", benchmark)
         self.assertIn("Physical keyboard scan", benchmark)
+        stream = Path("windows_customer_stream.py").read_text()
+        lifecycle = Path("windows_catalog_worker.py").read_text()
+        self.assertIn("qa_pattern_width", stream)
+        self.assertIn("qa_pattern_height", stream)
+        self.assertIn('pending.get("qa_pattern_width", 2560)', lifecycle)
+        self.assertIn('pending.get("qa_pattern_height", 1440)', lifecycle)
 
 
 if __name__ == "__main__":
