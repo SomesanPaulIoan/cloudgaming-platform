@@ -171,6 +171,14 @@ def stage_displayconfig(agent):
             raise RuntimeError(f"DisplayConfig asset digest mismatch for {name}")
         payload[name] = content
     target = Path(r"C:\ProgramData\CloudGamingV2\DisplayConfig")
+    run(agent, rf"""
+$root='{target}'
+$null=[IO.Directory]::CreateDirectory($root)
+if (!(Test-Path -LiteralPath $root -PathType Container)) {{
+    throw 'Could not create the DisplayConfig staging directory'
+}}
+'DISPLAYCONFIG_DIRECTORY_READY'
+""", timeout=30)
     with ready_agent(agent, timeout=30) as send:
         for name, content in payload.items():
             WindowsSaveQga._write(send, target / name, content)
