@@ -233,8 +233,18 @@ class WindowsCatalogWorker:
                             if qa_pattern:
                                 planned = pending.get("planned_seconds")
                                 duration = min(750, max(90, int(planned or 180) + 30))
-                                width = pending.get("qa_pattern_width", 2560)
-                                height = pending.get("qa_pattern_height", 1440)
+                                width = pending.get("qa_pattern_width")
+                                height = pending.get("qa_pattern_height")
+                                if width is None or height is None:
+                                    marker = Path(warm.host.workspace) / "qa-pattern-resolution"
+                                    if (marker.is_file() and not marker.is_symlink()
+                                            and marker.stat().st_size <= 16):
+                                        fields = marker.read_text(encoding="ascii").strip().split("x")
+                                        if (len(fields) == 2 and fields[0].isdigit()
+                                                and fields[1].isdigit()):
+                                            width, height = map(int, fields)
+                                if width is None or height is None:
+                                    width, height = 2560, 1440
                                 if (width, height) not in ((1920, 1080), (2560, 1440)):
                                     raise ValueError("Unsupported synthetic stream resolution")
                                 ready = run_pattern(

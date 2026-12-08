@@ -158,8 +158,9 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         lifecycle = Path("windows_catalog_worker.py").read_text()
         self.assertIn("qa_pattern_width", stream)
         self.assertIn("qa_pattern_height", stream)
-        self.assertIn('pending.get("qa_pattern_width", 2560)', lifecycle)
-        self.assertIn('pending.get("qa_pattern_height", 1440)', lifecycle)
+        self.assertIn('pending.get("qa_pattern_width")', lifecycle)
+        self.assertIn('pending.get("qa_pattern_height")', lifecycle)
+        self.assertIn('"qa-pattern-resolution"', lifecycle)
 
 
 if __name__ == "__main__":
