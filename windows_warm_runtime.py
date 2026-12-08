@@ -122,8 +122,33 @@ class WindowsWarmLibrary:
                 raise RuntimeError("Game library attachment requires reconciliation") from cleanup
             raise
 
+    def _retire_overlay(self):
+        if self.overlay is not None:
+            self.overlay.unlink(missing_ok=True)
+            try:
+                self.overlay.parent.rmdir()
+            except OSError:
+                pass
+
+    def _fast_detach(self):
+        """Retire an unused disposable library without waiting on storage PnP."""
+        self.qmp(self.qmp_path, "device_del", {"id": self.device})
+        deadline = monotonic() + 20
+        while monotonic() < deadline:
+            try:
+                self.qmp(self.qmp_path, "blockdev-del", {"node-name": self.node})
+                return True
+            except RuntimeError as error:
+                if "in use" not in str(error).lower():
+                    raise
+                sleep(0.25)
+        return False
+
     def detach(self):
         self.verify_owner()
+        if self._fast_detach():
+            self._retire_overlay()
+            return
         with ready_agent(self.agent_path, timeout=60) as send:
             result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
 $ErrorActionPreference='Stop'
@@ -166,7 +191,6 @@ if ($disks.Count -eq 0) {{
 """], timeout=30)
         if result not in {"WARM_GAME_ABSENT", "WARM_GAME_OFFLINE", "WARM_GAME_ONLINE"}:
             raise RuntimeError("Windows did not identify the warm game disk for ejection")
-        self.qmp(self.qmp_path, "device_del", {"id": self.device})
         deadline = monotonic() + 15
         while monotonic() < deadline:
             try:
@@ -191,12 +215,7 @@ for ($attempt = 0; $attempt -lt 20; $attempt++) {{
 """], timeout=15)
         if result != "WARM_GAME_REMOVED":
             raise RuntimeError("Windows still exposes the ejected warm game disk")
-        if self.overlay is not None:
-            self.overlay.unlink(missing_ok=True)
-            try:
-                self.overlay.parent.rmdir()
-            except OSError:
-                pass
+        self._retire_overlay()
 
 
 class WindowsWarmRuntime:

@@ -376,6 +376,36 @@ class WarmMultiGameTests(TestCase):
                              ("nvme", "warm-library"))
             self.assertEqual(controller["drive"], library.node)
 
+    def test_warm_library_fast_detach_retires_only_its_disposable_overlay(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            overlay_parent = root / "warm-games"
+            overlay_parent.mkdir()
+            overlay = overlay_parent / "gta.qcow2.123.qcow2"
+            overlay.touch()
+            library = object.__new__(WindowsWarmLibrary)
+            library.qmp_path = root / "qmp.sock"
+            library.agent_path = root / "agent.sock"
+            library.device = "pcg-warm-game-ctrl"
+            library.node = "pcg-warm-game"
+            library.overlay = overlay
+            library.verify_owner = Mock()
+            library.qmp = Mock()
+
+            with patch("windows_warm_runtime.ready_agent") as guest_agent:
+                library.detach()
+
+            guest_agent.assert_not_called()
+            self.assertEqual(
+                [call.args[1:] for call in library.qmp.call_args_list],
+                [
+                    ("device_del", {"id": "pcg-warm-game-ctrl"}),
+                    ("blockdev-del", {"node-name": "pcg-warm-game"}),
+                ],
+            )
+            self.assertFalse(overlay.exists())
+            self.assertFalse(overlay_parent.exists())
+
     def test_gta_launch_uses_the_official_steam_handoff(self):
         from types import SimpleNamespace
         from windows_warm_guest import _CustomerLease

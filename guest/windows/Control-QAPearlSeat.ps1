@@ -217,6 +217,23 @@ try {
         }
         Start-Sleep -Seconds 1
     }
+    if (Test-Path -LiteralPath $runDirectory) {
+        $exitPath = Join-Path $runDirectory 'exit.txt'
+        $stderrPath = Join-Path $runDirectory 'miner.stderr'
+        $stdoutPath = Join-Path $runDirectory 'miner.log'
+        $exit = if (Test-Path -LiteralPath $exitPath -PathType Leaf) {
+            ((Get-Content -LiteralPath $exitPath -TotalCount 1 -ErrorAction SilentlyContinue) -join ' ').Trim()
+        } else { 'not-written' }
+        $stderr = if (Test-Path -LiteralPath $stderrPath -PathType Leaf) {
+            ((Get-Content -LiteralPath $stderrPath -Tail 12 -ErrorAction SilentlyContinue) -join ' ').Trim()
+        } else { '' }
+        $stdout = if (Test-Path -LiteralPath $stdoutPath -PathType Leaf) {
+            ((Get-Content -LiteralPath $stdoutPath -Tail 12 -ErrorAction SilentlyContinue) -join ' ').Trim()
+        } else { '' }
+        $detail = "exit=$exit stderr=$stderr stdout=$stdout"
+        if ($detail.Length -gt 1600) { $detail = $detail.Substring($detail.Length - 1600) }
+        throw "The interactive Pearl process did not start. $detail"
+    }
     if ($idle) { throw 'The interactive Pearl process did not start.' }
     $lastResult = (Get-ScheduledTaskInfo -TaskPath $taskPath -TaskName $taskName).LastTaskResult
     throw ('Miner process did not start. Scheduled task result 0x{0:X8}.' -f $lastResult)
