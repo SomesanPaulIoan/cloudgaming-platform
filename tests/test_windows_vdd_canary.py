@@ -80,6 +80,41 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn('media["PCG_CS2_WIDTH"] == 2560', sender)
         self.assertIn('args += " -UseWindowAdapter"', sender)
 
+    def test_reviewed_wgc_60fps_plugin_has_exact_stock_rollback(self):
+        plugin = Path(
+            "guest/windows/assets/gstd3d11-wgc-1.28.9-dwm60.dll"
+        )
+        self.assertEqual(
+            sha256(plugin.read_bytes()).hexdigest(),
+            "b5f1253a958be5ee73449724de4cd9cc8dab98fa27cbb9bd4994827747fee7d0",
+        )
+        worker = Path("scripts/windows-catalog-worker.py").read_text()
+        self.assertIn(
+            'WGC_STOCK_SHA256 = '
+            '"178489dbccb3e9dcc92db20875176dca1df71892a9b1787ab4342f0465250b96"',
+            worker,
+        )
+        self.assertIn(
+            "def install_wgc_60fps_plugin(runtime):",
+            worker,
+        )
+        self.assertIn(
+            "$backup = $plugin + '.stock-1.28.9'",
+            worker,
+        )
+        self.assertIn(
+            "Copy-Item -LiteralPath $plugin -Destination $backup",
+            worker,
+        )
+        self.assertIn(
+            "if ($backupHash -ne $stock)",
+            worker,
+        )
+        self.assertIn(
+            "gst-inspect-1.0.exe",
+            worker,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()
