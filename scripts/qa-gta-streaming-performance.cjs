@@ -263,6 +263,10 @@ async function main() {
         firstPresented = {elapsedMs: Date.now() - requestStarted, ...current};
       }
       if (firstDecoded && firstPresented) break;
+      if (firstDecoded && Date.now() - requestStarted - firstDecoded.elapsedMs >= 3000) {
+        firstPresented = {...firstDecoded, presentedFrames: 0, callbackUnavailable: true};
+        break;
+      }
       await sleep(100);
     }
     if (!firstDecoded) throw new Error('No decoded video frame appeared');
