@@ -164,7 +164,10 @@ async function main() {
         if (interval !== null) {
           probe.frames.push({
             at: now,
-            intervalMs: (metadata.presentationTime - previous) / 1000,
+            // requestVideoFrameCallback reports DOMHighResTimeStamp values in
+            // milliseconds. The previous /1000 made every pacing result appear
+            // 1000x faster than the browser's actual presentation interval.
+            intervalMs: metadata.presentationTime - previous,
             presentedFrames: metadata.presentedFrames,
           });
         }
