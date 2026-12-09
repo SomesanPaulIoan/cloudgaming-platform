@@ -50,8 +50,12 @@ Candidate canary release on Rig 2 `warm01`:
 SHA256SUMS e567d309f589522b296aa4afbb8cf3bdd0f96c553d2b315845feb32c9d791174
 ```
 
-The other 18 slots remain on the stable `20261208T1628Z` release. Full rollout
-is intentionally blocked pending real GTA/EULA validation.
+The same candidate tree was staged on Rig 4 and only the previously stale
+Rig 4 slot `41` was restarted on it. That restart cleared the retained
+`pcg-warm-game` block node. A final audit at `01:03 UTC` found all `19/19`
+slots `idle` with fresh heartbeats (oldest `10 s`). The other 17 running slots
+remain on stable `20261208T1628Z`; full rollout is intentionally blocked
+pending real GTA/EULA validation.
 
 ### MacBook software input-to-present
 
@@ -79,6 +83,11 @@ physical keyboard scan or display photon emission. Evidence:
 - `docs/evidence/input-to-present-20261208T2345Z-rig2-rtx4090-1440p/`
 - `docs/evidence/input-to-present-20261209T0032Z-rig2-rtx4090-1080p/`
 
+Implementation commits for the tagged canary are `ad9991b`, `5a94d58`,
+`5f52bc6`, `2bcd86a`, `30f5333`, `15192a8`, `9cb96a4`, `2c96143`,
+`8734fef`, `fcdb4e4` and `43177d6`. Tag:
+`streaming-performance-20261209-p0-canary`.
+
 ### Measured startup and cleanup
 
 The valid 1440p synthetic session reported warm preparation stages:
@@ -90,6 +99,13 @@ The 1080p session reported `24.60 s` through guest preparation and
 `91.005 s` browser request-to-first-decoded-frame. This excludes GTA launcher
 and authentication time. These measurements do not satisfy the `20–30 s`
 warm or `<60 s` first-frame targets.
+
+Rollback remains:
+
+```text
+/opt/cloudgaming-windows-all-20261208T1628Z
+SHA256SUMS d757613269ac71b292294ee8edab545afcd5f86a8f8be00d0fdcdc4ec5c89c84
+```
 
 ## Update 2026-12-08 16:50 UTC — 4 ms WGC interval removes frame coalescing
 

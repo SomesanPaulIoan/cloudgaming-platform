@@ -26,9 +26,13 @@ Candidate canary:
 SHA256SUMS e567d309f589522b296aa4afbb8cf3bdd0f96c553d2b315845feb32c9d791174
 ```
 
-Only Rig 2 `warm01` was restarted on this candidate. The other 18 slots remain
-on stable `20261208T1628Z`. Do not roll the candidate to the fleet until the
-owner Steam/EULA path and an actual gameplay frame pass.
+The candidate was staged on Rig 2 and Rig 4. Only Rig 2 `warm01` and the
+previously stale Rig 4 slot `41` were restarted on it. Rig 4 slot `41`
+recovered successfully and the final heartbeat audit at `01:03 UTC` reported
+all `19/19` slots `idle`, with the oldest heartbeat ten seconds old. The other
+17 running slots still execute stable `20261208T1628Z`. Do not roll the
+candidate to the fleet until the owner Steam/EULA path and an actual gameplay
+frame pass.
 
 Software input-to-present on the owner MacBook, using production DataChannel
 input and `requestVideoFrameCallback`:
@@ -51,6 +55,12 @@ Evidence:
 
 - `docs/evidence/input-to-present-20261208T2345Z-rig2-rtx4090-1440p/`
 - `docs/evidence/input-to-present-20261209T0032Z-rig2-rtx4090-1080p/`
+
+Git tag: `streaming-performance-20261209-p0-canary`, commit `43177d6`.
+Runtime release: `/opt/cloudgaming-windows-all-20261209T0005Z`, SHA-256 of
+`SHA256SUMS`
+`e567d309f589522b296aa4afbb8cf3bdd0f96c553d2b315845feb32c9d791174`.
+Rollback: `/opt/cloudgaming-windows-all-20261208T1628Z`.
 
 Targeted stream tests: `81` OK, `1` skipped. Current blockers are real Steam
 authentication/EULA, physical input-to-photon measurement, codec comparison,
