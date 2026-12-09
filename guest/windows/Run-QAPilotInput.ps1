@@ -220,12 +220,13 @@ try {
     }
     while (!$game.HasExited -and (!$stopRequested -or !$stopRequested.WaitOne(0))) {
         $game.Refresh()
-        # Authentication and consent surfaces never expose pointer control.
-        # Steam renders both dialogs inside a full client window, so allowing
-        # a click merely because an EULA is not present permits navigation
-        # through the library and store.
-        $authKeyboardOnly = $CustomerPhase -eq 'auth'
-        $agreementKeyboardOnly = $authKeyboardOnly -and [bool]$target.Agreement
+        # The real Steam login dialog supports its native pointer workflow.
+        # It is accepted only while ActiveUser=0; after login the title/state
+        # changes and this generation fails closed. Consent remains
+        # keyboard-only until its modal bounds can be enforced safely.
+        $loginInteractive = $CustomerPhase -eq 'auth' -and [bool]$target.Login
+        $authKeyboardOnly = $CustomerPhase -eq 'auth' -and !$loginInteractive
+        $agreementKeyboardOnly = $CustomerPhase -eq 'auth' -and [bool]$target.Agreement
         $authShortcutBlocked = $authKeyboardOnly -and
             @($state.keys | Where-Object {$_ -in @(17,18,91,92)}).Count -gt 0
         if ($GameOnlyWindow) {

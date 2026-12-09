@@ -99,6 +99,17 @@ function Test-CustomerSteamAgreementWindow([IntPtr]$Handle, [string]$Title) {
     return (Test-SteamAgreementImage $Handle)
 }
 
+function Test-CustomerSteamLoginWindow {
+    # A signed Steam WebHelper dialog is an authentication surface only while
+    # Steam has no active account. This is language-independent; localized
+    # titles such as "Conectează-te la Steam" must not fall through to READY.
+    $sid = [Security.Principal.WindowsIdentity]::GetCurrent().User.Value
+    $active = Get-ItemProperty -LiteralPath (
+        'Registry::HKEY_USERS\' + $sid + '\Software\Valve\Steam\ActiveProcess'
+    ) -ErrorAction SilentlyContinue
+    return [bool]($active -and [int64]$active.ActiveUser -eq 0)
+}
+
 function Test-CustomerRockstarBootstrap([int]$SessionId) {
     return [bool](Get-Process -Name PlayGTAV -ErrorAction SilentlyContinue | Where-Object {
         $_.SessionId -eq $SessionId -and [QAGameImage]::Path($_.Id) -eq
@@ -190,7 +201,11 @@ function Get-CustomerStreamWindow {
             $agreement = $AppId -eq 3240220 -and $Stage -eq 'auth' -and $process.ProcessName -in @('steam','steamwebhelper') -and
                 ($steamHostedAgreement -or
                     $title -cin @('EULA','Grand Theft Auto V Enhanced','Grand Theft Auto V Enhanced End User License Agreement (EULA)'))
-            if ($Stage -eq 'auth' -and !$agreement) {
+            $login = $Stage -eq 'auth' -and
+                $process.ProcessName -eq 'steamwebhelper' -and
+                ![string]::IsNullOrWhiteSpace($title) -and
+                (Test-CustomerSteamLoginWindow)
+            if ($Stage -eq 'auth' -and !$agreement -and !$login) {
                 if ($process.ProcessName -eq 'SocialClubHelper' -and $title -ceq 'Rockstar Games Launcher') {
                     if (!(Test-CustomerRockstarBootstrap $sessionId)) { continue }
                 } elseif ($title -cnotin @($entry.titles)) { continue }
@@ -226,8 +241,14 @@ function Get-CustomerStreamWindow {
                 }
             }
             if ([QAPilotInput]::GameWindowActive($handle, $process.Id) -or
-                ($agreement -and [QAPilotInput]::WindowVisible($handle, $process.Id))) {
-                return [pscustomobject]@{ Process = $process; Handle = $handle; Title = $title; Agreement = $agreement }
+                (($agreement -or $login) -and [QAPilotInput]::WindowVisible($handle, $process.Id))) {
+                return [pscustomobject]@{
+                    Process = $process
+                    Handle = $handle
+                    Title = $title
+                    Agreement = $agreement
+                    Login = $login
+                }
             }
         }
     }

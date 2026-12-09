@@ -107,8 +107,12 @@ class WindowsCS2PilotTests(TestCase):
 
         source = Path("guest/windows/Get-CustomerStreamWindow.ps1").read_text()
         self.assertIn("[string]::IsNullOrWhiteSpace($title)", source)
-        self.assertIn("$agreement -and [QAPilotInput]::WindowVisible", source)
+        self.assertIn(
+            "(($agreement -or $login) -and [QAPilotInput]::WindowVisible",
+            source,
+        )
         self.assertIn("if ([string]::IsNullOrWhiteSpace($Title)", source)
+        self.assertIn("function Test-CustomerSteamLoginWindow", source)
 
     def test_persistent_display_is_reused_only_in_the_verified_mode(self):
         from pathlib import Path
