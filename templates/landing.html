@@ -8,8 +8,11 @@
 {% if not indexable %}<meta name="robots" content="noindex, follow">{% endif %}
 <link rel="canonical" href="{{ public_origin }}/">
 <link rel="icon" href="/static/art/cloudgaming-2027.png" type="image/png">
-<link rel="preload" href="/static/art/cloudgaming-hero-natural.avif" as="image" type="image/avif" fetchpriority="high">
-<link rel="stylesheet" href="/static/home-2027.min.css?v=2027-12-09-14">
+<link rel="preload" href="/static/fonts/manrope-latin-ext.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/fonts/manrope-latin.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="/static/art/cinematic-2027/hero-browser-rocks-680.webp" as="image" type="image/webp" media="(max-width: 760px)" fetchpriority="high">
+<link rel="preload" href="/static/art/cinematic-2027/hero-browser-rocks.webp" as="image" type="image/webp" media="(min-width: 761px)" fetchpriority="high">
+<link rel="stylesheet" href="/static/home-2027.min.css?v=2027-12-09-17">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="ro_RO">
 <meta property="og:site_name" content="CloudGaming.ro">
@@ -46,7 +49,7 @@
 <body class="storefront cg2027-home" data-dashboard="0">
 <a class="cg-skip" href="#content">Sari la conținut</a>
 {% from 'site-navigation.html' import site_header %}
-{{ site_header() }}
+{{ site_header(cinematic=true) }}
 
 {% macro game_card(game) %}
 <article class="game-2027-card">
@@ -69,28 +72,34 @@
   <div id="notice" class="cg-notice cg-container" role="status" hidden></div>
 
   <section class="hero-2027" aria-labelledby="hero-title">
-    <picture class="hero-2027-media" aria-hidden="true">
-      <source media="(max-width: 760px)" type="image/avif" srcset="/static/art/cloudgaming-hero-natural-small.avif">
-      <source media="(max-width: 760px)" type="image/webp" srcset="/static/art/cloudgaming-hero-natural-small.webp">
-      <source type="image/avif" srcset="/static/art/cloudgaming-hero-natural.avif">
-      <source type="image/webp" srcset="/static/art/cloudgaming-hero-natural.webp">
-      <img src="/static/art/cloudgaming-hero-natural.webp" alt="" width="1440" height="810" fetchpriority="high">
-    </picture>
     <div class="hero-2027-scrim" aria-hidden="true"></div>
     <div class="hero-2027-grid" aria-hidden="true"></div>
 
     <div class="cg-container hero-2027-layout">
       <div class="hero-2027-copy">
-        <p class="cg-eyebrow"><span aria-hidden="true"></span> PC GAMING · DIRECT DIN BROWSER</p>
+        <p class="cg-eyebrow"><span aria-hidden="true"></span> CLOUD GAMING DE PERFORMANȚĂ</p>
         <h1 id="hero-title" class="hero-title-lines"><span class="hero-title-white">Gaming ultra-performant.</span><span class="hero-title-green">Direct în browser.</span></h1>
-        <p class="hero-2027-lede">Joacă titlurile tale preferate pe configurații <strong class="hero-gpu-models">NVIDIA GeForce RTX 5080, RTX 4090 și RTX 4080</strong>, cu streaming de până la 1440p și 60 FPS. Fără instalări. Fără abonament obligatoriu. Direct în browser.</p>
+        <p class="hero-2027-lede">Joacă titlurile tale preferate pe configurații <strong class="hero-gpu-models">NVIDIA GeForce RTX 5080, RTX 4090 și RTX 4080</strong>, cu streaming de până la 1440p și 60 FPS. Fără instalări. Fără abonament obligatoriu.</p>
         <div class="hero-2027-actions">
           <a class="cg-button cg-button-primary" href="/creeaza-cont" data-access-link data-signed-out-label="Începe gratuit" data-signed-in-label="Deschide biblioteca">Începe gratuit</a>
-          <a class="cg-button cg-button-secondary" href="#jocuri">Explorează jocurile <span aria-hidden="true">↘</span></a>
+          <a class="cg-button cg-button-secondary" href="#jocuri">Explorează jocurile</a>
         </div>
         <p class="hero-2027-note">Prima oră de gaming este din partea noastră, după aprobarea contului și conform condițiilor ofertei.</p>
       </div>
+      <figure class="hero-browser-stage">
+        <picture>
+          <source media="(max-width: 760px)" type="image/webp" srcset="/static/art/cinematic-2027/hero-browser-rocks-680.webp">
+          <source type="image/webp" srcset="/static/art/cinematic-2027/hero-browser-rocks.webp">
+          <img src="/static/art/cinematic-2027/hero-browser-rocks.png" alt="Browser CloudGaming.ro cu o sesiune de curse, pe fundal de rocă vulcanică" width="807" height="432" fetchpriority="high">
+        </picture>
+      </figure>
+    </div>
 
+    <div class="hero-spec-strip cg-container" aria-label="Caracteristici de streaming">
+      <span><i aria-hidden="true"></i><b>1440p</b> streaming</span>
+      <span><i aria-hidden="true"></i><b>60 FPS</b> până la</span>
+      <span><i aria-hidden="true"></i><b>NVIDIA RTX</b> dedicat</span>
+      <p>Performanță validată în benchmark-uri dinamice de streaming; experiența poate varia.</p>
     </div>
 
     <div class="hero-2027-index cg-container" aria-hidden="true">
@@ -103,12 +112,12 @@
     <div class="cg-container">
       <div class="catalog-2027-heading">
         <div>
-          <p class="cg-eyebrow">BIBLIOTECA</p>
+          <p class="cg-eyebrow">CATALOGUL DE JOCURI</p>
           <h2 id="games-title">Ce jucăm astăzi?</h2>
         </div>
         <div class="catalog-2027-side">
           <p>Descoperă următoarea ta aventură.</p>
-          <a class="text-link-2027" href="/conectare?next=jocuri">Vezi catalogul complet <span aria-hidden="true">↗</span></a>
+          <a class="text-link-2027" href="/conectare?next=jocuri">Explorează catalogul <span aria-hidden="true">↗</span></a>
         </div>
       </div>
 
@@ -133,17 +142,30 @@
       <div class="catalog-2027-entry">
         <div class="catalog-entry-copy">
           <p class="cg-eyebrow">CATALOGUL TĂU</p>
-          <h3>Jocurile autorizate apar aici imediat ce sunt pregătite.</h3>
+          <h3>Catalogul este actualizat pe măsură ce jocurile devin disponibile.</h3>
           <p>Intră în cont pentru catalogul actualizat și biblioteca disponibilă pentru profilul tău.</p>
         </div>
         <a class="cg-button cg-button-primary" href="/conectare?next=jocuri">Intră în bibliotecă</a>
       </div>
+      <div class="catalog-category-rail" aria-label="Categorii de jocuri">
+        {% for category, label in [('adventure','Aventură'), ('racing','Curse'), ('action','Acțiune'), ('strategy','Strategie')] %}
+        <a class="catalog-category" href="/conectare?next=jocuri">
+          <picture>
+            <source type="image/webp" srcset="/static/art/cinematic-2027/category-{{ category }}.webp">
+            <img src="/static/art/cinematic-2027/category-{{ category }}.png" alt="" width="235" height="188" loading="lazy">
+          </picture>
+          <span>{{ label }} <b aria-hidden="true">→</b></span>
+        </a>
+        {% endfor %}
+      </div>
+      <p class="catalog-availability-note">Disponibilitatea titlurilor este afișată în bibliotecă, după autentificare.</p>
       {% endif %}
     </div>
   </section>
 
   <section id="cum-functioneaza" class="how-reference" aria-labelledby="how-title">
     <div class="how-reference-background" aria-hidden="true">
+      <img class="how-reference-arc-texture" src="/static/art/cinematic-2027/arc-texture.webp" alt="" width="830" height="75" loading="lazy">
       <svg class="how-reference-arc" viewBox="0 0 1672 360" preserveAspectRatio="none">
         <defs>
           <linearGradient id="how-arc-gradient" x1="790" y1="200" x2="1380" y2="-20" gradientUnits="userSpaceOnUse">
@@ -263,41 +285,68 @@
     <div class="cg-container">
       <div class="performance-2027-heading">
         <div>
-          <p class="cg-eyebrow">PERFORMANȚĂ RTX</p>
-          <h2 id="performance-title">Streaming până la 1440p.<br><span>Pe configurații RTX.</span></h2>
+          <p class="cg-eyebrow">PERFORMANȚĂ</p>
+          <h2 id="performance-title">Performanță de top.<br><span>NVIDIA GeForce RTX.</span></h2>
         </div>
-        <p>Configurații NVIDIA RTX dedicate sesiunii, pregătite pentru gaming direct în browser.</p>
+        <p>Configurații dedicate pentru gaming, cu streaming de până la 1440p și 60 FPS.</p>
       </div>
 
       <div class="performance-2027-layout">
-        <figure class="performance-hardware">
-          <img src="/static/art/cloudgaming-gpu-rtx.webp" alt="Ilustrație hardware NVIDIA GeForce RTX" width="720" height="405" loading="lazy">
-          <figcaption>Ilustrație hardware · modelele sunt confirmate în bibliotecă</figcaption>
-          <div class="performance-hardware-metric"><strong>1440<small>p</small></strong><span>până la</span><strong>≈60<small>FPS</small></strong></div>
+        <figure class="performance-gpu-stage">
+          <picture>
+            <source type="image/webp" srcset="/static/art/cinematic-2027/gpu-stage.webp">
+            <img src="/static/art/cinematic-2027/gpu-stage.png" alt="Reprezentare vizuală a modelelor NVIDIA GeForce RTX 5080, RTX 4090 și RTX 4080 SUPER" width="978" height="316" loading="lazy">
+          </picture>
         </figure>
 
         <div class="performance-details">
-          <p class="performance-2027-disclaimer">Rezultate în benchmark-uri dinamice, pe configurațiile validate. Experiența poate varia în funcție de joc, setări, dispozitiv și conexiune.</p>
+          {% set inventory = namespace(total=0) %}
+          {% for gpu in catalog %}{% if gpu.count is not none %}{% set inventory.total = inventory.total + gpu.count %}{% endif %}{% endfor %}
+          <div class="gpu-inventory-heading">
+            <span>INFRASTRUCTURĂ</span>
+            <strong>{% if inventory.total %}{{ inventory.total }} GPU-uri{% else %}NVIDIA RTX{% endif %}</strong>
+          </div>
           <div class="gpu-2027-list">
             {% for gpu in catalog %}
             <article class="gpu-2027-item {{ gpu.id }}">
-              <span class="gpu-2027-index">0{{ loop.index }}</span>
-              <div class="gpu-2027-mark" aria-hidden="true"><i></i><i></i><b></b></div>
               <div>
                 <span class="gpu-2027-generation">{% if '5080' in gpu.name %}BLACKWELL{% elif '4090' in gpu.name %}ADA LOVELACE{% else %}SERIA RTX 40{% endif %}</span>
                 <h3>{{ gpu.name }}</h3>
               </div>
-              <p><strong>{{ gpu.vram }} GB</strong> VRAM{% if gpu.count is not none %} · {{ gpu.count }}×{% endif %}</p>
+              <p class="gpu-count">{% if gpu.count is not none %}<strong>{{ gpu.count }} ×</strong>{% else %}<strong>Live</strong>{% endif %}</p>
+              <p class="gpu-vram">{{ gpu.vram }} GB <span>VRAM</span></p>
             </article>
             {% endfor %}
           </div>
+          <p class="performance-2027-disclaimer">Imaginile sunt reprezentări ale modelelor. Producătorul plăcilor instalate poate varia. Inventarul total nu reprezintă disponibilitatea instantanee. Rezultatele pot varia în funcție de joc, setări, dispozitiv și conexiune.</p>
           <div class="performance-advantages">
-            <span><b>1440p</b> streaming</span>
+            <span><b>1440p</b> până la</span>
+            <span><b>60 FPS</b> streaming</span>
             <span><b>GPU</b> dedicat sesiunii</span>
-            <span><b>Browser</b> fără instalări</span>
           </div>
         </div>
       </div>
+    </div>
+  </section>
+
+  <section id="dispozitive" class="advantage-2027" aria-labelledby="devices-title" data-reveal>
+    <div class="cg-container advantage-2027-layout">
+      <div class="advantage-2027-heading">
+        <p class="cg-eyebrow">ACCESIBILITATE</p>
+        <h2 id="devices-title">Gaming direct<br><span>de pe laptop.</span></h2>
+        <p>Bucură-te de performanța unui PC de gaming pe dispozitivul tău, oriunde te-ai afla.</p>
+        <div class="device-benefits">
+          <span><i aria-hidden="true">↓</i><b>Fără instalări</b></span>
+          <span><i aria-hidden="true">○</i><b>Fără abonament obligatoriu</b></span>
+          <span><i aria-hidden="true">▶</i><b>Joacă acum sau rezervă</b></span>
+        </div>
+      </div>
+      <figure class="device-stage">
+        <picture>
+          <source type="image/webp" srcset="/static/art/cinematic-2027/device-stage.webp">
+          <img src="/static/art/cinematic-2027/device-stage.png" alt="Laptopuri care rulează CloudGaming.ro pe un relief vulcanic" width="937" height="419" loading="lazy">
+        </picture>
+      </figure>
     </div>
   </section>
 
@@ -306,10 +355,10 @@
       <div class="pricing-2027-heading">
         <div>
           <p class="cg-eyebrow">PREȚURI</p>
-          <h2 id="pricing-title">Timp de joc,<br>fără abonament.</h2>
+          <h2 id="pricing-title">Alege pachetul<br>potrivit.</h2>
         </div>
         <div>
-          <p>Alege câte ore vrei să joci. Prima oră este gratuită după aprobarea contului și conform condițiilor ofertei.</p>
+          <p>Plătești doar timpul de gaming. Fără abonament lunar obligatoriu. Prima oră este gratuită după aprobarea contului și conform condițiilor ofertei.</p>
           <a class="text-link-2027" href="/creeaza-cont">Începe gratuit <span aria-hidden="true">↗</span></a>
         </div>
       </div>
@@ -332,8 +381,8 @@
     <div class="final-2027-scrim" aria-hidden="true"></div>
     <div class="cg-container final-2027-copy">
       <p class="cg-eyebrow">ÎNCEPE ACUM</p>
-      <h2 id="final-title">Alege jocul.<br><span>Noi pregătim configurația.</span></h2>
-      <p>Verifică disponibilitatea și intră în sesiune direct din browser.</p>
+      <h2 id="final-title">Începe experiența<br><span>CloudGaming.ro.</span></h2>
+      <p>Creează-ți contul, primește aprobarea și bucură-te de prima oră gratuită, conform condițiilor ofertei.</p>
       <div>
         <a class="cg-button cg-button-primary" href="/creeaza-cont" data-access-link data-signed-out-label="Începe gratuit" data-signed-in-label="Deschide biblioteca">Începe gratuit</a>
         <a class="cg-button cg-button-secondary" href="/conectare?next=jocuri">Explorează jocurile</a>
@@ -343,6 +392,6 @@
 </main>
 
 {% from 'site-footer.html' import site_footer %}
-{{ site_footer() }}
+{{ site_footer(cinematic=true) }}
 </body>
 </html>

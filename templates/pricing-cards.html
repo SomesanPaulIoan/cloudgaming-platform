@@ -44,7 +44,7 @@
   {% set saving = ((1 - hourly / starter_hourly) * 100) | round | int %}
   <article class="pricing-plan{% if hours == 10 %} pricing-featured{% endif %}">
     <header>
-      <div><span class="plan-kicker">{{ 'ALEGEREA POPULARĂ' if hours == 10 else 'PACHET STANDARD' }}</span><h3>{{ name }}</h3></div>
+      <div><span class="plan-kicker">{{ 'ALEGERE ECHILIBRATĂ' if hours == 10 else 'PACHET STANDARD' }}</span><h3>{{ name }}</h3></div>
       {% if hours == 10 %}<span class="pricing-tag">Recomandat</span>{% elif saving > 0 %}<span class="pricing-tag pricing-tag-savings">−{{ saving }}%</span>{% endif %}
     </header>
     <p class="pricing-amount">{{ price }} <small>lei</small></p>
