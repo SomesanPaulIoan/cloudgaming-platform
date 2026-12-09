@@ -108,7 +108,8 @@ public sealed class PilotGst : IDisposable
         IntPtr process, out long created, out long exited, out long kernel, out long user);
     [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_pad_get_current_caps(IntPtr pad);
     [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_caps_from_string(string caps);
-    [DllImport(Gst, CallingConvention=C)] static extern int gst_pad_set_caps(IntPtr pad, IntPtr caps);
+    [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_event_new_caps(IntPtr caps);
+    [DllImport(Gst, CallingConvention=C)] static extern int gst_pad_push_event(IntPtr pad, IntPtr capsEvent);
     [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_promise_new();
     [DllImport(Gst, CallingConvention=C)] static extern int gst_promise_wait(IntPtr promise);
     [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_promise_get_reply(IntPtr promise);
@@ -632,7 +633,13 @@ public sealed class PilotGst : IDisposable
         {
             IntPtr caps = gst_caps_from_string(value);
             if (caps == IntPtr.Zero) return false;
-            try { return gst_pad_set_caps(pad, caps) != 0; }
+            try
+            {
+                IntPtr capsEvent = gst_event_new_caps(caps);
+                if (capsEvent == IntPtr.Zero) return false;
+                try { return gst_pad_push_event(pad, capsEvent) != 0; }
+                finally { gst_mini_object_unref(capsEvent); }
+            }
             finally { gst_mini_object_unref(caps); }
         }
         finally { g_object_unref(pad); }
