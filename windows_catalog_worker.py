@@ -1,6 +1,7 @@
 """Run an assigned catalog lease through the real Windows launcher and GOLDEN."""
 from contextlib import nullcontext
 import logging
+from pathlib import Path
 from time import monotonic, sleep
 from uuid import UUID
 

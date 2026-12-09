@@ -161,6 +161,7 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn('pending.get("qa_pattern_width")', lifecycle)
         self.assertIn('pending.get("qa_pattern_height")', lifecycle)
         self.assertIn('"qa-pattern-resolution"', lifecycle)
+        self.assertIn("from pathlib import Path", lifecycle)
 
 
 if __name__ == "__main__":
