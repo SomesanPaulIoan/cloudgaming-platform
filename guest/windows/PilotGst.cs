@@ -199,6 +199,7 @@ public sealed class PilotGst : IDisposable
     double whipClockEnteredMs;
     IntPtr encodedQueue;
     IntPtr videoEncoder, gccEstimator;
+    uint directVideoSsrc;
     bool followGcc;
     int requestedVideoKbps;
     long lastRateSample;
@@ -389,6 +390,9 @@ public sealed class PilotGst : IDisposable
         {
             if (peer == IntPtr.Zero || pay == IntPtr.Zero)
                 throw new InvalidOperationException("Direct sender or packetizer is missing.");
+            directVideoSsrc = (uint)(Guid.NewGuid().GetHashCode() & 0x7fffffff);
+            if (directVideoSsrc == 0) directVideoSsrc = 1;
+            SetUIntProperty(pay, "ssrc", directVideoSsrc, IntPtr.Zero);
             ConfigureIcePortRange(peer);
             directPacer = gst_element_factory_make("rtpgccbwe", "rtpgccbwe_direct");
             if (directPacer == IntPtr.Zero)
@@ -563,7 +567,12 @@ public sealed class PilotGst : IDisposable
             finally { gst_webrtc_session_description_free(local); }
 
             if (!offer.Contains(TwccUri) || !offer.Contains("transport-cc") || !offer.Contains("a=candidate:"))
-                throw new InvalidOperationException("Direct SDP lacks ICE or congestion feedback.");
+                throw new InvalidOperationException(
+                    "Direct SDP lacks ICE or congestion feedback " +
+                    "(twcc=" + offer.Contains(TwccUri) +
+                    ", transport-cc=" + offer.Contains("transport-cc") +
+                    ", candidate=" + offer.Contains("a=candidate:") +
+                    ", ssrc=" + offer.Contains("a=ssrc:") + ").");
             if (separateAudioSync && !offer.Contains("msid:pcg-cs2-audio"))
                 throw new InvalidOperationException("Direct audio SDP lacks the separate stream ID.");
             if (playoutMaxMs > 0 && !HasPlayout(offer))
@@ -612,7 +621,8 @@ public sealed class PilotGst : IDisposable
     string DirectVideoCaps()
     {
         string caps = "application/x-rtp,media=video,encoding-name=H264,clock-rate=90000," +
-            "payload=96,rtcp-fb-transport-cc=(boolean)true";
+            "payload=96,rtcp-fb-transport-cc=(boolean)true," +
+            "ssrc=(uint)" + directVideoSsrc;
         if (playoutMaxMs > 0)
             caps += ",extmap-3=(string)" + PlayoutUri;
         return caps;

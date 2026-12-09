@@ -172,6 +172,9 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("Do not make ICE/SDP wait for the", pilot)
         self.assertIn("encoding-name=H264", pilot)
         self.assertIn("rtcp-fb-transport-cc=(boolean)true", pilot)
+        self.assertIn('SetUIntProperty(pay, "ssrc", directVideoSsrc', pilot)
+        self.assertIn('"ssrc=(uint)" + directVideoSsrc', pilot)
+        self.assertIn("candidate=", pilot)
 
     def test_software_input_to_present_pattern_has_verified_marker(self):
         executable = Path("guest/windows/QAPatternSwapchain.exe")
