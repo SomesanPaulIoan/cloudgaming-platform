@@ -1,5 +1,60 @@
 # CloudGaming.ro streaming performance — 2026-12-07
 
+## Update 2026-12-09 12:00 UTC — canary auth fixed; latency target still open
+
+The final canary is `/opt/cloudgaming-windows-all-20261209T1124Z`,
+`SHA256SUMS` SHA-256
+`b14e967ebc1ffa0b5acc767b5d621ec37e8a559ba9f8020a68558dee017c4367`.
+Only `warm01` was restarted on this candidate; the other 18 running slots were
+not mass-restarted. Stable rollback remains
+`/opt/cloudgaming-windows-all-20261208T1628Z`, SHA-256
+`d757613269ac71b292294ee8edab545afcd5f86a8f8be00d0fdcdc4ec5c89c84`.
+
+The real owner-profile test now reaches the localized official Steam login
+surface. Session `71630e0b-d076-4d28-824c-75e365f68e09` decoded native
+`2560x1440` login frames, reported `21 ms` selected-pair RTT, `2.365 ms`
+jitter-buffer delay at sample time, and sent a pointer click through the
+production DataChannel. The Windows certificate/firewall prompt is gone after
+preauthorizing the exact PowerShell WebRTC UDP port from SYSTEM. No legal
+terms or credentials were submitted. First decoded login frame was `189548 ms`;
+this is not a gameplay result.
+
+The clean 1440p input-to-present run is
+`docs/evidence/input-to-present-final-20261209T1136Z-1440p/`:
+
+| Metric | BEFORE (2026-12-08) | AFTER clean 2026-12-09 |
+|---|---:|---:|
+| Input-to-present P50 | `154.6 ms` | `170.3 ms` |
+| P95 | `310.4 ms` | `585.9 ms` |
+| P99 | `404.1 ms` | `945.2 ms` |
+| Valid / expired | `200 / 1` | `200 / 1` |
+| RTT | `42 ms` | `16 ms` |
+| Decode P50 | `2.5 ms` | `2.5 ms` |
+| Jitter buffer | `21.0 ms` | `16.63 ms` |
+| Loss / dropped / freeze | `0 / 0 / 0` | `0 / 0 / 0` |
+| Frame pacing P50/P95/P99 | `16.67 / 75.8 / 116.8 ms` | `16.7 / 25.1 / 41.6 ms` |
+
+The clean run did not meet the premium target. Windows receive-to-injection
+was `1.813 ms` P50 and renderer event-to-present was `16.235 ms` P50; the
+remaining interval is still dominated by capture/encode/network and transport
+scheduling. A second 200-sample run on the same final media configuration
+(`7d332f70-d817-430c-ad68-e81830b80101`) observed `6324` reported lost packets,
+`66` dropped frames, `11` freezes and `10.075 s` total freeze duration. It is
+preserved separately and must not be pooled with the clean result.
+
+The 45-state startup state machine, Steam content preflight, official
+Steam→Rockstar launch path, failure-window rejection, exact auth-surface
+pointer scoping, WGC 4 ms capture, direct UDP, and 1440p native NVENC remain in
+the candidate. The warm profile preparation observed `23.37–27.14 s` for
+synthetic leases; auth request-to-first-frame remains much longer and was not
+reduced to the 30–45 second target.
+
+Final Rig 2 Pearl audit after the canary session returned `5/5`
+`MINER_SHARE_ACCEPTED`; the same audit on Rig 1, Rig 3 and Rig 4 returned
+`4/4`, `5/5` and `5/5` accepted shares. No active sessions remained at the
+audit point. These receipts prove mining recovery, not gameplay qualification
+on the final canary.
+
 ## Update 2026-12-09 — GTA launch hardening and measured MacBook latency
 
 The failed owner session `bf14b39d-ee5d-4639-a1ea-ba9dd2029955` was traced to

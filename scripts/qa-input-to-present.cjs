@@ -450,8 +450,17 @@ async function main() {
         const video = document.querySelector('#windows-video');
         if (video && document.activeElement !== video) video.focus({preventScroll: true});
       });
-      const trial = await page.evaluate(() =>
-        window.__pcgInputPresentProbe.beginTrial());
+      let trial;
+      try {
+        trial = await page.evaluate(() =>
+          window.__pcgInputPresentProbe.beginTrial());
+      } catch (error) {
+        await page.screenshot({
+          path: path.join(output, 'marker-unavailable.png'),
+          fullPage: true,
+        }).catch(() => {});
+        throw error;
+      }
       await cdp.send('Input.dispatchKeyEvent', {
         type: 'keyDown',
         windowsVirtualKeyCode: 123,

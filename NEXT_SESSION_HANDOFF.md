@@ -1,5 +1,63 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-09 12:00 UTC` — localized Steam auth restored; canary only
+
+The real owner-profile path now reaches the localized Steam WebHelper login
+surface in native `2560x1440`. Session
+`71630e0b-d076-4d28-824c-75e365f68e09` decoded the official login surface,
+sent pointer movement/click through the production DataChannel, and showed no
+Windows certificate or firewall prompt. No credentials or EULA acceptance were
+performed. Evidence:
+
+```text
+docs/evidence/gta-auth-final-20261209T1142Z/
+```
+
+The candidate is `/opt/cloudgaming-windows-all-20261209T1124Z`; `warm01` is
+the only restarted slot on it. Rollback remains
+`/opt/cloudgaming-windows-all-20261208T1628Z`. The stable media profile is
+native H.264 over direct UDP, with the reviewed WGC 4 ms capture plugin.
+
+Clean MacBook 1440p software input-to-present evidence:
+
+```text
+docs/evidence/input-to-present-final-20261209T1136Z-1440p/
+200 valid / 1 expired
+P50 170.3 ms / P95 585.9 ms / P99 945.2 ms
+RTT 16 ms, decode P50 2.5 ms, jitter buffer 16.63 ms
+0 loss / 0 dropped / 0 freezes
+```
+
+This is better than the immediately preceding queue experiment but worse than
+the older `154.6 ms` baseline and still far from the `40–60 ms` target. A
+concurrent lossy-network sample is preserved at
+`docs/evidence/input-to-present-final-20261209T1148Z-1440p/` and contains
+`6324` lost packets, `66` dropped frames and `11` freezes; do not pool it with
+the clean result.
+
+Startup remains open: synthetic warm lease preparation was `23.37–27.14 s`,
+while the real auth request-to-first-decoded-frame was `189.548 s`. Steam
+login is visible and interactive, but post-login Steam EULA and GTA gameplay
+still require owner authentication. Do not call the fleet or release
+qualified until the owner sees EULA, launches GTA, reaches a real gameplay
+frame, and the A→B→A isolation gate passes.
+
+Fleet Pearl audit after the canary run returned `19/19`
+`MINER_SHARE_ACCEPTED` (`Rig 1 4/4`, `Rig 2 5/5`, `Rig 3 5/5`, `Rig 4 5/5`).
+No active sessions were present at the final audit. The remaining 18 slots were
+not restarted on the candidate.
+
+Required rollback:
+
+```bash
+sudo ln -sfn /opt/cloudgaming-windows-all-20261208T1628Z \
+  /opt/cloudgaming-windows-all-current
+sudo systemctl restart 'pcg-v2-windows-catalog@warm01.service'
+```
+
+Do not delete the stable release. The current candidate is media-validated but
+not gameplay-validated.
+
 ## Update `2026-12-09 01:00 UTC` — launch hardening; real EULA still gated
 
 The owner GTA failure was fixed in code but is not yet qualified with the
