@@ -341,7 +341,11 @@ async function mediaSummary(page) {
 async function main() {
   const browser = process.env.PCG_QA_CDP
     ? await chromium.connectOverCDP(process.env.PCG_QA_CDP, {noDefaults: true})
-    : await chromium.launch({channel: 'chromium', headless: true});
+    : await chromium.launch({
+        executablePath: process.env.PCG_CHROMIUM || undefined,
+        headless: true,
+        args: ['--disable-ipv6', '--autoplay-policy=no-user-gesture-required'],
+      });
   const context = useBrowserSession
     ? browser.contexts()[0]
     : await browser.newContext({viewport: {width: 1440, height: 900}});
