@@ -545,5 +545,19 @@ try {
         ConvertTo-Json -InputObject @($timing.ToArray()) -Compress | Set-Content -LiteralPath $timingPath
     }
     Set-Content -LiteralPath $receipt -Value ("RELEASED accepted=$accepted attempted=$attempted received=$received focused=$focused keyPackets=$keyPackets motionPackets=$motionPackets buttonTransitions=$buttonTransitions inputQueueSamples=$ageSamples inputQueueMeanMs=$meanAge inputQueueMaxMs=$maxAge")
-    if ($gst) { $gst.Dispose() }
+    if ($gst) {
+        $gst.Dispose()
+        # Persist only timing identifiers before the portable Windows profile
+        # is detached. No input text, credentials or frame pixels are copied.
+        $timingDirectory = 'C:\ProgramData\CloudGamingPatternQA\latest'
+        $null = [IO.Directory]::CreateDirectory($timingDirectory)
+        foreach ($source in @(
+                (Join-Path $env:TEMP 'cloudgaming-gta-pipeline-timing.log'),
+                $timingPath)) {
+            if (Test-Path -LiteralPath $source -PathType Leaf) {
+                Copy-Item -LiteralPath $source -Destination (
+                    Join-Path $timingDirectory ([IO.Path]::GetFileName($source))) -Force
+            }
+        }
+    }
 }

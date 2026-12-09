@@ -179,10 +179,16 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("marker = (marker + 1) & 0xff", source)
         self.assertIn("PCG_QA_MARKER_EVENT", source)
         self.assertIn("PCG_QA_MARKER_PRESENT", source)
+        self.assertIn("direct3d-render.log", Path(
+            "guest/windows/Show-QADirect3D.ps1").read_text())
+        self.assertIn("cloudgaming-gta-pipeline-timing.log", Path(
+            "guest/windows/Run-QAPilotInput.ps1").read_text())
         benchmark = Path("scripts/qa-input-to-present.cjs").read_text()
         self.assertIn("requestVideoFrameCallback", benchmark)
         self.assertIn("inputToPresentMs", benchmark)
         self.assertIn("Physical keyboard scan", benchmark)
+        self.assertIn("canvas.width = 8", benchmark)
+        self.assertIn("getImageData(0, 0, 8, 1)", benchmark)
         stream = Path("windows_customer_stream.py").read_text()
         lifecycle = Path("windows_catalog_worker.py").read_text()
         self.assertIn("qa_pattern_width", stream)

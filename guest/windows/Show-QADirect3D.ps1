@@ -225,6 +225,10 @@ public static class QAWindowPlacement {
     }
     exit $sender.ExitCode
 } finally {
+    if (Test-Path -LiteralPath $renderLog -PathType Leaf) {
+        Copy-Item -LiteralPath $renderLog -Destination (
+            Join-Path $diagnosticDirectory 'direct3d-render.log') -Force
+    }
     if ($sender -and -not $sender.HasExited) { Stop-Process -InputObject $sender -Force }
     if (-not $renderer.HasExited) { Stop-Process -InputObject $renderer -Force }
 }
