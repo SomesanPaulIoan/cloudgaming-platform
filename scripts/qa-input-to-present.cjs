@@ -368,9 +368,9 @@ async function main() {
   page.on('pageerror', error => console.error('Page error:', error.message));
   let session = null;
   try {
-    // The redesigned homepage can be heavy; the session API only needs the
-    // secure origin to be loaded, not every image/script.
-    await page.goto(origin + '/', {waitUntil: 'domcontentloaded', timeout: 60000});
+    // Load a lightweight page on the secure origin; the session API only
+    // needs the cloudgaming.ro origin, not the heavy redesigned homepage.
+    await page.goto(origin + '/health', {waitUntil: 'domcontentloaded', timeout: 30000});
     const clientCapabilities = await capabilityProbe(page);
     if (!clientCapabilities.rvfc) throw new Error('requestVideoFrameCallback is unavailable');
 
@@ -417,8 +417,8 @@ async function main() {
     console.log('Session accepted', session);
 
     await page.goto(`${origin}/gaming/session/${session}`, {
-      waitUntil: 'domcontentloaded',
-      timeout: 60000,
+      waitUntil: 'commit',
+      timeout: 120000,
     });
     await page.bringToFront();
     await page.locator('#windows-video').waitFor({state: 'attached', timeout: 45000});
