@@ -79,9 +79,9 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("verified GTA window or monitor", controller)
         self.assertIn('media["PCG_CS2_WIDTH"] == 2560', sender)
         self.assertIn('args += " -UseWindowAdapter"', sender)
-        self.assertIn("max-size-buffers=1", capture)
-        self.assertIn("'preset=p2'", capture)
-        self.assertIn("'vbv-buffer-size=250'", capture)
+        self.assertIn("max-size-buffers=2", capture)
+        self.assertIn("'preset=p3'", capture)
+        self.assertIn("'vbv-buffer-size=350'", capture)
 
     def test_reviewed_wgc_4ms_plugin_has_exact_stock_rollback(self):
         plugin = Path(
@@ -173,6 +173,8 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("Do not make ICE/SDP wait for the", pilot)
         self.assertIn("encoding-name=H264", pilot)
         self.assertIn("rtcp-fb-transport-cc=(boolean)true", pilot)
+        self.assertIn("max-size-buffers=4", Path("guest/windows/Test-QAWebRtc.ps1").read_text())
+        self.assertIn("vbv-buffer-size=350", Path("guest/windows/Test-QAWebRtc.ps1").read_text())
         self.assertIn('SetUIntProperty(pay, "ssrc", directVideoSsrc', pilot)
         self.assertIn('"ssrc=(uint)" + directVideoSsrc', pilot)
         self.assertIn('",extmap-1=(string)" + TwccUri', pilot)
@@ -203,8 +205,8 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("requestVideoFrameCallback", benchmark)
         self.assertIn("inputToPresentMs", benchmark)
         self.assertIn("Physical keyboard scan", benchmark)
-        self.assertIn("canvas.width = 8", benchmark)
-        self.assertIn("getImageData(0, 0, 8, 1)", benchmark)
+        self.assertIn("canvas.width = 208", benchmark)
+        self.assertIn("getImageData(0, 0, canvas.width, canvas.height)", benchmark)
         stream = Path("windows_customer_stream.py").read_text()
         lifecycle = Path("windows_catalog_worker.py").read_text()
         self.assertIn("qa_pattern_width", stream)

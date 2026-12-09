@@ -117,23 +117,38 @@ function installProbe(jitterTargetMs) {
     if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return null;
     if (!canvas) {
       canvas = document.createElement('canvas');
-      // Collapse the eight reviewed cells into one 8x1 readback. This keeps
-      // the four-byte sample for every bit without a large canvas readback.
-      canvas.width = 8;
-      canvas.height = 1;
+      // One cropped readback is enough for all eight marker cells.
+      canvas.width = 208;
+      canvas.height = 24;
       context = canvas.getContext('2d', {alpha: false, willReadFrequently: true});
-      context.imageSmoothingEnabled = false;
+      context.imageSmoothingEnabled = true;
     }
     const started = performance.now();
-    for (let bit = 0; bit < 8; bit++) {
-      context.drawImage(video, 24 + bit * (80 + 24), 24, 80, 80, bit, 0, 1, 1);
-    }
-    const pixels = context.getImageData(0, 0, 8, 1).data;
+    const sourceX = 16;
+    const sourceY = 16;
+    const sourceWidth = 832;
+    const sourceHeight = 96;
+    context.drawImage(video, sourceX, sourceY, sourceWidth, sourceHeight,
+      0, 0, canvas.width, canvas.height);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    const scaleX = canvas.width / sourceWidth;
+    const scaleY = canvas.height / sourceHeight;
     let marker = 0;
     for (let bit = 0; bit < 8; bit++) {
-      const offset = bit * 4;
-      const luminance = 0.2126 * pixels[offset] +
-        0.7152 * pixels[offset + 1] + 0.0722 * pixels[offset + 2];
+      const x = Math.round(
+        (24 + 40 + bit * (80 + 24) - sourceX) * scaleX);
+      const y = Math.round((24 + 40 - sourceY) * scaleY);
+      let luminance = 0;
+      let count = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const offset = ((y + dy) * canvas.width + x + dx) * 4;
+          luminance += 0.2126 * pixels[offset] +
+            0.7152 * pixels[offset + 1] + 0.0722 * pixels[offset + 2];
+          count++;
+        }
+      }
+      luminance /= count;
       if (luminance >= 70 && luminance <= 180) return null;
       if (luminance > 180) marker |= 1 << bit;
     }
