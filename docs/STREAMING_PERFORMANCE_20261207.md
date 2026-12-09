@@ -32,7 +32,7 @@ The clean 1440p input-to-present run is
 | Decode P50 | `2.5 ms` | `2.5 ms` |
 | Jitter buffer | `21.0 ms` | `16.63 ms` |
 | Loss / dropped / freeze | `0 / 0 / 0` | `0 / 0 / 0` |
-| Frame pacing P50/P95/P99 | `16.67 / 75.8 / 116.8 ms` | `16.7 / 25.1 / 41.6 ms` |
+| Frame pacing P50/P95/P99 | `16.7 / 33.3 / 33.7 ms` | `16.7 / 25.1 / 41.6 ms` |
 
 The clean run did not meet the premium target. Windows receive-to-injection
 was `1.813 ms` P50 and renderer event-to-present was `16.235 ms` P50; the

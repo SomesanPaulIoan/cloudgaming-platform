@@ -17,6 +17,9 @@ The candidate is `/opt/cloudgaming-windows-all-20261209T1124Z`; `warm01` is
 the only restarted slot on it. Rollback remains
 `/opt/cloudgaming-windows-all-20261208T1628Z`. The stable media profile is
 native H.264 over direct UDP, with the reviewed WGC 4 ms capture plugin.
+Candidate `SHA256SUMS` SHA-256 is
+`b14e967ebc1ffa0b5acc767b5d621ec37e8a559ba9f8020a68558dee017c4367`.
+Source tag is `streaming-performance-20261209-auth-latency-canary`.
 
 Clean MacBook 1440p software input-to-present evidence:
 
