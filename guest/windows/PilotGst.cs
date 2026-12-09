@@ -350,7 +350,10 @@ public sealed class PilotGst : IDisposable
         if (!directSender) Attach("sender", "consumer-added", consumer);
         Attach("capture_rate", "notify::last-message", onRate);
         Attach("encode_rate", "notify::last-message", onRate);
-        tracing = description.Contains("name=trace_dxgi");
+        // The WGC path has no trace_dxgi element; gate on the common
+        // trace_selected identity so capture/encode/parse stage timestamps are
+        // emitted for both DXGI and WGC capture.
+        tracing = description.Contains("name=trace_selected");
         unsyncedWhipVideo = tracing && unsyncedVideo;
         requestedVideoKbps = videoKbps;
         if (tracing)
