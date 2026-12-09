@@ -527,10 +527,7 @@ if ($PilotLowDelay) {
     $encodedQueue += @('max-size-buffers=4','max-size-bytes=0','max-size-time=0')
     $targetKbps = if ($PilotVideoKbps) { $PilotVideoKbps } else { 10000 }
     if ($PilotGccFollow) { $targetKbps = [Math]::Min($targetKbps, 5000) }
-    # A smaller VBV window trades a little CBR smoothing for a materially
-    # lower encoder buffer delay. 150 kbit is ~30 ms at 5 Mbps and keeps the
-    # 1440p60 picture sharp while preventing NVENC from holding several frames.
-    $rate = @("bitrate=$targetKbps",'rc-mode=cbr','vbv-buffer-size=150')
+    $rate = @("bitrate=$targetKbps",'rc-mode=cbr','vbv-buffer-size=350')
 }
 $handoff = if ($PilotDirectSender) {
     $traceWhip + $transport
