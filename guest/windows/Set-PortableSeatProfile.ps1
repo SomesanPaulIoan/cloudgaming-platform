@@ -63,34 +63,16 @@ if ($Action -eq 'Bind') {
         $seed = Join-Path $parent.FullName ('.windows-seed-' + [Guid]::NewGuid().ToString('N'))
         $null = [IO.Directory]::CreateDirectory($seed)
         try {
-            # Drop per-session caches so the template stays small, clean and
-            # free of any user-identifying or Steam/DPAPI-adjacent transient
-            # data. These directories are regenerated on first logon.
-            $exclude = @(
-                'AppData\Local\Microsoft\Windows\WebCache',
-                'AppData\Local\Microsoft\Windows\INetCache',
-                'AppData\Local\Microsoft\Windows\Explorer',
-                'AppData\Local\Microsoft\Windows\Caches',
-                'AppData\Local\Microsoft\Windows\WER',
-                'AppData\Local\Microsoft\Windows\Notifications',
-                'AppData\Local\Temp',
-                'AppData\Roaming\Microsoft\Windows\Recent',
-                'AppData\Local\Microsoft\Windows\History',
-                'AppData\Local\Microsoft\Windows\Burn',
-                'AppData\Local\Microsoft\Windows\CD Burning'
-            )
-            $excludeArgs = foreach ($item in $exclude) {
-                $full = Join-Path $seedSource $item
-                if (Test-Path -LiteralPath $full) { '/XD'; $full }
-            }
             & robocopy.exe $seedSource $seed /E /COPY:DAT /DCOPY:DA /XJ /R:1 /W:1 `
-                /NFL /NDL /NJH /NJS @excludeArgs | Out-Null
+                /NFL /NDL /NJH /NJS | Out-Null
             if ($LASTEXITCODE -ge 8 -or !(Test-Path -LiteralPath (Join-Path $seed 'NTUSER.DAT') -PathType Leaf)) {
                 throw 'Could not initialize the portable Windows profile'
             }
             [IO.Directory]::Move($seed, $portable)
         } finally {
-            if (Test-Path -LiteralPath $seed) { Remove-Item -LiteralPath $seed -Recurse -Force }
+            if (Test-Path -LiteralPath $seed) {
+                Remove-Item -LiteralPath $seed -Recurse -Force -ErrorAction SilentlyContinue
+            }
         }
     }
     $profileAcl = [Security.AccessControl.DirectorySecurity]::new()
