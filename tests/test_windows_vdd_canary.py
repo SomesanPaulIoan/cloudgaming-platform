@@ -135,6 +135,7 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("$state.absolute.x -ge 1800", input_controller)
         self.assertIn("$state.absolute.y -ge 1800", input_controller)
         self.assertIn("$state.authClick -and $authPointerSafe", input_controller)
+        self.assertIn("$authSurfaceReady = $CustomerPhase -eq 'auth'", input_controller)
         self.assertIn("$gst.WaitForInput(2)", input_controller)
         self.assertIn("@(17,18,91,92)", input_controller)
         self.assertIn("if ($authShortcutBlocked) { continue }", input_controller)

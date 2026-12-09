@@ -131,7 +131,13 @@ if ($SyntheticPattern) {
         $null = $shell.AppActivate($game.Id)
         $null = [QAPilotInput]::TryFocus($handle,$game.Id)
     }
-    if (![QAPilotInput]::GameWindowActive($handle,$game.Id)) { throw 'GTA did not acquire the exclusive foreground.' }
+    $authSurfaceReady = $CustomerPhase -eq 'auth' -and
+        [QAPilotInput]::WindowVisible($handle,$game.Id) -and
+        [QAPilotInput]::WindowTitle($handle) -ceq $target.Title
+    if (($CustomerPhase -eq 'auth' -and !$authSurfaceReady) -or
+        ($CustomerPhase -ne 'auth' -and ![QAPilotInput]::GameWindowActive($handle,$game.Id))) {
+        throw 'The verified customer window is no longer visible and foreground.'
+    }
     # The stock plugin can try DXGI when creation of the WGC capture fails.
     # The private deployment directory must be writable only by administrators.
     $privatePlugin = Join-Path ([Environment]::GetFolderPath('ProgramFiles')) 'CloudGaming Game-Only Capture'
