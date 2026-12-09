@@ -362,7 +362,9 @@ public sealed class PilotGst : IDisposable
             followGcc = videoEncoder != IntPtr.Zero;
             if (!followGcc) videoEncoder = gst_bin_get_by_name(pipeline, "pilot_nvenc");
             encodedQueue = gst_bin_get_by_name(pipeline, "pilot_encoded_queue");
-            foreach (string stage in new[] { "trace_dxgi", "trace_selected", "trace_encode_in", "trace_encode_out", "trace_parse_out", "trace_whip" })
+            // trace_dxgi only exists on the DXGI capture path; trace_selected is
+            // the common capture-output identity for both DXGI and WGC.
+            foreach (string stage in new[] { "trace_selected", "trace_encode_in", "trace_encode_out", "trace_parse_out", "trace_whip" })
                 Attach(stage, "notify::last-message", onTrace);
             if (description.Contains("name=trace_audio_encode_out"))
             {
