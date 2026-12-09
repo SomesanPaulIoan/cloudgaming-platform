@@ -162,8 +162,11 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         negotiate = pilot[
             pilot.index("void NegotiateDirect()"):
             pilot.index("static bool AcceptsDirectAudio")]
-        self.assertIn("SetDirectRtpCaps(peer, \"sink_0\", DirectVideoCaps())", negotiate)
+        self.assertIn(
+            "SetDirectRtpCaps(peer, \"sink_0\", DirectVideoCaps(), \"pcg-direct-video\")",
+            negotiate)
         self.assertIn("gst_event_new_caps(caps)", pilot)
+        self.assertIn("gst_event_new_stream_start(streamId)", pilot)
         self.assertIn("gst_pad_get_peer(pad)", pilot)
         self.assertIn("gst_pad_push_event(upstream, capsEvent)", pilot)
         self.assertIn("Do not make ICE/SDP wait for the", pilot)

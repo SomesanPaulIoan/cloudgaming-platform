@@ -108,6 +108,7 @@ public sealed class PilotGst : IDisposable
         IntPtr process, out long created, out long exited, out long kernel, out long user);
     [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_pad_get_current_caps(IntPtr pad);
     [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_caps_from_string(string caps);
+    [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_event_new_stream_start(string streamId);
     [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_event_new_caps(IntPtr caps);
     [DllImport(Gst, CallingConvention=C)] static extern int gst_pad_push_event(IntPtr pad, IntPtr capsEvent);
     [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_promise_new();
@@ -515,7 +516,7 @@ public sealed class PilotGst : IDisposable
             // Official dialogs can be static. Do not make ICE/SDP wait for the
             // first WGC frame; pin the reviewed RTP caps and negotiate before
             // media starts flowing.
-            if (!SetDirectRtpCaps(peer, "sink_0", DirectVideoCaps()))
+            if (!SetDirectRtpCaps(peer, "sink_0", DirectVideoCaps(), "pcg-direct-video"))
                 throw new InvalidOperationException("Direct video RTP caps were rejected.");
             WaitForDirectCaps(peer, "sink_0");
             IntPtr audioPad = gst_element_get_static_pad(peer, "sink_1");
@@ -523,7 +524,7 @@ public sealed class PilotGst : IDisposable
             if (hasAudio)
             {
                 g_object_unref(audioPad);
-                if (!SetDirectRtpCaps(peer, "sink_1", DirectAudioCaps()))
+                if (!SetDirectRtpCaps(peer, "sink_1", DirectAudioCaps(), "pcg-direct-audio"))
                     throw new InvalidOperationException("Direct audio RTP caps were rejected.");
                 WaitForDirectCaps(peer, "sink_1");
             }
@@ -625,7 +626,8 @@ public sealed class PilotGst : IDisposable
         return caps;
     }
 
-    static bool SetDirectRtpCaps(IntPtr peer, string name, string value)
+    static bool SetDirectRtpCaps(
+        IntPtr peer, string name, string value, string streamId)
     {
         IntPtr pad = gst_element_get_static_pad(peer, name);
         if (pad == IntPtr.Zero) return false;
@@ -643,7 +645,21 @@ public sealed class PilotGst : IDisposable
                     gst_mini_object_unref(capsEvent);
                     return false;
                 }
-                try { return gst_pad_push_event(upstream, capsEvent) != 0; }
+                try
+                {
+                    IntPtr start = gst_event_new_stream_start(streamId);
+                    if (start == IntPtr.Zero)
+                    {
+                        gst_mini_object_unref(capsEvent);
+                        return false;
+                    }
+                    if (gst_pad_push_event(upstream, start) == 0)
+                    {
+                        gst_mini_object_unref(capsEvent);
+                        return false;
+                    }
+                    return gst_pad_push_event(upstream, capsEvent) != 0;
+                }
                 finally { g_object_unref(upstream); }
                 // gst_pad_push_event takes ownership of the event.
             }
