@@ -800,7 +800,12 @@ public sealed class PilotGst : IDisposable
                 }
             }
             channel = CreateChannel(webrtc, MotionLabel, "options, ordered=(boolean)false, max-packet-lifetime=(int)75");
-            controlChannel = CreateChannel(webrtc, ControlLabel, "options, ordered=(boolean)true");
+            // Keyboard/state packets are idempotent snapshots. Avoid SCTP
+            // ordered head-of-line blocking; a stale key-up is corrected by
+            // the next 45 ms state heartbeat or by fail-closed disconnect.
+            controlChannel = CreateChannel(
+                webrtc, ControlLabel,
+                "options, ordered=(boolean)false, max-packet-lifetime=(int)200");
         }
         catch (Exception) { Console.Error.WriteLine("Pilot data channel could not be initialized."); }
     }
