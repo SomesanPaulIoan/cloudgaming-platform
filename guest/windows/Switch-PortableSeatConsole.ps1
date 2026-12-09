@@ -39,7 +39,7 @@ try {
     [CustomerConsole]::LogoffIfOwned($source.SID.Value)
     $deadline = [Diagnostics.Stopwatch]::StartNew()
     $tokenError = $null
-    while ($deadline.Elapsed.TotalSeconds -lt 180) {
+    while ($deadline.Elapsed.TotalSeconds -lt 300) {
         if ([CustomerConsole]::IsOwnedBy($target.SID.Value) -and (Test-Path $targetHive) -and
                 !(Test-Path $sourceHive)) {
             if ($PortableTarget) {
@@ -75,6 +75,27 @@ try {
             $line = (($_.Message -split "`r?`n")[0] -replace '[^\x20-\x7e]', '?')
             "$($_.Id):$line"
         }) -join '|'
+    # Persist a small, immediate receipt before the heavy event-log walk.
+    # The host may kill this wrapper before the full diagnostic finishes, so
+    # this minimal snapshot is what survives to explain the logon stall.
+    try {
+        $diagnostics = 'P:\Profile\CloudGamingDiagnostics'
+        $null = [IO.Directory]::CreateDirectory($diagnostics)
+        $recent = @(Get-WinEvent -FilterHashtable @{
+                LogName = 'Microsoft-Windows-User Profile Service/Operational',
+                          'Microsoft-Windows-Winlogon/Operational'
+                StartTime = (Get-Date).AddMinutes(-5)
+            } -MaxEvents 12 -ErrorAction SilentlyContinue | ForEach-Object {
+                "$($_.ProviderName.Split('/')[-1]):$($_.Id):" +
+                (($_.Message -split "`r?`n")[0] -replace '[^\x20-\x7e]', '?')
+            }) -join '|'
+        [IO.File]::WriteAllText(
+            (Join-Path $diagnostics 'switch-error-minimal.txt'),
+            "elapsed=$([math]::Round($deadline.Elapsed.TotalSeconds,1)) owned=$owned " +
+            "targetHive=$targetLoaded sourceHive=$sourceLoaded console=$console " +
+            "startup=$startup gpsvc=$gpsvc events=$recent",
+            [Text.UTF8Encoding]::new($false))
+    } catch {}
     # Keep a bounded diagnostic receipt on the portable volume. The profile
     # volume is detached after a failed switch, so this is the only durable
     # place to retain the Windows logon evidence.

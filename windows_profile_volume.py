@@ -280,7 +280,7 @@ try {{
     Set-ItemProperty -LiteralPath $winlogon -Name AutoAdminLogon -Value '0'
     Set-ItemProperty -LiteralPath $winlogon -Name ForceAutoLogon -Value '0'
 }}
-"""], timeout=260)
+"""], timeout=380)
             except TimeoutError:
                 LOG.warning("Windows console switch timed out; using the verified reboot logon path")
                 return self._switch_console_reboot(
