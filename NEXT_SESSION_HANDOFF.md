@@ -1,5 +1,44 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-09 14:15 UTC` — startup blocker isolated to first portable-profile logon
+
+Latency code is committed and a new canary release `20261209T1350Z` is built and
+deployed to `warm01` (`/opt/cloudgaming-windows-all-current` -> `1350Z`). It
+carries `num-buffers=3`, NVENC VBV `150`, pacer at nominal CBR, live
+`FlushTrace()`, a 300 s console-switch loop, a 380 s switch wrapper, and a
+minimal `switch-error-minimal.txt` receipt on the portable volume.
+
+The MacBook CDP tunnel (`http://127.0.0.1:19222`) and a temporary QA login for
+dedicated account `158` are working. Every benchmark attempt still fails before
+the first video frame at the **Windows console switch**: the idle→customer
+switch either times out or reports "console owner was lost", and the reboot
+fallback loses QGA. Root cause narrowed to **auto-logon of a freshly seeded
+portable profile never completing**. The LSA seat secret enrolls correctly,
+and `Set-PortableSeatProfile.ps1 -Bind` seeds `P:\Profile\Windows` from
+`C:\Users\Default`, but `Default` is an *uninitialized* profile (~2.5 MB) and
+the Profile Service first-logon stalls under five-VM contention. The stable
+benchmark this morning worked because it used the owner's fully-initialized
+31 GB profile.
+
+The durable fix is a **pre-initialized, clean profile template**: initialize
+`C:\Users\pcg-client` once on the golden image (log in natively, then clean
+it), and make `Set-PortableSeatProfile.ps1 -Bind` robocopy that template
+instead of `C:\Users\Default`. No credentials, Steam tokens, personal data or
+session identifiers may be in the template. The timeout extension is
+diagnostic only and must not be treated as the solution.
+
+QA cleanup (revoke account 158 access) when testing is done:
+
+```sql
+DELETE FROM login_tokens WHERE account_id=158;
+UPDATE qa_session_entitlements SET disabled_at=now() WHERE account_id=158;
+```
+
+Stable rollback remains `/opt/cloudgaming-windows-all-20261208T1628Z`; the
+other 18 slots still run it (or `1124Z`). No latency number may be quoted yet:
+the A/B/C/D/E runs are blocked until a fresh account can pass the console
+switch.
+
 ## Update `2026-12-09 13:00 UTC` — latency attribution corrected; capture/encode is the bottleneck
 
 Independent review of the 1440p evidence found that the previous session
