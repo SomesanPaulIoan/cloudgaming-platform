@@ -1,5 +1,41 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-09 16:30 UTC` — startup fixed; first READY reached
+
+Fresh-account startup is now working end-to-end. A new golden image was built,
+verified and wired into `warm01` only:
+
+```text
+/var/lib/pcg-windows-catalog/assets/windows-win11pro-26300.9457-warminit-20261209T1535Z.qcow2
+SHA256 0980114fc972e5c7e9fde31729d60d5076bd6cde3ce120c40e3921ec2ee48726
+```
+
+It contains an initialized `C:\Users\pcg-client` profile (NTUSER.DAT and
+UsrClass.dat ~1.25 MB each) with the boot autologon state removed
+(`AutoAdminLogon=0`, `ForceAutoLogon=0`, no `DefaultUserName`, LSA
+`DefaultPassword` and seat secret cleared via `Initialize-GoldenProfile.ps1`).
+The original golden `windows-win11pro-26300.9457-242c709b.qcow2` is untouched;
+rollback is a warm01 config revert plus the software `1628Z` symlink.
+
+With the new golden and `Set-PortableSeatProfile.ps1` seeding the portable
+profile from the initialized native profile (accepting a partial robocopy when
+the hive arrived), session `a9feaab0` reached **READY**:
+`BOOTING_VM 16:19:19 → PREPARING_STREAM 16:20:11 → READY 16:20:45`. The
+console switch, portable-profile first logon, VDD attach, synthetic 2560x1440
+sender dispatch and browser media all succeeded.
+
+Remaining benchmark blocker (separate from streaming): the QA marker
+readback reported "A stable synthetic marker is unavailable" right after READY,
+so the 200-sample loop never started. The video path is live; this is the
+`qa-input-to-present.cjs` marker scan (canvas readback at a fixed region) or
+the pattern-app marker going stale. Next: confirm the pattern marker is being
+rendered/updated at 2560x1440 and re-run; then A/B/C/D/E with
+`gta-pipeline-timing.log`.
+
+QA account `158` token/entitlement remain active; revoke SQL is in the earlier
+handoff entry. Only `warm01` runs the new golden; the other 18 slots are on
+stable `1628Z`/`1124Z`.
+
 ## Update `2026-12-09 15:20 UTC` — startup fix must live in the golden image
 
 The console-switch stall is fully root-caused. Proof from live slots:
