@@ -2,6 +2,20 @@
 
 ## Update `2026-12-09 17:15 UTC` — baseline measured; num-buffers confirmed as the EOS bug
 
+Combined low-latency variant (E) is staged and deployed on `warm01` for a
+direct before/after test against baseline A (P50 167.5 ms):
+
+- NVENC CBR VBV `350 -> 150 kbit` (less encoder buffering).
+- Direct pacer `estimated-bitrate` at nominal CBR (`pacedKbps*1000`, was 800)
+  so webrtcbin does not start with a standing backlog.
+- Encoded `queue` `max-size-buffers 4 -> 2` (no leaky; backpressure propagates
+  to the raw queue whose `leaky=downstream` drops old pre-encode frames).
+
+`nvd3d11h264enc` confirmed via gst-inspect: `rc-mode cbr-ld-hq` is deprecated,
+`zerolatency=true` is already set, and `vbv-buffer-size` is the CBR HRD buffer.
+`num-buffers` on `d3d11screencapturesrc` is `GstBaseSrc` EOS-after-N and is
+removed; there is no WGC frame-pool property on the element.
+
 Five additional dedicated QA admin accounts are provisioned for the 5-account
 first/second-login validation at 20:00 (accounts 172–176, tokens and QA
 entitlements valid 8 h; their profile volumes are created on first checkout).
