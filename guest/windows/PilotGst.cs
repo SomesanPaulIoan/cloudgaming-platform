@@ -224,6 +224,7 @@ public sealed class PilotGst : IDisposable
     long highest = -1;
     long highestControl = -1;
     Packet packet, controls;
+    long lastTraceFlush;
     IntPtr pipeline, bus, channel, controlChannel;
     string endpoint;
     Timer leaseWatch;
@@ -987,6 +988,7 @@ public sealed class PilotGst : IDisposable
     public void PublishProof()
     {
         SampleBitrate();
+        FlushTrace();
         if (tracing && channelOpened && !reportedLatency)
         {
             reportedLatency = true;
@@ -1355,6 +1357,21 @@ public sealed class PilotGst : IDisposable
             if (frameTrace.Count == frameTraceCapacity) frameTrace.Dequeue();
             frameTrace.Enqueue(record);
         }
+    }
+
+    // Persist the in-memory trace periodically so an operator can pull it from
+    // the guest while the session is still live, before the session overlay is
+    // discarded by cleanup. Dispose() still writes the final authoritative copy.
+    void FlushTrace()
+    {
+        if (!tracing) return;
+        long now = Stopwatch.GetTimestamp();
+        if (Milliseconds(now - lastTraceFlush) < 5000) return;
+        lastTraceFlush = now;
+        string[] snapshot;
+        lock (frameTrace) { snapshot = frameTrace.ToArray(); }
+        try { File.WriteAllLines(Path.Combine(Path.GetTempPath(), "cloudgaming-gta-pipeline-timing.log"), snapshot); }
+        catch {}
     }
 
     public void WatchVisual(long sequence)
