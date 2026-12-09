@@ -46,6 +46,14 @@ Final order:
 7. eight-question FAQ;
 8. short final CTA and legal footer.
 
+Hero copy was finalized to:
+
+> **Gaming ultra-performant.**  
+> **Direct în browser.**
+
+with the three RTX models highlighted inline in the supporting copy and the
+free-hour eligibility conditions retained beneath the primary actions.
+
 The public catalogue continues to use only backend results filtered by
 `READY` and `commercial_authorized`. When available, titles are grouped into
 “Fără licență suplimentară” and “Cu licența ta personală”. Installed,
