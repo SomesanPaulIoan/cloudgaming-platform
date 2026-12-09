@@ -26,10 +26,11 @@ async function main() {
     try { await page.goto(origin + '/', {waitUntil: 'load', timeout: 45000}); break; }
     catch { await new Promise(r => setTimeout(r, 2000)); }
   }
-  const session = await page.evaluate(async ({duration, width, height}) => {
+  const session = await page.evaluate(async ({duration, width, height, rig, gpu}) => {
     const payload = {game_app_id: 3240220, duration_seconds: duration,
       request_id: crypto.randomUUID(),
       qa_pattern: true, qa_pattern_width: width, qa_pattern_height: height};
+    if (rig && gpu) Object.assign(payload, {rig, gpu});
     const post = async body => {
       const response = await fetch('/api/sessions', {method: 'POST',
         headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body)});
@@ -48,7 +49,8 @@ async function main() {
       throw new Error(`Session start failed: ${result.status} ${JSON.stringify(result.body)}`);
     }
     return result.body.id;
-  }, {duration: auth.session_seconds || 1800, width, height});
+  }, {duration: auth.session_seconds || 1800, width, height,
+      rig: auth.rig || null, gpu: auth.gpu || null});
   console.log('SESSION=' + session);
   // Keep the sender running for the operator to collect the pipeline trace.
   await new Promise(() => {});

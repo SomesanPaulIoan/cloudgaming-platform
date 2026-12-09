@@ -1,5 +1,30 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-09 21:58 UTC` — profile-drive fix deployed on warm01 canary
+
+The profile-drive lifecycle fix is committed (`1bb527d`) and deployed as a new
+canary release `/opt/cloudgaming-windows-all-20261209T2134Z`, wired to `warm01`
+only via `/etc/systemd/system/pcg-v2-windows-catalog@warm01.service.d/99-canary.conf`.
+The other 18 slots still run the previous release through the `current` symlink.
+Rollback: remove the drop-in and restart warm01.
+
+Validation so far (warm01): after a forced client kill (abrupt disconnect) and
+an API stop, the next session started cleanly — no `Profile drive letter is
+occupied` crash. The full 20-transition matrix is still required before rollout.
+
+Two cautions observed during validation:
+- The first deploy had a bug in the idempotent `attach()` (QEMU returns
+  `"Failed to find node ..."`, which is NOT matched by `"not found"`); fixed in
+  `2134Z` by also matching `"failed to find node"`.
+- After the worker crash-loop re-created the VM several times, two consecutive
+  sessions now fail with `Synthetic Windows sender exited before the first
+  frame` (cleanup is still clean). This is a guest-side sender failure, likely
+  from the churned VM; it needs a clean full re-warm or VM recreation before the
+  next validation round. It is separate from the profile-drive fix.
+
+QA auth: owner QA admin account 158 entitlement renewed and a fresh login token
+is in `runtime/qa-auth-current.json` (gitignored). Revoke after testing.
+
 ## Update `2026-12-09 21:20 UTC` — WAN re-measured; DataChannel tail is network, not platform
 
 MacBook WAN 1440p60 (CDP restored, fresh QA token, 200/200 valid):

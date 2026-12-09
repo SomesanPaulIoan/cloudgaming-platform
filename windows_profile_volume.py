@@ -91,7 +91,8 @@ class WindowsProfileVolume:
         try:
             self.qmp(self.qmp_path, "blockdev-del", {"node-name": self.node})
         except RuntimeError as error:
-            if "not found" not in str(error).lower():
+            message = str(error).lower()
+            if "not found" not in message and "failed to find node" not in message:
                 raise
         self.qmp(self.qmp_path, "blockdev-add", {
             "driver": "qcow2", "node-name": self.node, "backing": None,
@@ -653,9 +654,10 @@ if (!(Get-Disk -Number $disk.Number).IsOffline) {{ throw 'Profile disk is still 
                 self.qmp(self.qmp_path, "blockdev-del", {"node-name": self.node})
                 return
             except RuntimeError as error:
-                if "not found" in str(error).lower():
+                message = str(error).lower()
+                if "not found" in message or "failed to find node" in message:
                     return
-                if "in use" not in str(error).lower():
+                if "in use" not in message:
                     raise
                 sleep(0.25)
         raise TimeoutError("QEMU still retains the profile disk after eject")
