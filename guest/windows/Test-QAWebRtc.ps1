@@ -640,6 +640,10 @@ try {
                 !(Test-CustomerSteamAgreementWindow $handle $target.Title)) {
                 throw 'Steam no longer reports an active Enhanced agreement.'
             }
+            if ($CustomerPhase -eq 'auth' -and $target.Login -and
+                !(Test-CustomerSteamLoginWindow)) {
+                throw 'Steam login surface ended; waiting for the official game launch.'
+            }
             if ($PilotDxgi -and [QAGtaWindow]::MonitorFromWindow($handle, 0) -ne $monitor) {
                 throw 'GTA left the dedicated DXGI monitor.'
             }

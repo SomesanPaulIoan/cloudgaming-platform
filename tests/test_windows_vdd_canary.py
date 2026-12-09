@@ -118,7 +118,7 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
             worker,
         )
 
-    def test_gta_auth_surface_is_fail_closed_and_keyboard_only(self):
+    def test_gta_auth_surface_is_fail_closed_with_scoped_pointer(self):
         capture = Path("guest/windows/Get-CustomerStreamWindow.ps1").read_text()
         input_controller = Path("guest/windows/Run-QAPilotInput.ps1").read_text()
         sender = Path("windows_sender.py").read_text()
@@ -127,8 +127,14 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("ActiveUser -eq 0", capture)
         self.assertIn("Login = $login", capture)
         self.assertIn("$loginInteractive = $CustomerPhase -eq 'auth'", input_controller)
+        self.assertIn("(Test-CustomerSteamLoginWindow)", input_controller)
         self.assertIn("$authKeyboardOnly = $CustomerPhase -eq 'auth'", input_controller)
         self.assertIn("$agreementKeyboardOnly", input_controller)
+        self.assertIn("$agreementInteractive", input_controller)
+        self.assertIn("$authPointerSafe", input_controller)
+        self.assertIn("$state.absolute.x -ge 1800", input_controller)
+        self.assertIn("$state.absolute.y -ge 1800", input_controller)
+        self.assertIn("$state.authClick -and $authPointerSafe", input_controller)
         self.assertIn("$gst.WaitForInput(2)", input_controller)
         self.assertIn("@(17,18,91,92)", input_controller)
         self.assertIn("if ($authShortcutBlocked) { continue }", input_controller)
@@ -137,6 +143,8 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("($SyntheticPattern -or [QAPilotInput]::Foreground", input_controller)
         self.assertIn("($CustomerPhase -eq 'game' -or $SyntheticPattern)", input_controller)
         self.assertIn("Test-CustomerSteamAgreementWindow", input_controller)
+        self.assertIn("Steam login surface ended", Path(
+            "guest/windows/Test-QAWebRtc.ps1").read_text())
         self.assertIn("Steam no longer reports an active Enhanced agreement", Path(
             "guest/windows/Test-QAWebRtc.ps1").read_text())
         self.assertIn("def wait_for_gta_content", sender)
@@ -145,6 +153,17 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertNotIn("result = sender.launch_gta_executable()", sender)
         self.assertNotIn("-nobattleye", sender)
         self.assertNotIn("-nobattleye", Path("guest/windows/Start-QAGame.ps1").read_text())
+
+    def test_direct_webrtc_negotiates_before_static_wgc_frame(self):
+        pilot = Path("guest/windows/PilotGst.cs").read_text()
+        negotiate = pilot[
+            pilot.index("void NegotiateDirect()"):
+            pilot.index("static bool AcceptsDirectAudio")]
+        self.assertIn("SetDirectRtpCaps(peer, \"sink_0\", DirectVideoCaps())", negotiate)
+        self.assertIn("gst_pad_set_caps(pad, caps)", pilot)
+        self.assertIn("Do not make ICE/SDP wait for the", pilot)
+        self.assertIn("encoding-name=H264", pilot)
+        self.assertIn("rtcp-fb-transport-cc=(boolean)true", pilot)
 
     def test_software_input_to_present_pattern_has_verified_marker(self):
         executable = Path("guest/windows/QAPatternSwapchain.exe")

@@ -220,15 +220,18 @@ try {
     }
     while (!$game.HasExited -and (!$stopRequested -or !$stopRequested.WaitOne(0))) {
         $game.Refresh()
-        # The real Steam login dialog supports its native pointer workflow.
-        # It is accepted only while ActiveUser=0; after login the title/state
-        # changes and this generation fails closed. Consent remains
-        # keyboard-only until its modal bounds can be enforced safely.
-        $loginInteractive = $CustomerPhase -eq 'auth' -and [bool]$target.Login
-        $authKeyboardOnly = $CustomerPhase -eq 'auth' -and !$loginInteractive
+        # Official Steam login and consent dialogs support their native pointer
+        # workflow. Login is accepted only while ActiveUser=0. The GTA EULA can
+        # occupy the Steam window, so pointer input is restricted to its
+        # centered modal and revalidated immediately before every click.
+        # Re-evaluate Steam's account state for every input packet. Login
+        # surface authorization must end immediately after authentication;
+        # the sender then observes and launches the official game surface.
+        $loginInteractive = $CustomerPhase -eq 'auth' -and [bool]$target.Login -and
+            (Test-CustomerSteamLoginWindow)
+        $agreementInteractive = $CustomerPhase -eq 'auth' -and [bool]$target.Agreement
+        $authKeyboardOnly = $CustomerPhase -eq 'auth' -and !$loginInteractive -and !$agreementInteractive
         $agreementKeyboardOnly = $CustomerPhase -eq 'auth' -and [bool]$target.Agreement
-        $authShortcutBlocked = $authKeyboardOnly -and
-            @($state.keys | Where-Object {$_ -in @(17,18,91,92)}).Count -gt 0
         if ($GameOnlyWindow) {
             $validWindow = if ($CustomerPhase -eq 'auth') {
                 [QAPilotInput]::WindowVisible($handle,$game.Id) -and
@@ -328,6 +331,19 @@ try {
             if ($state.keys.Count -gt 0 -and (!$gst -or !$packet.Motion)) { $keyPackets++ }
             if ($state.dx -or $state.dy) { $motionPackets++ }
         }
+        $authShortcutBlocked = $authKeyboardOnly -and
+            @($state.keys | Where-Object {$_ -in @(17,18,91,92)}).Count -gt 0
+        $authPointerSafe = $false
+        if ($CustomerPhase -eq 'auth' -and $state.seq -ge 0 -and $state.absolute) {
+            $authPointerSafe = if ($target.Login) {
+                $true
+            } else {
+                # The reviewed GTA EULA occupies the centered modal; Steam's
+                # library, store and settings stay outside this input area.
+                $state.absolute.x -ge 1800 -and $state.absolute.x -le 8200 -and
+                    $state.absolute.y -ge 1800 -and $state.absolute.y -le 8200
+            }
+        }
         if (!$GameOnlyWindow -and $state.seq -ge 0 -and !$activationRequested) {
             $activationRequested = $true
             if (![QAPilotInput]::Foreground($handle,$game.Id)) {
@@ -421,13 +437,15 @@ try {
                     $pointerSafe = if ($authKeyboardOnly) {
                         $false
                     } elseif ($state.absolute) {
-                        if ($state.authClick) {
+                        if ($state.authClick -and $authPointerSafe) {
                             $sent = (!$target.Agreement -or (Test-CustomerSteamAgreement)) -and
                                 [QAPilotInput]::ClickClient($handle,$game.Id,$state.absolute.x,$state.absolute.y)
                             if ($sent) { $accepted++ }
                             $sent
-                        } else {
+                        } elseif ($authPointerSafe) {
                             [QAPilotInput]::PointerAtClientPosition($handle,$game.Id,$state.absolute.x,$state.absolute.y)
+                        } else {
+                            $false
                         }
                     } else {
                         $CustomerPhase -ne 'auth' -or [QAPilotInput]::PointerInClient($handle,$game.Id,0,0)

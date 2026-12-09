@@ -107,6 +107,8 @@ public sealed class PilotGst : IDisposable
     [DllImport("kernel32.dll")] static extern bool GetProcessTimes(
         IntPtr process, out long created, out long exited, out long kernel, out long user);
     [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_pad_get_current_caps(IntPtr pad);
+    [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_caps_from_string(string caps);
+    [DllImport(Gst, CallingConvention=C)] static extern int gst_pad_set_caps(IntPtr pad, IntPtr caps);
     [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_promise_new();
     [DllImport(Gst, CallingConvention=C)] static extern int gst_promise_wait(IntPtr promise);
     [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_promise_get_reply(IntPtr promise);
@@ -509,12 +511,19 @@ public sealed class PilotGst : IDisposable
         IntPtr peer = gst_bin_get_by_name(pipeline, "direct_sender");
         try
         {
+            // Official dialogs can be static. Do not make ICE/SDP wait for the
+            // first WGC frame; pin the reviewed RTP caps and negotiate before
+            // media starts flowing.
+            if (!SetDirectRtpCaps(peer, "sink_0", DirectVideoCaps()))
+                throw new InvalidOperationException("Direct video RTP caps were rejected.");
             WaitForDirectCaps(peer, "sink_0");
             IntPtr audioPad = gst_element_get_static_pad(peer, "sink_1");
             bool hasAudio = audioPad != IntPtr.Zero;
             if (hasAudio)
             {
                 g_object_unref(audioPad);
+                if (!SetDirectRtpCaps(peer, "sink_1", DirectAudioCaps()))
+                    throw new InvalidOperationException("Direct audio RTP caps were rejected.");
                 WaitForDirectCaps(peer, "sink_1");
             }
             AddConsumer(IntPtr.Zero, IntPtr.Zero, peer, IntPtr.Zero);
@@ -596,6 +605,37 @@ public sealed class PilotGst : IDisposable
             return fields.Length >= 4 && UInt32.TryParse(fields[1], out port) && port > 0;
         }
         return false;
+    }
+
+    string DirectVideoCaps()
+    {
+        string caps = "application/x-rtp,media=video,encoding-name=H264,clock-rate=90000," +
+            "payload=96,rtcp-fb-transport-cc=(boolean)true";
+        if (playoutMaxMs > 0)
+            caps += ",extmap-3=(string)" + PlayoutUri;
+        return caps;
+    }
+
+    string DirectAudioCaps()
+    {
+        string caps = "application/x-rtp,media=audio,encoding-name=OPUS,clock-rate=48000,payload=111";
+        if (playoutMaxMs > 0)
+            caps += ",extmap-3=(string)" + PlayoutUri;
+        return caps;
+    }
+
+    static bool SetDirectRtpCaps(IntPtr peer, string name, string value)
+    {
+        IntPtr pad = gst_element_get_static_pad(peer, name);
+        if (pad == IntPtr.Zero) return false;
+        try
+        {
+            IntPtr caps = gst_caps_from_string(value);
+            if (caps == IntPtr.Zero) return false;
+            try { return gst_pad_set_caps(pad, caps) != 0; }
+            finally { gst_mini_object_unref(caps); }
+        }
+        finally { g_object_unref(pad); }
     }
 
     void WaitForDirectCaps(IntPtr peer, string name)
