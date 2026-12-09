@@ -1,5 +1,48 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-09 17:15 UTC` — baseline measured; num-buffers confirmed as the EOS bug
+
+The first clean MacBook 1440p measurement is in (baseline A, no speculative
+media changes):
+
+| Metric | Result |
+|---|---:|
+| Input-to-present P50/P95/P99 | `167.5 / 273.5 / 322.8 ms` |
+| min / max | `118.3 / 367.2 ms` |
+| Valid / expired | `200 / 0` |
+| RTT | `21 ms` |
+| Decode P50 | `2.5 ms` |
+| Jitter buffer | `17.4 ms` |
+| Packet loss / dropped / freeze | `0 / 0 / 0` |
+| Frame pacing P50 | `16.9 ms` |
+
+Evidence: `docs/evidence/input-to-present-baseline-A-20261209T1645Z-1440p/`.
+This reproduces the historical `170.3 ms` P50, so the benchmark path is
+reproducible. `inputSendToVideoReceiveMs` P50 is `132 ms`; subtracting the
+known stages still leaves ~90-100 ms in capture + conversion + NVENC +
+packetization, which the fixed per-stage trace will now confirm directly.
+
+`num-buffers=3` was confirmed via `gst-inspect-1.0 d3d11screencapturesrc`:
+"Number of buffers to output before sending EOS (-1 = unlimited)". It was the
+cause of the frozen stream after three frames and is removed. The element has
+no WGC frame-pool property; buffering is controlled by the downstream
+`queue` elements, WGC `MinUpdateInterval` (4 ms), NVENC VBV and the GCC pacer.
+
+Startup waterfall (warm prep is now at target):
+
+```text
+Warm synthetic lease: network 0.01s, profile 4.34s, console 10.18s,
+                      guest 4.96s, total 19.50s
+sender dispatched -> first browser frame: ~20-23s
+```
+
+The console switch that previously timed out at 260 s is now ~10 s. A LAN
+stream-continuity probe (`scripts/qa-stream-continuity.cjs`) was added but the
+host's own Cloudflare egress is intermittently broken (IPv6 flake), so
+continuity checks should run from the MacBook browser or after fixing host
+egress. Next: A/B/C/D/E on the MacBook with `gta-pipeline-timing.log`, then
+5-account profile validation + A→B→A isolation.
+
 ## Update `2026-12-09 16:30 UTC` — startup fixed; first READY reached
 
 Fresh-account startup is now working end-to-end. A new golden image was built,
