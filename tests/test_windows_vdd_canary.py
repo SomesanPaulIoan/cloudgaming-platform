@@ -149,8 +149,7 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
             "guest/windows/Test-QAWebRtc.ps1").read_text())
         self.assertIn("[QAPilotInput]::WindowTitle($handle) -ceq $target.Title", Path(
             "guest/windows/Test-QAWebRtc.ps1").read_text())
-        self.assertIn("CloudGaming WebRTC $direction UDP", Path(
-            "guest/windows/Test-QAWebRtc.ps1").read_text())
+        self.assertIn("ensure_webrtc_firewall", Path("windows_sender.py").read_text())
         self.assertIn("Steam no longer reports an active Enhanced agreement", Path(
             "guest/windows/Test-QAWebRtc.ps1").read_text())
         self.assertIn("def wait_for_gta_content", sender)

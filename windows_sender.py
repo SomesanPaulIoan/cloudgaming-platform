@@ -1231,6 +1231,7 @@ Add-Content -LiteralPath (Join-Path $env:ProgramData 'CloudGamingV2\mount-timing
             args += " -UseWindowAdapter"
         if self.ice_port_range:
             args += f' -IceMinPort {self.ice_port_range[0]} -IceMaxPort {self.ice_port_range[1]}'
+            self.ensure_webrtc_firewall(self.ice_port_range)
         if sender_turn is not None:
             if (not isinstance(sender_turn, str)
                     or not re.fullmatch(r"turn://[^'\"\s]+@[0-9a-fA-F.:\[\]]+:[0-9]{1,5}", sender_turn)):
@@ -1276,6 +1277,8 @@ $media = Get-Process -Id $id -ErrorAction Stop
                 or any(type(port) is not int or not 1024 <= port <= 65535
                        for port in ice_port_range)):
             raise ValueError("Invalid synthetic pattern ICE port range")
+        if ice_port_range is not None:
+            self.ensure_webrtc_firewall(ice_port_range)
         names = ("Show-QADirect3D.ps1", "Test-QAWebRtc.ps1",
                  "Test-QAGraphics.ps1", "Run-QAPilotInput.ps1",
                  "PilotGst.cs", "QAPilotSendInput.cs", "CustomerConsole.cs",
@@ -1305,6 +1308,30 @@ $media = Get-Process -Id $id -ErrorAction Stop
             raise RuntimeError("Unverified synthetic sender process identity")
         self.runtime.windows_sender_process = tuple(map(int, result.split(":")))
         return True
+
+    def ensure_webrtc_firewall(self, port_range):
+        """Allow the exact WebRTC UDP port without exposing a firewall prompt."""
+        start, end = port_range
+        local_port = str(start) if start == end else f"{start}-{end}"
+        rule_suffix = local_port.replace("-", "_")
+        command = rf"""
+$program = '{POWERSHELL}'
+foreach ($direction in @('Inbound','Outbound')) {{
+    $name = 'CloudGaming WebRTC ' + $direction + ' UDP {rule_suffix}'
+    if (!(Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue)) {{
+        New-NetFirewallRule -DisplayName $name -Direction $direction `
+            -Program $program -Protocol UDP -LocalPort '{local_port}' `
+            -Action Allow -Profile Any | Out-Null
+    }}
+}}
+'FIREWALL_READY'
+"""
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            result = powershell(send, [
+                "-NoProfile", "-NonInteractive", "-Command", command,
+            ], timeout=45)
+        if result != "FIREWALL_READY":
+            raise RuntimeError("Could not preauthorize the WebRTC UDP port")
 
     def process_check(self, action, *, timeout=25, boot_timeout=20):
         process = getattr(self.runtime, "windows_sender_process", None)

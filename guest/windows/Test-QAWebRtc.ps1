@@ -78,19 +78,6 @@ if (($IceMinPort -eq 0) -ne ($IceMaxPort -eq 0) -or
     ($IceMinPort -ne 0 -and ($IceMinPort -lt 1024 -or $IceMinPort -gt $IceMaxPort))) {
     throw 'Invalid WebRTC UDP port range.'
 }
-if ($IceMinPort -gt 0) {
-    # Pre-authorize only PowerShell's exact WebRTC UDP port. Without this,
-    # Windows can display a firewall prompt inside the customer stream.
-    $program = Join-Path $PSHOME 'powershell.exe'
-    foreach ($direction in @('Inbound', 'Outbound')) {
-        $name = "CloudGaming WebRTC $direction UDP $IceMinPort"
-        if (!(Get-NetFirewallRule -DisplayName $name -ErrorAction SilentlyContinue)) {
-            New-NetFirewallRule -DisplayName $name -Direction $direction `
-                -Program $program -Protocol UDP -LocalPort $IceMinPort `
-                -Action Allow -Profile Any | Out-Null
-        }
-    }
-}
 if (($PilotWidth -eq 1920 -and $PilotHeight -ne 1080) -or
     ($PilotWidth -eq 2560 -and $PilotHeight -ne 1440)) {
     throw 'Unsupported customer display resolution.'
