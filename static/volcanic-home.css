@@ -236,8 +236,10 @@
   .cg2027-home .cg-primary-nav {justify-content:space-between}
   .cg2027-home .cg-nav-links {margin-inline:auto}
   .cg2027-home .hero-2027-layout {isolation:isolate;min-height:clamp(433px,33vw,568px);padding:50px 0 36px}
-  .cg2027-home .hero-browser-stage,.cg2027-home .device-stage {position:absolute;left:50%;bottom:-18px;width:min(100vw,1830px);max-width:none;transform:translateX(-50%);margin:0;z-index:-1;pointer-events:none}
-  .cg2027-home .hero-browser-stage img,.cg2027-home .device-stage img {mask-image:none}
+  .cg2027-home .hero-browser-stage,.cg2027-home .device-stage {position:absolute;left:50%;bottom:-18px;width:min(100vw,1980px);max-width:none;transform:translateX(-50%);margin:0;z-index:-1;pointer-events:none}
+  .cg2027-home .hero-browser-stage img,.cg2027-home .device-stage img {
+    mask-image:linear-gradient(to bottom,transparent,#000 12%,#000 92%,transparent);
+  }
   .cg2027-home .hero-browser-stage::before,.cg2027-home .hero-2027-grid {display:none}
   .cg2027-home .hero-2027 {background:radial-gradient(ellipse at 73% 65%,#25370f,transparent 50%),radial-gradient(ellipse at 28% 80%,#182111,transparent 58%),var(--night)}
   .cg2027-home .advantage-2027 {padding:76px 0}
@@ -265,4 +267,10 @@
 }
 @media(max-width:389px){
   .cg2027-home .hero-2027-copy h1.hero-title-lines {font-size:clamp(22px,calc(9vw - 5px),29px)}
+}
+
+@media(min-width:1981px){
+  .cg2027-home .hero-browser-stage picture,.cg2027-home .device-stage picture {
+    display:block;mask-image:linear-gradient(to right,transparent,#000 6%,#000 94%,transparent)
+  }
 }
