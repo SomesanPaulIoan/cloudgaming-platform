@@ -215,7 +215,7 @@ async function main() {
   }
 }
 
-main().catch(error => {
+main().then(() => process.exit(0)).catch(error => {
   console.error(error.stack || error);
   process.exit(1);
 });
