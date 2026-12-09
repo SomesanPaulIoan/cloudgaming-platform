@@ -402,7 +402,13 @@ public static class QAGtaWindow {
 if ($PatternWindowPid) {
     $window = Get-Process -Id $PatternWindowPid
     $handle = if ($CustomerPhase) { $target.Handle } else { $window.MainWindowHandle }
-    $approved = if ($CustomerPhase) { [QAPilotInput]::GameWindowActive($handle, $window.Id) } elseif ($GtaEnhanced) { [QAGameImage]::Path($window.Id) -eq $game } elseif ($Direct3DPattern) {
+    $approved = if ($CustomerPhase) {
+        # Consent/login CEF windows can lose exact foreground ownership during
+        # the native 1440p refit. The observer already pinned this HWND; input
+        # revalidates and focuses it again for every event.
+        [QAPilotInput]::WindowVisible($handle, $window.Id) -and
+            [QAPilotInput]::WindowTitle($handle) -ceq $target.Title
+    } elseif ($GtaEnhanced) { [QAGameImage]::Path($window.Id) -eq $game } elseif ($Direct3DPattern) {
         $window.Path -eq $patternExe -and $window.MainWindowTitle -match 'Direct3D|D3D11'
     } else { $window.MainWindowTitle -eq 'CloudGaming WGC test pattern' }
     if (-not $approved -or

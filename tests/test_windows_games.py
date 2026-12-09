@@ -253,7 +253,7 @@ class WindowsGameCatalogTests(TestCase):
             sender,
         )
         self.assertIn("[QAPilotInput]::TryFocusVerifiedWindow($handle, $process.Id)", window)
-        self.assertIn("auth_grace = 600 if sender.app_id in (230410, 2357570)", sender)
+        self.assertIn("auth_grace = 600 if sender.app_id in (3240220, 230410, 2357570)", sender)
         self.assertIn(
             "$firewall = & '{SCRIPTS}\\Prepare-GameFirewall.ps1' -AppId {self.app_id}",
             sender,
