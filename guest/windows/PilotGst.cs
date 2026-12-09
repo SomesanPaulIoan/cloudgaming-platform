@@ -622,7 +622,8 @@ public sealed class PilotGst : IDisposable
     {
         string caps = "application/x-rtp,media=video,encoding-name=H264,clock-rate=90000," +
             "payload=96,rtcp-fb-transport-cc=(boolean)true," +
-            "ssrc=(uint)" + directVideoSsrc;
+            "ssrc=(uint)" + directVideoSsrc +
+            ",extmap-1=(string)" + TwccUri;
         if (playoutMaxMs > 0)
             caps += ",extmap-3=(string)" + PlayoutUri;
         return caps;
@@ -631,6 +632,7 @@ public sealed class PilotGst : IDisposable
     string DirectAudioCaps()
     {
         string caps = "application/x-rtp,media=audio,encoding-name=OPUS,clock-rate=48000,payload=111";
+        caps += ",extmap-1=(string)" + TwccUri;
         if (playoutMaxMs > 0)
             caps += ",extmap-3=(string)" + PlayoutUri;
         return caps;

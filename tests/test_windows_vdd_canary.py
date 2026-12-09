@@ -174,6 +174,7 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("rtcp-fb-transport-cc=(boolean)true", pilot)
         self.assertIn('SetUIntProperty(pay, "ssrc", directVideoSsrc', pilot)
         self.assertIn('"ssrc=(uint)" + directVideoSsrc', pilot)
+        self.assertIn('",extmap-1=(string)" + TwccUri', pilot)
         self.assertIn("candidate=", pilot)
 
     def test_software_input_to_present_pattern_has_verified_marker(self):
