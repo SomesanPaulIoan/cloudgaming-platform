@@ -368,7 +368,9 @@ async function main() {
   page.on('pageerror', error => console.error('Page error:', error.message));
   let session = null;
   try {
-    await page.goto(origin + '/', {waitUntil: 'load', timeout: 30000});
+    // The redesigned homepage can be heavy; the session API only needs the
+    // secure origin to be loaded, not every image/script.
+    await page.goto(origin + '/', {waitUntil: 'domcontentloaded', timeout: 60000});
     const clientCapabilities = await capabilityProbe(page);
     if (!clientCapabilities.rvfc) throw new Error('requestVideoFrameCallback is unavailable');
 
