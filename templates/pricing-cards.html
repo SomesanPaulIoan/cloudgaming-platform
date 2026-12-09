@@ -3,7 +3,7 @@
 {% macro lei(bani) -%}{{ ('%.2f'|format(bani / 100)).replace('.00','').replace('.',',') }}{%- endmacro %}
 <section class="founder-pack{% if not founder_data.enabled or founder_data.available < 1 %} founder-pack-closed{% endif %}" aria-labelledby="founder-title"
          data-founder-offer data-founder-available="{{ founder_data.available }}">
-  <div class="founder-glow" aria-hidden="true"></div>
+  {% if not cinematic_pricing %}<div class="founder-glow" aria-hidden="true"></div>{% endif %}
   <div class="founder-copy">
     <p class="founder-label">{% if cinematic_pricing %}{{ outline('crown') }}{% else %}<span aria-hidden="true">✦</span>{% endif %} FOUNDER PACK · OFERTĂ DE LANSARE</p>
     <h3 id="founder-title">Fă parte dintre primii {{ founder_limit }}.</h3>
