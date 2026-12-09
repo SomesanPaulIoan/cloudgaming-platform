@@ -1213,9 +1213,11 @@ Add-Content -LiteralPath (Join-Path $env:ProgramData 'CloudGamingV2\mount-timing
         media = (cs2_media_profile() if self.app_id == 730 and phase == "game"
                  else {**gta_media_profile(), "PCG_CS2_SEPARATE_AUDIO_SYNC": 0})
         duration = 14700 if phase == "game" else 750
+        synthetic_dxgi = os.environ.get("PCG_QA_SYNTHETIC_DXGI") == "1" and self.app_id == 3240220
         args = (f'-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned -File "{SCRIPTS}\\Test-QAWebRtc.ps1" '
                 f'-Endpoint {endpoint} -GtaEnhanced -CustomerPhase {phase} -CustomerAppId {self.app_id} -PilotGameOnly '
-                f'-PilotDirectSender -PilotDataChannel -PilotLowDelay -PilotTrace -PilotStun {track} '
+                f'-PilotDirectSender -PilotDataChannel -PilotLowDelay -PilotTrace -PilotStun '
+                f'{"-SyntheticDxgi " if synthetic_dxgi else ""}{track} '
                 f'-PilotVideoKbps {media["PCG_CS2_VIDEO_KBPS"]} '
                 f'-PilotFecPercent {media["PCG_CS2_VIDEO_FEC_PERCENT"]} '
                 f'-PilotAudioKbps {media["PCG_CS2_AUDIO_KBPS"]} '

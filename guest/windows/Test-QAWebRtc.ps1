@@ -7,6 +7,7 @@ param(
     [ValidateRange(0,2147483647)][int]$PatternWindowPid = 0,
     [switch]$Direct3DPattern,
     [switch]$SyntheticPattern,
+    [switch]$SyntheticDxgi,
     [switch]$SyntheticDirectSource,
     [switch]$GtaEnhanced,
     [ValidateSet('auth','game')][string]$CustomerPhase,
@@ -434,11 +435,23 @@ public static class QAGtaWindow {
         $capture = @('capture-api=wgc',"adapter=$AdapterIndex",
             "monitor-handle=$($monitor.ToInt64())",'show-cursor=true')
     } elseif ($SyntheticPattern) {
-        # Capture the composited full monitor through the patched WGC plugin.
-        # MinUpdateInterval is set to 4 ms in the reviewed plugin build.
-        $capture = @('capture-api=wgc',
-            "window-handle=$($handle.ToInt64())",'window-capture-mode=client',
-            'show-cursor=true')
+        if ($SyntheticDxgi) {
+            # DXGI desktop duplication of the session's virtual monitor; the
+            # pattern window fills that monitor, so the full-screen duplicate is
+            # the authorized pattern surface (no Windows desktop is exposed).
+            $monitor = [QAGtaWindow]::MonitorFromWindow($handle, 0)
+            if ($monitor -eq [IntPtr]::Zero) {
+                throw 'The synthetic pattern is not attached to the virtual monitor.'
+            }
+            $capture = @('capture-api=dxgi',
+                "monitor-handle=$($monitor.ToInt64())",'show-cursor=true')
+        } else {
+            # Capture the composited full monitor through the patched WGC plugin.
+            # MinUpdateInterval is set to 4 ms in the reviewed plugin build.
+            $capture = @('capture-api=wgc',
+                "window-handle=$($handle.ToInt64())",'window-capture-mode=client',
+                'show-cursor=true')
+        }
     } else {
         $capture = @('capture-api=wgc',"adapter=$AdapterIndex",
             "window-handle=$($handle.ToInt64())")
