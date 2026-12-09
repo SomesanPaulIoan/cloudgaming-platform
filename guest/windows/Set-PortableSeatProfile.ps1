@@ -39,16 +39,31 @@ if ($Action -eq 'Bind') {
         }
     }
     else {
-        $default = Join-Path (Join-Path $env:SystemDrive 'Users') 'Default'
-        $defaultProfile = Get-Item -LiteralPath $default -Force
-        if (!$defaultProfile.PSIsContainer -or ($defaultProfile.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
-                !(Test-Path -LiteralPath (Join-Path $default 'NTUSER.DAT') -PathType Leaf)) {
-            throw 'Windows default profile is unavailable'
+        # Seed the portable profile from the seat's already-initialized native
+        # profile when it exists. A raw C:\Users\Default copy has never been
+        # through User Profile Service first-logon, and that first logon on the
+        # P: volume stalls the console switch. The initialized native profile
+        # (created once by Initialize-QACustomerProfile.ps1) carries NTUSER.DAT,
+        # UsrClass.dat and a ready AppData tree so the portable logon completes
+        # in seconds. Default remains a fallback only for the golden-image
+        # bootstrap that precedes the one-time native initialization.
+        $native = Join-Path (Join-Path $env:SystemDrive 'Users') $SeatUser
+        $nativeUsrClass = Join-Path $native 'AppData\Local\Microsoft\Windows\UsrClass.dat'
+        if ((Test-Path -LiteralPath (Join-Path $native 'NTUSER.DAT') -PathType Leaf) -and
+                (Test-Path -LiteralPath $nativeUsrClass -PathType Leaf)) {
+            $seedSource = $native
+        } else {
+            $seedSource = Join-Path (Join-Path $env:SystemDrive 'Users') 'Default'
+        }
+        $sourceProfile = Get-Item -LiteralPath $seedSource -Force
+        if (!$sourceProfile.PSIsContainer -or ($sourceProfile.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+                !(Test-Path -LiteralPath (Join-Path $seedSource 'NTUSER.DAT') -PathType Leaf)) {
+            throw 'Windows profile seed is unavailable'
         }
         $seed = Join-Path $parent.FullName ('.windows-seed-' + [Guid]::NewGuid().ToString('N'))
         $null = [IO.Directory]::CreateDirectory($seed)
         try {
-            & robocopy.exe $default $seed /E /COPY:DAT /DCOPY:DA /XJ /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
+            & robocopy.exe $seedSource $seed /E /COPY:DAT /DCOPY:DA /XJ /R:1 /W:1 /NFL /NDL /NJH /NJS | Out-Null
             if ($LASTEXITCODE -ge 8 -or !(Test-Path -LiteralPath (Join-Path $seed 'NTUSER.DAT') -PathType Leaf)) {
                 throw 'Could not initialize the portable Windows profile'
             }

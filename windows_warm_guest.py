@@ -8,7 +8,7 @@ from uuid import UUID, uuid4
 
 from windows_interactive import SCRIPTS, WindowsInteractiveSeat
 from windows_lease_network import GUEST_SAVE_ENDPOINT
-from windows_save_qga import WindowsSaveQga, ready_agent
+from windows_save_qga import WindowsSaveQga, powershell, ready_agent
 from windows_sender import WindowsSender
 from windows_worker import WindowsGameCloseTimeout
 from windows_games import STANDARD_CATALOG_APP_IDS
@@ -152,11 +152,30 @@ if ((Test-Path -LiteralPath '{marker}' -PathType Leaf) -and
             raise RuntimeError("Guest prewarm belongs to another Windows seat")
         sender.install_capture_scripts(story_mode=True)
         self._ensure_customer_tasks(sender)
+        self._initialize_customer_profile(sender)
         if gta_prerequisites:
             if sender.app_id != 3240220 or sender.app_id not in self.games:
                 raise RuntimeError("GTA prewarm requires the reviewed GTA library")
             sender.prepare_gta_prerequisites()
             self.runtime.gta_prerequisites_ready = True
+
+    def _initialize_customer_profile(self, sender):
+        """Log the seat in once natively so its portable profile can be seeded
+        from an initialized tree instead of the raw C:\\Users\\Default copy that
+        makes the first portable logon stall during the console switch."""
+        name = "Initialize-QACustomerProfile.ps1"
+        script = Path(__file__).with_name("guest") / "windows" / name
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            WindowsSaveQga._write(send, SCRIPTS / name, script.read_bytes())
+            command = (f"try {{ & '{SCRIPTS / name}' -SeatUser '{self.username_value}' "
+                       f"-IdleUser 'pcg-idle' }} "
+                       f"catch {{ 'PROFILE_INIT_ERROR: ' + $_.Exception.Message }}")
+            result = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                                       "RemoteSigned", "-Command", command], timeout=200)
+        if result.startswith("PROFILE_INIT_ERROR: "):
+            raise RuntimeError(result)
+        if result not in ("CUSTOMER_PROFILE_INITIALIZED", "CUSTOMER_PROFILE_ALREADY_INITIALIZED"):
+            raise RuntimeError("The Windows seat profile prewarm did not confirm")
 
     def prepare_pattern(self, session, account, username, app_id, ice_port_range=None):
         """Prepare a limited profile for the generated dynamic-pattern sender."""
