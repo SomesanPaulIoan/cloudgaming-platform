@@ -1,0 +1,184 @@
+{
+  "section": {
+    "x": 0,
+    "y": 0.42,
+    "w": 1672,
+    "h": 941,
+    "bottom": 941.42
+  },
+  "container": {
+    "x": 80,
+    "y": 65.42,
+    "w": 1512,
+    "h": 805.52,
+    "bottom": 870.94
+  },
+  "header": {
+    "x": 80,
+    "y": 65.42,
+    "w": 1512,
+    "h": 197.81,
+    "bottom": 263.23
+  },
+  "h2": {
+    "x": 122.97,
+    "y": 103.42,
+    "w": 649.3,
+    "h": 159.81,
+    "bottom": 263.23
+  },
+  "dot": {
+    "x": 462.86,
+    "y": 181.73,
+    "w": 15,
+    "h": 15,
+    "bottom": 196.73
+  },
+  "intro": {
+    "x": 772.27,
+    "y": 135.33,
+    "w": 819.72,
+    "h": 82,
+    "bottom": 217.33
+  },
+  "introText": {
+    "x": 900.09,
+    "y": 151.53,
+    "w": 620,
+    "h": 49.59,
+    "bottom": 201.13
+  },
+  "steps": {
+    "x": 80,
+    "y": 309.2,
+    "w": 1512,
+    "h": 449.77,
+    "bottom": 758.97
+  },
+  "cards": [
+    {
+      "x": 80,
+      "y": 309.2,
+      "w": 486.66,
+      "h": 449.77
+    },
+    {
+      "x": 592.66,
+      "y": 309.2,
+      "w": 486.67,
+      "h": 449.77
+    },
+    {
+      "x": 1105.33,
+      "y": 309.2,
+      "w": 486.66,
+      "h": 449.77
+    }
+  ],
+  "preview": {
+    "x": 95,
+    "y": 330.2,
+    "w": 456.66,
+    "h": 279.63,
+    "bottom": 609.83
+  },
+  "meta": {
+    "x": 95,
+    "y": 635.83,
+    "w": 456.66,
+    "h": 95.3,
+    "bottom": 731.13
+  },
+  "number": {
+    "x": 114,
+    "y": 635.83,
+    "w": 49.98,
+    "h": 41.95,
+    "bottom": 677.78
+  },
+  "line": {
+    "x": 165.83,
+    "y": 656.3,
+    "w": 35.94,
+    "h": 1,
+    "bottom": 657.3
+  },
+  "title": {
+    "x": 223.83,
+    "y": 639.55,
+    "w": 308.83,
+    "h": 34.5,
+    "bottom": 674.05
+  },
+  "desc": {
+    "x": 223.83,
+    "y": 683.78,
+    "w": 308.83,
+    "h": 47.34,
+    "bottom": 731.13
+  },
+  "banner": {
+    "x": 327,
+    "y": 805.94,
+    "w": 1018,
+    "h": 65,
+    "bottom": 870.94
+  },
+  "styles": {
+    "h2": {
+      "font": "Manrope, \"Helvetica Neue\", Arial, sans-serif",
+      "size": "79.9216px",
+      "weight": "760",
+      "lineHeight": "78.3232px",
+      "letterSpacing": "-4.39569px",
+      "color": "rgb(247, 247, 247)",
+      "background": "rgba(0, 0, 0, 0)"
+    },
+    "intro": {
+      "font": "Manrope, \"Helvetica Neue\", Arial, sans-serif",
+      "size": "16px",
+      "weight": "400",
+      "lineHeight": "24.8px",
+      "letterSpacing": "normal",
+      "color": "rgb(213, 213, 213)",
+      "background": "rgba(0, 0, 0, 0)"
+    },
+    "title": {
+      "font": "Manrope, \"Helvetica Neue\", Arial, sans-serif",
+      "size": "30px",
+      "weight": "650",
+      "lineHeight": "34.5px",
+      "letterSpacing": "-1.05px",
+      "color": "rgb(247, 247, 247)",
+      "background": "rgba(0, 0, 0, 0)"
+    },
+    "desc": {
+      "font": "Manrope, \"Helvetica Neue\", Arial, sans-serif",
+      "size": "16px",
+      "weight": "400",
+      "lineHeight": "23.68px",
+      "letterSpacing": "normal",
+      "color": "rgb(192, 192, 192)",
+      "background": "rgba(0, 0, 0, 0)"
+    },
+    "number": {
+      "font": "Manrope, \"Helvetica Neue\", Arial, sans-serif",
+      "size": "25px",
+      "weight": "720",
+      "lineHeight": "25px",
+      "letterSpacing": "-0.875px",
+      "color": "rgb(163, 255, 18)",
+      "background": "rgb(18, 33, 5)"
+    },
+    "banner": {
+      "font": "Manrope, \"Helvetica Neue\", Arial, sans-serif",
+      "size": "18px",
+      "weight": "400",
+      "lineHeight": "25.2px",
+      "letterSpacing": "normal",
+      "color": "rgb(230, 230, 230)",
+      "background": "rgba(0, 0, 0, 0)"
+    }
+  },
+  "scrollWidth": 1672
+}

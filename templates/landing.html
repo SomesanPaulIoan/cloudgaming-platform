@@ -9,7 +9,7 @@
 <link rel="canonical" href="{{ public_origin }}/">
 <link rel="icon" href="/static/art/cloudgaming-2027.png" type="image/png">
 <link rel="preload" href="/static/art/cloudgaming-hero-natural.avif" as="image" type="image/avif" fetchpriority="high">
-<link rel="stylesheet" href="/static/home-2027.min.css?v=2027-12-09-6">
+<link rel="stylesheet" href="/static/home-2027.min.css?v=2027-12-09-14">
 <meta property="og:type" content="website">
 <meta property="og:locale" content="ro_RO">
 <meta property="og:site_name" content="CloudGaming.ro">
@@ -142,53 +142,120 @@
     </div>
   </section>
 
-  <section id="cum-functioneaza" class="how-2027" aria-labelledby="how-title" data-reveal>
-    <div class="cg-container">
-      <div class="how-2027-heading">
-        <div>
-          <p class="cg-eyebrow">CUM FUNCȚIONEAZĂ</p>
-          <h2 id="how-title">Cum începi<br><span>o sesiune.</span></h2>
+  <section id="cum-functioneaza" class="how-reference" aria-labelledby="how-title">
+    <div class="how-reference-background" aria-hidden="true">
+      <svg class="how-reference-arc" viewBox="0 0 1672 360" preserveAspectRatio="none">
+        <defs>
+          <linearGradient id="how-arc-gradient" x1="790" y1="200" x2="1380" y2="-20" gradientUnits="userSpaceOnUse">
+            <stop offset="0" stop-color="#A3FF12" stop-opacity="0"/>
+            <stop offset=".2" stop-color="#76B900" stop-opacity=".18"/>
+            <stop offset=".52" stop-color="#B5FF00" stop-opacity=".78"/>
+            <stop offset=".8" stop-color="#A3FF12" stop-opacity=".96"/>
+            <stop offset="1" stop-color="#B5FF00" stop-opacity=".48"/>
+          </linearGradient>
+          <radialGradient id="how-arc-surface" cx=".64" cy="-.08" r=".7">
+            <stop offset="0" stop-color="#A3FF12" stop-opacity=".62"/>
+            <stop offset=".21" stop-color="#76B900" stop-opacity=".34"/>
+            <stop offset=".51" stop-color="#263D09" stop-opacity=".26"/>
+            <stop offset="1" stop-color="#050605" stop-opacity="0"/>
+          </radialGradient>
+          <radialGradient id="how-arc-haze" cx=".67" cy=".04" r=".55">
+            <stop offset="0" stop-color="#5E9600" stop-opacity=".18"/>
+            <stop offset=".5" stop-color="#263D09" stop-opacity=".1"/>
+            <stop offset="1" stop-color="#050605" stop-opacity="0"/>
+          </radialGradient>
+          <filter id="how-arc-blur" x="-20%" y="-60%" width="140%" height="220%">
+            <feGaussianBlur stdDeviation="13"/>
+          </filter>
+          <filter id="how-arc-grain" x="-10%" y="-20%" width="120%" height="140%">
+            <feTurbulence type="fractalNoise" baseFrequency=".012 .11" numOctaves="3" seed="17" stitchTiles="stitch"/>
+            <feColorMatrix type="saturate" values="0"/>
+            <feComponentTransfer>
+              <feFuncA type="table" tableValues="0 .22"/>
+            </feComponentTransfer>
+          </filter>
+          <clipPath id="how-arc-surface-clip">
+            <path d="M796 202C911 171 968 125 1038 77C1098 35 1151 4 1220-20H1672V248C1460 231 1287 135 1087-20Z"/>
+          </clipPath>
+          <filter id="how-arc-soften" x="-15%" y="-25%" width="130%" height="150%">
+            <feGaussianBlur stdDeviation="7"/>
+          </filter>
+        </defs>
+        <ellipse cx="1160" cy="66" rx="650" ry="330" fill="url(#how-arc-haze)"/>
+        <path d="M796 202C911 171 968 125 1038 77C1098 35 1151 4 1220-20H1672V248C1460 231 1287 135 1087-20Z" fill="url(#how-arc-surface)" filter="url(#how-arc-soften)"/>
+        <rect x="780" y="-20" width="892" height="280" fill="#B5FF00" opacity=".045" clip-path="url(#how-arc-surface-clip)" filter="url(#how-arc-grain)"/>
+        <path d="M796 202C911 171 968 125 1038 77C1098 35 1151 4 1220-20" fill="none" stroke="url(#how-arc-gradient)" stroke-width="28" opacity=".24" filter="url(#how-arc-blur)"/>
+        <path d="M796 202C911 171 968 125 1038 77C1098 35 1151 4 1220-20" fill="none" stroke="url(#how-arc-gradient)" stroke-width="1.5"/>
+      </svg>
+      <div class="how-reference-light"></div>
+      <picture class="how-reference-terrain">
+        <source type="image/avif" srcset="/static/art/how-it-works-2027/background-bottom.avif">
+        <source type="image/webp" srcset="/static/art/how-it-works-2027/background-bottom.webp">
+        <img src="/static/art/how-it-works-2027/background-bottom.png" alt="" width="1672" height="73" loading="lazy">
+      </picture>
+    </div>
+
+    <div class="how-reference-container">
+      <header class="how-reference-header">
+        <div class="how-reference-heading">
+          <p class="how-reference-eyebrow"><span aria-hidden="true"></span>CUM FUNCȚIONEAZĂ</p>
+          <h2 id="how-title">Cum începi<br><span>o sesiune<i aria-hidden="true"></i></span></h2>
         </div>
-        <p>Hardware-ul rămâne responsabilitatea noastră. Tu ai nevoie de browser, de cont și de o conexiune stabilă.</p>
-      </div>
-      <ol class="how-2027-steps">
+        <div class="how-reference-intro">
+          <svg aria-hidden="true" viewBox="0 0 48 34"><path d="M11 29h25a9 9 0 0 0 .7-17.9A14 14 0 0 0 10.4 15 7 7 0 0 0 11 29Z"/></svg>
+          <p>Hardware-ul rămâne responsabilitatea noastră. Tu ai nevoie doar de browser, de cont și de o conexiune stabilă.</p>
+        </div>
+      </header>
+
+      <ol class="how-reference-steps">
         <li>
-          <div class="step-interface step-account" aria-hidden="true">
-            <div class="step-browser-bar"><span><i></i><i></i><i></i></span><b>CloudGaming.ro</b></div>
-            <div class="step-account-form"><small>CONT NOU</small><strong>Creează-ți contul</strong><i></i><i></i><em>Continuă</em></div>
-          </div>
-          <span class="how-step-number">01</span>
-          <h3>Creează-ți contul</h3>
-          <p>Pregătește-te pentru prima ta sesiune de gaming.</p>
+          <article class="how-reference-card how-reference-card-signup">
+            <picture class="how-reference-preview">
+              <source type="image/avif" srcset="/static/art/how-it-works-2027/step-01-signup.avif">
+              <source type="image/webp" srcset="/static/art/how-it-works-2027/step-01-signup.webp">
+              <img src="/static/art/how-it-works-2027/step-01-signup.png" alt="Previzualizare a formularului de creare a contului CloudGaming.ro" width="454" height="278">
+            </picture>
+            <div class="how-reference-meta">
+              <span class="how-reference-number">01</span><i aria-hidden="true"></i>
+              <h3>Creează-ți contul</h3>
+              <p>Pregătește-te pentru prima ta sesiune de gaming.</p>
+            </div>
+          </article>
         </li>
         <li>
-          <div class="step-interface step-library" aria-hidden="true">
-            <div class="step-browser-bar"><span><i></i><i></i><i></i></span><b>Biblioteca ta</b></div>
-            <div class="step-library-card">
-              {% if games %}<img src="{{ games[0].cover_path }}" alt="" width="300" height="450" loading="lazy">{% else %}<span class="step-cover-placeholder"></span>{% endif %}
-              <div><small>PREGĂTIT</small><strong>{{ games[0].title if games else 'Jocul tău' }}</strong><b><i></i>RTX disponibil</b></div>
+          <article class="how-reference-card how-reference-card-library">
+            <picture class="how-reference-preview">
+              <source type="image/avif" srcset="/static/art/how-it-works-2027/step-02-library.avif">
+              <source type="image/webp" srcset="/static/art/how-it-works-2027/step-02-library.webp">
+              <img src="/static/art/how-it-works-2027/step-02-library.png" alt="Previzualizare a bibliotecii de jocuri CloudGaming.ro" width="449" height="278">
+            </picture>
+            <div class="how-reference-meta">
+              <span class="how-reference-number">02</span><i aria-hidden="true"></i>
+              <h3>Alege jocul</h3>
+              <p>Selectează titlul preferat și folosește contul tău de gaming.</p>
             </div>
-            <div class="step-launch-row"><span>Joacă acum</span><span>Rezervă</span></div>
-          </div>
-          <span class="how-step-number">02</span>
-          <h3>Alege jocul</h3>
-          <p>Selectează titlul preferat și folosește contul tău de gaming.</p>
+          </article>
         </li>
         <li>
-          <div class="step-interface step-player" aria-hidden="true">
-            <div class="step-browser-bar"><span><i></i><i></i><i></i></span><b>Player · CloudGaming.ro</b></div>
-            <div class="step-player-screen">
-              <img src="/static/art/cloudgaming-hero-natural-small.webp" alt="" width="720" height="405" loading="lazy">
-              <span><i></i>ONLINE</span>
-              <b></b>
+          <article class="how-reference-card how-reference-card-stream">
+            <picture class="how-reference-preview">
+              <source type="image/avif" srcset="/static/art/how-it-works-2027/step-03-stream.avif">
+              <source type="image/webp" srcset="/static/art/how-it-works-2027/step-03-stream.webp">
+              <img src="/static/art/how-it-works-2027/step-03-stream.png" alt="Previzualizare a playerului CloudGaming.ro" width="450" height="278">
+            </picture>
+            <div class="how-reference-meta">
+              <span class="how-reference-number">03</span><i aria-hidden="true"></i>
+              <h3>Joacă-te</h3>
+              <p>Intră direct în joc, din browser, fără instalări pe laptop.</p>
             </div>
-          </div>
-          <span class="how-step-number">03</span>
-          <h3>Joacă-te</h3>
-          <p>Intră direct în joc, din browser, fără instalări pe laptop.</p>
+          </article>
         </li>
       </ol>
-      <p class="how-2027-footnote">Poți porni imediat dacă există o configurație disponibilă sau poți rezerva un interval pentru mai târziu.</p>
+
+      <aside class="how-reference-banner">
+        <svg aria-hidden="true" viewBox="0 0 28 32"><path d="M16 1 2 19h10l-2 12L26 11H15l1-10Z"/></svg>
+        <p>Poți porni imediat dacă există o configurație disponibilă sau poți rezerva un interval pentru mai târziu.</p>
+      </aside>
     </div>
   </section>
 

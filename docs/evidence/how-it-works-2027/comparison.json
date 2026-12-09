@@ -1,0 +1,31 @@
+{
+  "reference": {
+    "width": 1672,
+    "height": 941
+  },
+  "implementation": {
+    "width": 1672,
+    "height": 941
+  },
+  "meanAbsoluteError": 10.768,
+  "percentPixelsOver40": 7.176,
+  "desktopLayout": {
+    "containerLeft": 80,
+    "containerWidth": 1512,
+    "cardsTop": 305.27,
+    "cardsBottom": 755.03,
+    "cardWidth": 486.66,
+    "bannerTop": 802,
+    "bannerWidth": 1018,
+    "sectionHeight": 941
+  },
+  "artifacts": {
+    "desktop": "docs/evidence/how-it-works-2027/final/desktop-1672x941.png",
+    "tablet1024": "docs/evidence/how-it-works-2027/final/tablet-1024.png",
+    "tablet768": "docs/evidence/how-it-works-2027/final/tablet-768.png",
+    "mobile": "docs/evidence/how-it-works-2027/final/mobile-390.png",
+    "overlay": "docs/evidence/how-it-works-2027/comparison-overlay-50.png",
+    "difference": "docs/evidence/how-it-works-2027/comparison-difference.png",
+    "sideBySide": "docs/evidence/how-it-works-2027/comparison-side-by-side.png"
+  }
+}
