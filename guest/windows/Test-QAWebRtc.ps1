@@ -27,7 +27,7 @@ param(
     [ValidateSet(-1,0,10,20)][int]$PilotFecPercent = -1,
     [ValidateSet(64,96,128,160,192)][int]$PilotAudioKbps = 64,
     [ValidateSet(10,20)][int]$PilotAudioFrameMs = 20,
-    [ValidateSet(0,20,30)][int]$PilotPlayoutMaxMs = 0,
+    [ValidateSet(0,10,20,30)][int]$PilotPlayoutMaxMs = 0,
     [switch]$PilotSeparateAudioSync,
     [ValidateSet(1920,2560)][int]$PilotWidth = 1920,
     [ValidateSet(1080,1440)][int]$PilotHeight = 1080,
@@ -516,11 +516,11 @@ $encodedQueue = @('queue')
 if ($PilotTrace) { $encodedQueue += 'name=pilot_encoded_queue' }
 $rate = @('bitrate=15000')
 if ($PilotLowDelay) {
-    $rawQueue += @('max-size-buffers=2','max-size-bytes=0','max-size-time=0','leaky=downstream')
-    $encodedQueue += @('max-size-buffers=4','max-size-bytes=0','max-size-time=0')
+    $rawQueue += @('max-size-buffers=1','max-size-bytes=0','max-size-time=0','leaky=downstream')
+    $encodedQueue += @('max-size-buffers=2','max-size-bytes=0','max-size-time=0','leaky=downstream')
     $targetKbps = if ($PilotVideoKbps) { $PilotVideoKbps } else { 10000 }
     if ($PilotGccFollow) { $targetKbps = [Math]::Min($targetKbps, 5000) }
-    $rate = @("bitrate=$targetKbps",'rc-mode=cbr','vbv-buffer-size=350')
+    $rate = @("bitrate=$targetKbps",'rc-mode=cbr','vbv-buffer-size=250')
 }
 $handoff = if ($PilotDirectSender) {
     $traceWhip + $transport
@@ -532,7 +532,7 @@ $pipeline += $source + $traceSelected + @(
     '!','tee','name=captured',
     'captured.','!','queue','max-size-buffers=2','max-size-time=0','max-size-bytes=0','leaky=downstream','!',
     'fpsdisplaysink','name=capture_rate','video-sink=fakesink','text-overlay=false','sync=false','fps-update-interval=1000',
-    'captured.','!') + $rawQueue + $conversion + $traceEncodeIn + @('!','nvd3d11h264enc',"name=$encoderName",'preset=p3','bframes=0','rc-lookahead=0','gop-size=60','zerolatency=true') + $rate + $traceEncodeOut + @('!', 'h264parse', 'config-interval=-1',
+    'captured.','!') + $rawQueue + $conversion + $traceEncodeIn + @('!','nvd3d11h264enc',"name=$encoderName",'preset=p2','bframes=0','rc-lookahead=0','gop-size=60','zerolatency=true') + $rate + $traceEncodeOut + @('!', 'h264parse', 'config-interval=-1',
     '!','video/x-h264,stream-format=byte-stream,alignment=au') + $traceParseOut + @('!','tee','name=encoded',
     'encoded.','!','queue','max-size-buffers=2','max-size-time=0','max-size-bytes=0','leaky=downstream','!',
     'fpsdisplaysink','name=encode_rate','video-sink=fakesink','text-overlay=false','sync=false','fps-update-interval=1000',

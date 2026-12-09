@@ -515,7 +515,7 @@ try {
                 $readySent = $true
             }
         }
-        if ($gst) { $gst.WaitForInput(8) }
+        if ($gst) { $gst.WaitForInput(2) }
         else { Start-Sleep -Milliseconds 24 }
     }
 } finally {

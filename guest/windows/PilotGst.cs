@@ -312,7 +312,8 @@ public sealed class PilotGst : IDisposable
                       int requestedFecPercent, int videoKbps, int playoutDelayMs,
                       bool separateAudio)
     {
-        if (playoutDelayMs != 0 && playoutDelayMs != 20 && playoutDelayMs != 30)
+        if (playoutDelayMs != 0 && playoutDelayMs != 10 &&
+                playoutDelayMs != 20 && playoutDelayMs != 30)
             throw new InvalidOperationException("Unsupported RTP playout-delay limit.");
         playoutMaxMs = playoutDelayMs;
         separateAudioSync = separateAudio;

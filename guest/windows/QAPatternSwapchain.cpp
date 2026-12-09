@@ -27,6 +27,13 @@ constexpr UINT kMarkerOriginY = 24;
 constexpr UINT kMarkerCell = 80;
 constexpr UINT kMarkerGap = 24;
 uint32_t marker = 0;
+bool marker_pending_present = false;
+
+uint64_t QpcTimestamp() {
+    LARGE_INTEGER value{};
+    QueryPerformanceCounter(&value);
+    return static_cast<uint64_t>(value.QuadPart);
+}
 
 struct Options {
     UINT width = 2560;
@@ -37,6 +44,10 @@ struct Options {
 LRESULT CALLBACK WindowProc(HWND window, UINT message, WPARAM wparam, LPARAM lparam) {
     if (message == WM_KEYDOWN && wparam == VK_F12 && !(lparam & (1LL << 30))) {
         marker = (marker + 1) & 0xff;
+        marker_pending_present = true;
+        std::printf("PCG_QA_MARKER_EVENT id=%u qpc=%llu\n", marker,
+                    static_cast<unsigned long long>(QpcTimestamp()));
+        std::fflush(stdout);
         return 0;
     }
     if (message == WM_CLOSE || message == WM_DESTROY) {
@@ -265,6 +276,12 @@ int wmain(int argc, wchar_t** argv) {
                 };
                 context1->ClearView(render_target, set ? white : black, &cell, 1);
             }
+        }
+        if (marker_pending_present) {
+            std::printf("PCG_QA_MARKER_PRESENT id=%u qpc=%llu\n", marker,
+                        static_cast<unsigned long long>(QpcTimestamp()));
+            std::fflush(stdout);
+            marker_pending_present = false;
         }
         swapchain->Present(1, 0);
         ++frames;

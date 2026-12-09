@@ -67,6 +67,7 @@ function installProbe() {
     lastMarkerAt: null,
     firstFrameAt: null,
     activeTrial: null,
+    scanEnabled: true,
   };
   let canvas;
   let context;
@@ -109,28 +110,42 @@ function installProbe() {
   }, true);
 
   function markerFromFrame() {
+    if (!state.scanEnabled) return null;
     if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return null;
     if (!canvas) {
       canvas = document.createElement('canvas');
-      canvas.width = 256;
-      canvas.height = 144;
+      // One cropped readback is enough for all eight marker cells.
+      canvas.width = 208;
+      canvas.height = 24;
       context = canvas.getContext('2d', {alpha: false, willReadFrequently: true});
       context.imageSmoothingEnabled = true;
     }
     const started = performance.now();
-    context.drawImage(video, 0, 0, canvas.width, canvas.height);
+    const sourceX = 16;
+    const sourceY = 16;
+    const sourceWidth = 832;
+    const sourceHeight = 96;
+    context.drawImage(video, sourceX, sourceY, sourceWidth, sourceHeight,
+      0, 0, canvas.width, canvas.height);
+    const pixels = context.getImageData(0, 0, canvas.width, canvas.height).data;
+    const scaleX = canvas.width / sourceWidth;
+    const scaleY = canvas.height / sourceHeight;
     let marker = 0;
     for (let bit = 0; bit < 8; bit++) {
       const x = Math.round(
-        (24 + 40 + bit * (80 + 24)) * canvas.width / video.videoWidth);
-      const y = Math.round((24 + 40) * canvas.height / video.videoHeight);
-      const pixels = context.getImageData(Math.max(0, x - 1), Math.max(0, y - 1), 3, 3).data;
+        (24 + 40 + bit * (80 + 24) - sourceX) * scaleX);
+      const y = Math.round((24 + 40 - sourceY) * scaleY);
       let luminance = 0;
-      for (let offset = 0; offset < pixels.length; offset += 4) {
-        luminance += 0.2126 * pixels[offset] +
-          0.7152 * pixels[offset + 1] + 0.0722 * pixels[offset + 2];
+      let count = 0;
+      for (let dy = -1; dy <= 1; dy++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const offset = ((y + dy) * canvas.width + x + dx) * 4;
+          luminance += 0.2126 * pixels[offset] +
+            0.7152 * pixels[offset + 1] + 0.0722 * pixels[offset + 2];
+          count++;
+        }
       }
-      luminance /= 9;
+      luminance /= count;
       if (luminance >= 70 && luminance <= 180) return null;
       if (luminance > 180) marker |= 1 << bit;
     }
@@ -464,6 +479,21 @@ async function main() {
         scanMs: state.scanMs,
       };
     });
+    await page.evaluate(() => {
+      window.__pcgInputPresentProbe.scanEnabled = false;
+      window.__pcgInputPresentProbe.cleanFrameStart = window.__pcgInputPresentProbe.frames.length;
+    });
+    await page.waitForTimeout(10000);
+    const cleanDiagnostics = await page.evaluate(() => {
+      const state = window.__pcgInputPresentProbe;
+      return {
+        frames: state.frames.slice(state.cleanFrameStart).map(frame => ({
+          callbackAt: frame.callbackAt,
+          presentationTime: frame.presentationTime,
+          intervalMs: frame.intervalMs,
+        })),
+      };
+    });
     const media = await mediaSummary(page);
     const valid = trials.filter(trial => trial.valid);
     const intervals = diagnostics.frames.map(frame => frame.intervalMs).filter(Number.isFinite);
@@ -492,6 +522,8 @@ async function main() {
       receiveToPresentationMs: summary(valid.map(trial => trial.presentationTime - trial.receiveTime)),
       decodeProcessingMs: summary(valid.map(trial => trial.processingDuration * 1000)),
       framePacingMs: summary(intervals),
+      cleanFramePacingMs: summary(
+        cleanDiagnostics.frames.map(frame => frame.intervalMs).filter(Number.isFinite)),
       markerScanOverheadMs: summary(diagnostics.scanMs),
       media,
       trials,

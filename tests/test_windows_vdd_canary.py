@@ -79,6 +79,9 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("verified GTA window or monitor", controller)
         self.assertIn('media["PCG_CS2_WIDTH"] == 2560', sender)
         self.assertIn('args += " -UseWindowAdapter"', sender)
+        self.assertIn("max-size-buffers=1", capture)
+        self.assertIn("'preset=p2'", capture)
+        self.assertIn("'vbv-buffer-size=250'", capture)
 
     def test_reviewed_wgc_4ms_plugin_has_exact_stock_rollback(self):
         plugin = Path(
@@ -126,6 +129,7 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("$loginInteractive = $CustomerPhase -eq 'auth'", input_controller)
         self.assertIn("$authKeyboardOnly = $CustomerPhase -eq 'auth'", input_controller)
         self.assertIn("$agreementKeyboardOnly", input_controller)
+        self.assertIn("$gst.WaitForInput(2)", input_controller)
         self.assertIn("@(17,18,91,92)", input_controller)
         self.assertIn("if ($authShortcutBlocked) { continue }", input_controller)
         self.assertIn("$pointerSafe = if ($authKeyboardOnly)", input_controller)
@@ -147,13 +151,15 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         digest = sha256(executable.read_bytes()).hexdigest()
         self.assertEqual(
             digest,
-            "0550547f9135403ec364853c817c62009611efc2530c1c48b77480920698b36e",
+            "46831b01fa2d626322526dce8e00c46b6b6ae521e07889eaebf10367f4a17129",
         )
         self.assertIn(digest, Path("guest/windows/Show-QADirect3D.ps1").read_text())
         source = Path("guest/windows/QAPatternSwapchain.cpp").read_text()
         self.assertIn("WM_KEYDOWN", source)
         self.assertIn("VK_F12", source)
         self.assertIn("marker = (marker + 1) & 0xff", source)
+        self.assertIn("PCG_QA_MARKER_EVENT", source)
+        self.assertIn("PCG_QA_MARKER_PRESENT", source)
         benchmark = Path("scripts/qa-input-to-present.cjs").read_text()
         self.assertIn("requestVideoFrameCallback", benchmark)
         self.assertIn("inputToPresentMs", benchmark)

@@ -10,7 +10,8 @@ param([Parameter(Mandatory)]
       [ValidateRange(0,65535)][int]$IceMinPort = 0,
       [ValidateRange(0,65535)][int]$IceMaxPort = 0,
       [ValidateSet(0,5000,8000,12000,15000,20000,25000)][int]$VideoKbps = 25000,
-      [ValidateSet(0,10,20)][int]$FecPercent = 10)
+      [ValidateSet(0,10,20)][int]$FecPercent = 10,
+      [ValidateSet(0,10,20,30)][int]$PlayoutMaxMs = 10)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;
@@ -69,7 +70,7 @@ $root = [Environment]::GetEnvironmentVariable('GSTREAMER_1_0_ROOT_MSVC_X86_64','
 if (-not $root) { $root = 'C:\gstreamer\1.0\msvc_x86_64' }
 $gst = Join-Path $root 'bin\gst-launch-1.0.exe'
 $patternExe = Join-Path $PSScriptRoot 'QAPatternSwapchain.exe'
-$patternSha256 = '0550547f9135403ec364853c817c62009611efc2530c1c48b77480920698b36e'
+$patternSha256 = '46831b01fa2d626322526dce8e00c46b6b6ae521e07889eaebf10367f4a17129'
 if (!(Test-Path -LiteralPath $patternExe -PathType Leaf) -or
     (Get-FileHash -LiteralPath $patternExe -Algorithm SHA256).Hash.ToLowerInvariant() -ne
         $patternSha256) {
@@ -199,7 +200,8 @@ public static class QAWindowPlacement {
         '-Endpoint',$Endpoint,'-PatternWindowPid',$renderer.Id,'-Direct3DPattern',
         '-SyntheticPattern','-AdapterIndex',$AdapterIndex,'-PilotDirectSender','-PilotDataChannel',
         '-PilotLowDelay','-PilotTrace','-PilotStun','-PilotVideoOnly','-PilotVideoKbps',$VideoKbps,
-        '-PilotFecPercent',$FecPercent,'-PilotWidth',$Width,'-PilotHeight',$Height,
+        '-PilotFecPercent',$FecPercent,'-PilotPlayoutMaxMs',$PlayoutMaxMs,
+        '-PilotWidth',$Width,'-PilotHeight',$Height,
         '-DurationSeconds',$DurationSeconds)
     if ($IceMinPort -or $IceMaxPort) {
         $senderArgs += @('-IceMinPort',$IceMinPort,'-IceMaxPort',$IceMaxPort)

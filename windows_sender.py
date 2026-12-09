@@ -61,7 +61,7 @@ def gta_media_profile():
             ("PCG_GTA_VIDEO_FEC_PERCENT", 10, (0, 10, 20)),
             ("PCG_GTA_AUDIO_KBPS", 64, (64, 96, 128, 160, 192)),
             ("PCG_GTA_AUDIO_FRAME_MS", 20, (10, 20)),
-            ("PCG_GTA_PLAYOUT_MAX_MS", 0, (0, 20, 30)),
+            ("PCG_GTA_PLAYOUT_MAX_MS", 0, (0, 10, 20, 30)),
             ("PCG_GTA_WIDTH", 1920, (1920, 2560)),
             ("PCG_GTA_HEIGHT", 1080, (1080, 1440))):
         raw = os.environ.get(name, str(default))
