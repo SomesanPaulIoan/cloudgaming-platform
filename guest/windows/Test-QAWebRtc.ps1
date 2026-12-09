@@ -524,10 +524,10 @@ if ($PilotTrace) { $encodedQueue += 'name=pilot_encoded_queue' }
 $rate = @('bitrate=15000')
 if ($PilotLowDelay) {
     $rawQueue += @('max-size-buffers=2','max-size-bytes=0','max-size-time=0','leaky=downstream')
-    $encodedQueue += @('max-size-buffers=4','max-size-bytes=0','max-size-time=0')
+    $encodedQueue += @('max-size-buffers=2','max-size-bytes=0','max-size-time=0','leaky=downstream')
     $targetKbps = if ($PilotVideoKbps) { $PilotVideoKbps } else { 10000 }
     if ($PilotGccFollow) { $targetKbps = [Math]::Min($targetKbps, 5000) }
-    $rate = @("bitrate=$targetKbps",'rc-mode=cbr','vbv-buffer-size=350')
+    $rate = @("bitrate=$targetKbps",'rc-mode=cbr','vbv-buffer-size=150')
 }
 $handoff = if ($PilotDirectSender) {
     $traceWhip + $transport

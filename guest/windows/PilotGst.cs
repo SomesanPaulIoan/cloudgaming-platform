@@ -405,7 +405,9 @@ public sealed class PilotGst : IDisposable
                 throw new InvalidOperationException("GCC is required for the direct sender.");
             SetIntProperty(directPacer, "min-bitrate", 1000, IntPtr.Zero);
             int pacedKbps = requestedVideoKbps > 0 ? requestedVideoKbps : 5000;
-            SetIntProperty(directPacer, "estimated-bitrate", Math.Max(1000000, pacedKbps * 800), IntPtr.Zero);
+            // Start at the nominal CBR rate: pacing below the encode rate
+            // forces a standing backlog in front of webrtcbin until GCC ramps.
+            SetIntProperty(directPacer, "estimated-bitrate", Math.Max(1000000, pacedKbps * 1000), IntPtr.Zero);
             SetIntProperty(directPacer, "max-bitrate", pacedKbps * 1250, IntPtr.Zero);
             Connect(peer, "request-aux-sender", onDirectAux);
             IntPtr transceiver;
