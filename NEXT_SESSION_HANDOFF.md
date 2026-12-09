@@ -1,5 +1,43 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-09 20:45 UTC` — WGC capture is the dominant latency; pipeline is ~8ms
+
+E variant (pacer at nominal CBR, NVENC VBV 150 kbit, encoded queue 2, 10 ms
+jitter target) measured on the MacBook: **P50 148.9 ms, P95 306.7 ms, P99
+420.4 ms, min 94.3 ms, 200/200 valid, 0 loss/drop/freeze, RTT 16 ms**. That is
+only ~19 ms better than baseline A (167.5 ms) and confirms the pacer/VBV/queue
+changes were not the main lever.
+
+Direct per-stage trace (`docs/evidence/input-to-present-E-trace-20261209T2037Z-1440p/gta-pipeline-timing.log`)
+shows the GStreamer pipeline after capture is tiny:
+
+| Stage | P50 |
+|---|---:|
+| trace_selected -> encode_in (convert + raw queue) | 0.2 ms |
+| encode_in -> encode_out (NVENC) | 6.9 ms |
+| encode_out -> parse_out (h264parse) | 0.1 ms |
+| parse_out -> pay_in (encoded queue) | 0.1 ms |
+| pay_in -> rtp (packetize + pacer) | 0.3 ms |
+
+So convert+NVENC+parse+queue+packetize+pacer is **~8 ms total**. The ~85 ms
+unaccounted latency is the WGC capture delivery itself (D3D11 Present -> the
+d3d11screencapturesrc frame output), i.e. the Windows Graphics Capture API
+frame pool + DWM composition, roughly 5 frames at 60 Hz. `MinUpdateInterval`
+(4 ms) only affects the update-check cadence, not the delivery latency.
+
+Path to <100 ms: reduce the WGC delivery latency. Options, in order of
+expected impact:
+
+1. Patch `gstd3d11winrtcapture.cpp` `CreateFreeThreaded` to a 1-2 frame pool
+   (needs the GStreamer 1.28.9 source + the MinGW/MSVC build used for the 4 ms
+   plugin; the reviewed build artifacts are under `guest/windows/qa-patches/`).
+2. DXGI desktop duplication (`capture-api=dxgi`) which skips DWM composition
+   and the WGC pool, at the cost of capturing the full monitor instead of the
+   isolated game window (security tradeoff; `$PilotDxgi` exists but targets the
+   single NVIDIA monitor used by GTA, not the synthetic VDD pattern).
+
+Neither is yet qualified; do not roll out E alone as a latency fix.
+
 ## Update `2026-12-09 17:15 UTC` — baseline measured; num-buffers confirmed as the EOS bug
 
 Combined low-latency variant (E) is staged and deployed on `warm01` for a
