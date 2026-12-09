@@ -102,6 +102,8 @@ Final:
 - [Login desktop](evidence/final-polish-2027/after/login-desktop.jpg)
 - [Login mobile](evidence/final-polish-2027/after/login-mobile.jpg)
 - [Signup desktop](evidence/final-polish-2027/after/signup-desktop.jpg)
+- [Production homepage 1440](evidence/final-polish-2027/production/desktop-1440-fold.jpg)
+- [Production homepage mobile](evidence/final-polish-2027/production/mobile-390-fold.jpg)
 
 The populated catalogue and authenticated dashboard use an isolated QA
 database and authorized test-only records so the complete visual states could
@@ -122,16 +124,31 @@ be inspected. They were never written into production data.
 - Full discovery suite: 256 tests, 84 skipped, with the same four existing
   environment-dependent failures reproduced on the baseline: approved ISO
   media, available VM storage, ISO error wording and post-VFIO GPU state.
-- Local Lighthouse mobile: Performance 95, Accessibility 100, Best Practices
-  100, CLS 0.001.
-- Local Lighthouse desktop: Performance 100, Accessibility 100, Best Practices
-  100, CLS 0.003.
-- SEO reports 69 only because the local preview intentionally serves
-  `noindex` through a non-production origin. The production-domain audit is
-  recorded separately during deployment.
+- Production Lighthouse mobile: Performance 98, Accessibility 100, Best
+  Practices 100, SEO 100; FCP 1.2 s, LCP 2.2 s, TBT 20 ms, CLS 0.
+- Production Lighthouse desktop: Performance 100, Accessibility 100, Best
+  Practices 100, SEO 100; FCP 0.4 s, LCP 0.7 s, TBT 0 ms, CLS 0.003.
 
 Lighthouse JSON is in
 [`evidence/final-polish-2027/lighthouse`](evidence/final-polish-2027/lighthouse).
+The production-domain reports are in
+[`evidence/final-polish-2027/lighthouse-production`](evidence/final-polish-2027/lighthouse-production).
+
+## Production deployment
+
+- Live URL: <https://cloudgaming.ro/>
+- Homepage and `/health`: HTTP 200.
+- Gunicorn master reloaded gracefully; the active stream gateway process was
+  not restarted.
+- CloudGaming domain origin and Tailnet relay: active.
+- Founder API returned its backend-driven state during validation; it was not
+  replaced with a static value.
+- Production Playwright audit passed at 1920, 1440, 1280, 1024, 768, 390 and
+  375 px with zero overflow and zero console errors.
+- Verified deployment backup:
+  `/home/paul-ioan-somesan-rig-ai-2/private-cloud-gaming/runtime/final-polish-deploy.LQmwMVLY`
+- The uncommitted `windows_customer_stream.py` change belonging to the other
+  agent was not copied, overwritten or restarted.
 
 ## Asset optimization
 
@@ -151,5 +168,5 @@ The previous production source remains:
 - commit: `c8f10e3`
 - tag: `production-storefront-blackgreen-20261209`
 
-The deployment backup is recorded after publication. No database migration is
-part of this pass.
+The rollback source is the checksum-verified directory listed under Production
+deployment. No database migration is part of this pass.
