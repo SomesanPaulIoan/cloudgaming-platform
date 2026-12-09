@@ -110,9 +110,9 @@ if ($PilotFecPercent -ge 0 -and ((!$PilotVideoOnly -and !$PilotDirectAudio) -or 
 }
 if ($PilotVideoOnly -and !$PilotTrace) { throw 'Video-only requires the private diagnostic profile.' }
 if ($PilotOpus10ms -and (!$PilotTrace -or $PilotVideoOnly)) { throw 'Opus trial requires private audio tracing.' }
-if (($PilotPlayoutMaxMs -gt 0 -or $PilotSeparateAudioSync) -and
+if ($PilotSeparateAudioSync -and
     (!$PilotDirectAudio -or !$PilotTrace -or !$PilotGameOnly)) {
-    throw 'Audio sync and playout trials require the private direct-audio sender.'
+    throw 'Separate audio sync requires the private direct-audio sender.'
 }
 if ($PilotTrace -and ((!$PilotDxgi -and !$PilotGameOnly -and !$SyntheticPattern) -or
         (!$PilotDataChannel -and !$SyntheticPattern))) {

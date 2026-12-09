@@ -11,7 +11,7 @@ param([Parameter(Mandatory)]
       [ValidateRange(0,65535)][int]$IceMaxPort = 0,
       [ValidateSet(0,5000,8000,12000,15000,20000,25000)][int]$VideoKbps = 25000,
       [ValidateSet(0,10,20)][int]$FecPercent = 10,
-      [ValidateSet(0,10,20,30)][int]$PlayoutMaxMs = 10)
+      [ValidateSet(0,10,20,30)][int]$PlayoutMaxMs = 0)
 $ErrorActionPreference = 'Stop'
 Add-Type -TypeDefinition @'
 using System;

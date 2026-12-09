@@ -331,8 +331,8 @@ public sealed class PilotGst : IDisposable
         if (pipeline == IntPtr.Zero) throw new InvalidOperationException("GStreamer pipeline unavailable.");
         directSender = description.Contains("name=direct_sender ");
         directAudio = directSender && description.Contains("name=direct_audio_pay ");
-        if ((playoutMaxMs > 0 || separateAudioSync) && !directAudio)
-            throw new InvalidOperationException("Audio tuning requires the direct audio track.");
+        if (separateAudioSync && !directAudio)
+            throw new InvalidOperationException("Separate audio sync requires the direct audio track.");
         // A 24-command diagnostic spans longer than the default trace ring.
         if ((lan || directSender) && requestedFecPercent == 10) frameTraceCapacity = 65536;
         bool directStun = directSender && description.Contains("stun-server=stun://31.97.46.227:27049 ");

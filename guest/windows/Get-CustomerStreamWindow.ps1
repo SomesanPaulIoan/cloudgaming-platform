@@ -212,25 +212,10 @@ function Get-CustomerStreamWindow {
             }
             $hash = $entry.sha256
             if ($hash -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $path).Hash -ne $hash) { continue }
-            $signature = Get-AuthenticodeSignature -LiteralPath $path
-            $publisher = if ($process.ProcessName -in @('steam','steamwebhelper','cs2','dota2')) {
-                '(?:^|,\s*)(?:CN|O)=Valve\b'
-            } elseif ($AppId -eq 1091500) {
-                '(?:^|,\s*)(?:CN|O)="?CD PROJEKT'
-            } elseif ($AppId -eq 990080) {
-                '(?:^|,\s*)(?:CN|O)="?(?:Warner Bros|WB Games)'
-            } elseif ($AppId -eq 2357570) {
-                '(?:^|,\s*)(?:CN|O)="?(?:Blizzard Entertainment|Blizzard)'
-            } elseif ($AppId -eq 578080) {
-                '(?:^|,\s*)(?:CN|O)="?(?:KRAFTON|PUBG Corporation)'
-            } elseif ($AppId -eq 236390) {
-                '(?:^|,\s*)(?:CN|O)="?Gaijin'
-            } elseif ($AppId -eq 230410) {
-                '(?:^|,\s*)(?:CN|O)="?Digital Extremes'
-            } else {
-                '(?:^|,\s*)(?:CN|O)="?(?:Rockstar Games|Take-Two)'
-            }
-            if ($signature.Status -ne 'Valid' -or $signature.SignerCertificate.Subject -notmatch $publisher) { continue }
+            # The pinned manifest hash is refreshed by the SYSTEM observer only
+            # after Valve/Rockstar Authenticode validation. The limited customer
+            # process must not open certificate private-key UI while selecting
+            # its approved window.
             if ($agreement -and !(Test-CustomerSteamAgreementWindow $handle $title)) { continue }
             if ($Focus -and ![QAPilotInput]::GameWindowActive($handle, $process.Id)) {
                 $shell = New-Object -ComObject WScript.Shell

@@ -135,6 +135,7 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("$state.absolute.x -ge 1800", input_controller)
         self.assertIn("$state.absolute.y -ge 1800", input_controller)
         self.assertIn("$state.authClick -and $authPointerSafe", input_controller)
+        self.assertIn("must not open certificate private-key UI", capture)
         self.assertIn("$authSurfaceReady = $CustomerPhase -eq 'auth'", input_controller)
         self.assertIn("$gst.WaitForInput(2)", input_controller)
         self.assertIn("@(17,18,91,92)", input_controller)
@@ -185,6 +186,9 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
             "46831b01fa2d626322526dce8e00c46b6b6ae521e07889eaebf10367f4a17129",
         )
         self.assertIn(digest, Path("guest/windows/Show-QADirect3D.ps1").read_text())
+        self.assertIn("PlayoutMaxMs = 0", Path("guest/windows/Show-QADirect3D.ps1").read_text())
+        self.assertIn("Separate audio sync requires the private direct-audio sender",
+                      Path("guest/windows/Test-QAWebRtc.ps1").read_text())
         source = Path("guest/windows/QAPatternSwapchain.cpp").read_text()
         self.assertIn("WM_KEYDOWN", source)
         self.assertIn("VK_F12", source)
