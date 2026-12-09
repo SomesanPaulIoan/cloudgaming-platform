@@ -10,7 +10,8 @@ const output = process.argv[2];
 const auth = JSON.parse(fs.readFileSync(0, 'utf8'));
 const origin = String(auth.origin || 'https://cloudgaming.ro');
 const token = auth.token;
-if (!output || !token || token.length < 32
+const useBrowserSession = auth.use_browser_session === true;
+if (!output || (!useBrowserSession && (!token || token.length < 32))
     || !/^https:\/\/(?:cloudgaming\.ro|31\.97\.46\.227)$/.test(origin)) {
   throw new Error('Expected an output directory and an authenticated request on stdin');
 }
@@ -72,16 +73,20 @@ async function main() {
   const browser = process.env.PCG_QA_CDP
     ? await chromium.connectOverCDP(process.env.PCG_QA_CDP, {noDefaults: true})
     : await chromium.launch({channel: 'chromium', headless: true});
-  const context = browser.contexts()[0] ||
-    await browser.newContext({viewport: {width: 1440, height: 900}});
-  await context.addCookies([{
-    name: '__Host-pcg-auth',
-    value: token,
-    url: origin,
-    secure: true,
-    httpOnly: true,
-    sameSite: 'Strict',
-  }]);
+  const context = useBrowserSession
+    ? browser.contexts()[0]
+    : browser.contexts()[0] || await browser.newContext({viewport: {width: 1440, height: 900}});
+  if (!context) throw new Error('The remote browser does not expose a default context');
+  if (!useBrowserSession || token) {
+    await context.addCookies([{
+      name: '__Host-pcg-auth',
+      value: token,
+      url: origin,
+      secure: true,
+      httpOnly: true,
+      sameSite: 'Strict',
+    }]);
+  }
   await context.addInitScript(installProbe);
   const page = await context.newPage();
   await page.bringToFront();
@@ -145,10 +150,15 @@ async function main() {
     const box = await page.locator('#windows-video').boundingBox();
     if (!box) throw new Error('The Windows video surface is unavailable');
     const beforeSends = await page.evaluate(() => window.__pcgAuthSurfaceProbe.sends.length);
-    await page.mouse.move(box.x + Math.max(8, box.width * 0.04),
-      box.y + Math.max(8, box.height * 0.04), {steps: 2});
+    await page.mouse.move(box.x + box.width * 0.50,
+      box.y + box.height * 0.32, {steps: 3});
     await sleep(1800);
     await page.screenshot({path: path.join(output, 'auth-after-pointer.png'), fullPage: true});
+    // A harmless click into the approved dialog body proves that native
+    // pointer/click input reached the VM. The body is outside legal controls.
+    await page.mouse.click(box.x + box.width * 0.50, box.y + box.height * 0.32);
+    await sleep(800);
+    await page.screenshot({path: path.join(output, 'auth-after-click.png'), fullPage: true});
     const diagnostic = await page.evaluate(async before => {
       const state = window.__pcgAuthSurfaceProbe;
       const peer = state.peers.find(candidate => candidate.connectionState === 'connected');

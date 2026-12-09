@@ -24,12 +24,14 @@ const height = Number(auth.height || 1440);
 const sessionSeconds = Number(auth.session_seconds || 1800);
 const intervalMs = Number(auth.interval_ms || 180);
 const trialTimeoutMs = Number(auth.trial_timeout_ms || 1800);
+const jitterTargetMs = auth.jitter_target_ms == null ? null : Number(auth.jitter_target_ms);
 if (!output || (!useBrowserSession && (!token || token.length < 32))
     || !Number.isInteger(samplesRequested) || samplesRequested < 200 || samplesRequested > 1000
     || !((width === 1920 && height === 1080) || (width === 2560 && height === 1440))
     || !Number.isInteger(sessionSeconds) || sessionSeconds < 1800 || sessionSeconds > 7200
     || !Number.isFinite(intervalMs) || intervalMs < 100 || intervalMs > 2000
     || !Number.isFinite(trialTimeoutMs) || trialTimeoutMs < 500 || trialTimeoutMs > 5000
+    || (jitterTargetMs !== null && ![0, 10, 20, 30].includes(jitterTargetMs))
     || !/^https:\/\/(?:cloudgaming\.ro|31\.97\.46\.227)$/.test(origin)) {
   throw new Error('Expected an output directory and an authenticated QA request on stdin');
 }
@@ -54,8 +56,9 @@ function summary(values) {
   };
 }
 
-function installProbe() {
+function installProbe(jitterTargetMs) {
   if (window.__pcgInputPresentProbe) return;
+  window.__pcgQAJitterTargetMs = jitterTargetMs;
   const finite = value => Number.isFinite(value) ? value : null;
   const state = window.__pcgInputPresentProbe = {
     peers: [],
@@ -216,6 +219,22 @@ function installProbe() {
   }, {once: true});
   attach();
 
+  if (jitterTargetMs !== null) {
+    setInterval(() => {
+      for (const peer of state.peers) {
+        if (peer.connectionState !== 'connected') continue;
+        for (const receiver of peer.getReceivers()) {
+          if (receiver.track?.kind !== 'video' || !('jitterBufferTarget' in receiver)) continue;
+          try {
+            if (receiver.jitterBufferTarget !== jitterTargetMs) {
+              receiver.jitterBufferTarget = jitterTargetMs;
+            }
+          } catch {}
+        }
+      }
+    }, 100);
+  }
+
   state.beginTrial = () => {
     if (state.lastMarker === null || performance.now() - state.lastMarkerAt > 500) {
       throw new Error('A stable synthetic marker is unavailable');
@@ -297,6 +316,17 @@ async function mediaSummary(page) {
           ? video.totalDecodeTime * 1000 / video.framesDecoded : null,
         jitterBufferMs: video.jitterBufferEmittedCount > 0
           ? video.jitterBufferDelay * 1000 / video.jitterBufferEmittedCount : null,
+        jitterBufferTargetMs: Number.isFinite(video.jitterBufferTargetDelay)
+          ? video.jitterBufferTargetDelay * 1000 : null,
+        jitterBufferMinimumMs: Number.isFinite(video.jitterBufferMinimumDelay)
+          ? video.jitterBufferMinimumDelay * 1000 : null,
+        receiverJitterBufferTargetMs: (() => {
+          const receiver = window.__pcgInputPresentProbe.peers
+            .find(peer => peer.connectionState === 'connected')
+            ?.getReceivers().find(item => item.track?.kind === 'video');
+          return receiver && 'jitterBufferTarget' in receiver
+            ? receiver.jitterBufferTarget : null;
+        })(),
         freezeCount: video.freezeCount ?? 0,
         freezeDurationMs: Number.isFinite(video.totalFreezesDuration)
           ? video.totalFreezesDuration * 1000 : 0,
@@ -326,7 +356,7 @@ async function main() {
       sameSite: 'Strict',
     }]);
   }
-  await context.addInitScript(installProbe);
+  await context.addInitScript(installProbe, jitterTargetMs);
   const page = await context.newPage();
   await page.bringToFront();
   const cdp = await context.newCDPSession(page);
@@ -502,6 +532,7 @@ async function main() {
       sessionId: session,
       browser: clientCapabilities,
       resolution: `${width}x${height}`,
+      requestedJitterBufferTargetMs: jitterTargetMs,
       acceptedMs,
       navigationToFirstDecodedMs: firstFrameAt - requestStarted,
       method: {
