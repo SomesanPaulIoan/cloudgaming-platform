@@ -7,6 +7,8 @@ verificate SHA-256 față de arhivă și păstrate nemodificate.
 ## Capturi
 
 - `final/desktop-1672x941.png` — secțiunea finală la dimensiunea referinței;
+- `final/live-production-1672x941.png` — aceeași secțiune capturată de pe
+  `https://cloudgaming.ro` după publicare;
 - `final/tablet-1024.png`, `final/tablet-768.png`, `final/mobile-390.png` —
   verificările responsive;
 - `comparison-overlay-50.png` — referința și implementarea suprapuse;
@@ -28,6 +30,19 @@ păstrează capturile și măsurătorile folosite la rafinare.
 
 Inter este autogăzduit și folosit exclusiv în această secțiune. Licența SIL
 Open Font License este păstrată în `static/fonts/Inter-OFL.txt`.
+
+## Publicare
+
+Commit: `e9854a0` (`feat: reproduce approved how-it-works section`).
+
+Publicarea a actualizat exclusiv template-ul homepage-ului, CSS-ul secțiunii,
+fontul și asset-urile vizuale. Gunicorn a primit `HUP` pentru reîncărcarea
+graceful a workerilor; `cloudgaming-domain-origin.service` a rămas activ.
+Backupul fișierelor înlocuite este în
+`/home/paul-ioan-somesan-rig-ai-2/private-cloud-gaming/runtime/how-it-works-deploy.C7QoNJiD`.
+
+Verificarea live a returnat HTTP 200, fără overflow orizontal, cu CSS-ul
+`home-2027.min.css?v=2027-12-09-14` și fontul Inter încărcat local.
 
 ## Drepturi asupra artwork-urilor
 

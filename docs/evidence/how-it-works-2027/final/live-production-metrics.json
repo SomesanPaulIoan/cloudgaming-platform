@@ -1,0 +1,81 @@
+{
+  "status": "complete",
+  "viewport": {
+    "w": 1672,
+    "h": 941
+  },
+  "stylesheet": "https://cloudgaming.ro/static/home-2027.min.css?v=2027-12-09-14",
+  "section": {
+    "x": 0,
+    "y": -0.38,
+    "w": 1672,
+    "h": 941,
+    "bottom": 940.63
+  },
+  "cards": [
+    {
+      "x": 80,
+      "y": 304.47,
+      "w": 486.66,
+      "h": 449.77
+    },
+    {
+      "x": 592.66,
+      "y": 304.47,
+      "w": 486.67,
+      "h": 449.77
+    },
+    {
+      "x": 1105.33,
+      "y": 304.47,
+      "w": 486.66,
+      "h": 449.77
+    }
+  ],
+  "banner": {
+    "x": 327,
+    "y": 801.2,
+    "w": 1018,
+    "h": 65,
+    "bottom": 866.2
+  },
+  "font": "Inter, \"Helvetica Neue\", Arial, sans-serif",
+  "scrollWidth": 1672,
+  "images": [
+    {
+      "src": "step-01-signup.avif",
+      "natural": [
+        454,
+        278
+      ],
+      "rendered": [
+        455,
+        278
+      ]
+    },
+    {
+      "src": "step-02-library.avif",
+      "natural": [
+        449,
+        278
+      ],
+      "rendered": [
+        455,
+        278
+      ]
+    },
+    {
+      "src": "step-03-stream.avif",
+      "natural": [
+        450,
+        278
+      ],
+      "rendered": [
+        455,
+        278
+      ]
+    }
+  ],
+  "errors": [],
+  "httpStatus": 200
+}
