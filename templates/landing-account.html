@@ -9,19 +9,15 @@
 <link rel="icon" href="/static/art/cloudgaming-2027.png" type="image/png">
 <link rel="stylesheet" href="/static/cg-core-2027.min.css?v=2027-12-09-3">
 <link rel="stylesheet" href="/static/volcanic-auth.css?v=1">
-<script defer src="/static/storefront.min.js?v=2027-12-09-4"></script>
+<script defer src="/static/storefront.min.js?v=shared-menu-1"></script>
 {% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
+{% include 'site-navigation-assets.html' %}
 </head>
 <body class="storefront auth-page" data-auth-page="{{ 'signup' if signup else 'login' }}">
 <a class="cg-skip" href="#content">Sari la conținut</a>
+{% from 'site-navigation.html' import site_header %}
+{{ site_header() }}
 <div class="auth-shell">
-  <header class="auth-header">
-    <a class="cg-brand" href="/" aria-label="CloudGaming.ro – pagina principală">
-      <svg class="auth-cloud" aria-hidden="true" viewBox="0 0 44 32" fill="none"><path d="M12 27.5h24a7.5 7.5 0 0 0 .6-14.98A11.5 11.5 0 0 0 13.4 15.7A6.2 6.2 0 0 0 12 27.5Z" stroke="currentColor" stroke-width="2.4"/><path d="m19 12 10 6-10 6z" fill="#f7f7f7"/></svg>
-      <span>CloudGaming<span>.ro</span></span>
-    </a>
-    <a class="auth-back" href="/"><span aria-hidden="true">←</span> Pagina principală</a>
-  </header>
 
   <main id="content" class="auth-main">
     <section class="auth-visual" aria-label="CloudGaming.ro direct în browser">

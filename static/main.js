@@ -46,18 +46,6 @@ const gameFeatures = {
   236390: 'Vehicule · Multiplayer',
   230410: 'Action RPG · Multiplayer',
 };
-const gameCovers = {
-  271590: '/static/art/gta-v-legacy.jpg',
-  3240220: '/static/art/gta-v-enhanced.jpg',
-  1174180: '/static/art/library-1174180.jpg',
-  990080: '/static/art/library-990080.jpg',
-  1091500: '/static/art/library-1091500.jpg',
-  570: '/static/art/library-570.jpg',
-  2357570: '/static/art/library-2357570.jpg',
-  578080: '/static/art/library-578080.jpg',
-  236390: '/static/art/library-236390.jpg',
-  230410: '/static/art/library-230410.jpg',
-};
 const windowsCatalogGames = new Set(Object.keys(gameTitles).map(Number));
 let pendingBooking;
 const pendingPackages = new Map();
@@ -127,7 +115,8 @@ function updatePricing(account) {
     link.textContent = 'Cumpără';
     link.setAttribute('aria-label', 'Cumpără · ' + link.dataset.pricingPlan);
   }
-  byId('pricing-account-note').hidden = false;
+  const note = byId('pricing-account-note');
+  if (note) note.hidden = false;
 }
 
 function setAccount(account) {
@@ -743,13 +732,17 @@ function renderGameCards() {
     card.className = 'game-card';
     card.dataset.appId = id;
     card.setAttribute('aria-pressed', String(id === selectedGame));
-    if (gameCovers[id] && !document.body.classList.contains('workspace')) {
-      const cover = document.createElement('img');
-      cover.src = gameCovers[id];
-      cover.alt = '';
-      cover.loading = 'lazy';
-      card.append(cover);
-    }
+    const cover = document.createElement('img');
+    const art = '/static/art/library-hd/' + id + '-';
+    cover.alt = '';
+    cover.width = 640;
+    cover.height = 360;
+    cover.decoding = 'async';
+    cover.loading = 'lazy';
+    cover.sizes = '(max-width: 700px) 46vw, (max-width: 900px) 44vw, (max-width: 1260px) 32vw, 25vw';
+    cover.srcset = [640, 1280, 3840].map(width => art + width + '.webp ' + width + 'w').join(', ');
+    cover.src = art + '640.webp';
+    card.append(cover);
     const title = document.createElement('strong');
     title.textContent = gameTitles[id];
     const edition = document.createElement('span');

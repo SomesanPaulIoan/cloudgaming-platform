@@ -44,14 +44,15 @@
 } | tojson }}
 </script>
 <script defer src="/static/session-state.min.js?v=2027-12-09-4"></script>
-<script defer src="/static/main.min.js?v=2027-12-09-4"></script>
-<script defer src="/static/storefront.min.js?v=2027-12-09-4"></script>
+<script defer src="/static/main.min.js?v=library-hd-1"></script>
+<script defer src="/static/storefront.min.js?v=shared-menu-1"></script>
+{% include 'site-navigation-assets.html' %}
 </head>
 <body class="storefront cg2027-home" data-dashboard="0">
 <a class="cg-skip" href="#content">Sari la conținut</a>
 {% from 'site-navigation.html' import site_header %}
 {% from 'volcanic-icons.html' import outline %}
-{{ site_header(cinematic=true) }}
+{{ site_header() }}
 
 {% macro game_card(game) %}
 <article class="game-2027-card">
