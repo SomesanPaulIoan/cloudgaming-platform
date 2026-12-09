@@ -1,5 +1,96 @@
 # CloudGaming.ro streaming performance — 2026-12-07
 
+## Update 2026-12-09 — GTA launch hardening and measured MacBook latency
+
+The failed owner session `bf14b39d-ee5d-4639-a1ea-ba9dd2029955` was traced to
+six separate stream/launch defects:
+
+- Steam reported `Update Required` for a `52.6 MB` update after the user had
+  already been placed in Steam.
+- The EULA was rendered inside the full Steam client, whose library controls
+  remained reachable.
+- The automatic fallback launched `GTA5_Enhanced.exe -nobattleye` directly.
+- That process opened `ERR_NO_LAUNCHER`, but the capture path treated the
+  executable/window as a possible game surface.
+- Hardware-render readiness expired after approximately nine seconds.
+- Failed NVMe cleanup retained QEMU block node `pcg-warm-game`.
+
+The candidate implementation now:
+
+- waits on the AppManifest, content-log state and Steam update byte counters
+  before exposing the game surface;
+- rejects `ERR_*`, crash, non-responding and terminal error windows;
+- keeps the same session and WebRTC generations across official
+  Steam/Rockstar launch handoff;
+- never automatically falls back to the direct GTA executable;
+- removes `-nobattleye` from the official and dead direct-launch paths;
+- permits up to 45 seconds when hardware rendering is still progressing, while
+  failing immediately on terminal evidence;
+- makes every authentication surface keyboard-only and blocks
+  Ctrl/Alt/Meta shortcut combinations in the input controller;
+- gives the capture sender three controlled recovery attempts;
+- takes the NVMe overlay offline in the guest before `device_del`, then waits
+  up to 60 seconds for `blockdev-del`.
+
+Targeted suite: `81` tests OK, `1` skipped. The patched PowerShell files were
+also parsed inside Windows. The reviewed static D3D11 marker executable has
+SHA-256
+`0550547f9135403ec364853c817c62009611efc2530c1c48b77480920698b36e`.
+
+The real owner-profile GTA surface test did **not** reach a frame. Session
+`911ec76d-9405-418b-853e-bb30a5c0794a` reached `PREPARING_STREAM`, but no
+approved Steam authentication or game window appeared within the guarded
+deadline. No EULA was accepted and no credentials were submitted. Therefore
+EULA visibility/interactivity remains **NOT VALIDATED** on this candidate.
+
+Candidate canary release on Rig 2 `warm01`:
+
+```text
+/opt/cloudgaming-windows-all-20261209T0005Z
+SHA256SUMS e567d309f589522b296aa4afbb8cf3bdd0f96c553d2b315845feb32c9d791174
+```
+
+The other 18 slots remain on the stable `20261208T1628Z` release. Full rollout
+is intentionally blocked pending real GTA/EULA validation.
+
+### MacBook software input-to-present
+
+The benchmark used the MacBook's real Chrome, normal internet media path and
+the production player input DataChannel. A unique eight-bit marker was rendered
+by a native D3D11 swapchain and detected through
+`requestVideoFrameCallback`. The numbers are software input-to-present values,
+not physical input-to-photon and not RTT.
+
+| Configuration | Valid / expired | Min | P50 | P95 | P99 | Max |
+|---|---:|---:|---:|---:|---:|---:|
+| `2560x1440`, H.264, direct UDP | `200 / 1` | `93.2 ms` | `154.6 ms` | `310.4 ms` | `404.1 ms` | `444.4 ms` |
+| `1920x1080`, H.264, direct UDP | `200 / 1` | `95.4 ms` | `142.0 ms` | `284.4 ms` | `335.4 ms` | `445.3 ms` |
+
+At 1440p the measured decoder-processing P50/P95/P99 was
+`2.5/3.5/4.3 ms`; at 1080p it was `2.0/2.8/3.5 ms`. Current selected-pair RTT
+was `42 ms` at 1440p and `39 ms` at 1080p. Both runs had zero packet loss,
+zero dropped frames and zero freezes. The dominant latency interval was
+DataChannel input to the first decoded response frame:
+`121.6 ms` P50 at 1440p and `110.0 ms` P50 at 1080p.
+
+The `50–60 ms` total-latency target was not met. The result does not include
+physical keyboard scan or display photon emission. Evidence:
+
+- `docs/evidence/input-to-present-20261208T2345Z-rig2-rtx4090-1440p/`
+- `docs/evidence/input-to-present-20261209T0032Z-rig2-rtx4090-1080p/`
+
+### Measured startup and cleanup
+
+The valid 1440p synthetic session reported warm preparation stages:
+`lease 0.01 s`, `seat 18.07 s`, `guest 46.04 s`, `virtual display 63.70 s`,
+`DWM 69.85 s`, `stream state 69.94 s`. Browser request-to-first-decoded-frame
+was `100.714 s`. Cleanup was `13.00 s`.
+
+The 1080p session reported `24.60 s` through guest preparation and
+`91.005 s` browser request-to-first-decoded-frame. This excludes GTA launcher
+and authentication time. These measurements do not satisfy the `20–30 s`
+warm or `<60 s` first-frame targets.
+
 ## Update 2026-12-08 16:50 UTC — 4 ms WGC interval removes frame coalescing
 
 The DWM fix removed the 30 FPS ceiling, but a 16.666 ms WGC minimum update

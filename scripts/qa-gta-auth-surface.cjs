@@ -89,12 +89,13 @@ async function main() {
   try {
     await page.goto(origin + '/', {waitUntil: 'load', timeout: 30000});
     const requestStarted = Date.now();
-    session = await page.evaluate(async duration => {
+    session = await page.evaluate(async ({duration, rig, gpu}) => {
       const payload = {
         game_app_id: 3240220,
         duration_seconds: duration,
         request_id: crypto.randomUUID(),
       };
+      if (rig && gpu) Object.assign(payload, {rig, gpu});
       const post = async body => {
         const response = await fetch('/api/sessions', {
           method: 'POST',
@@ -122,7 +123,8 @@ async function main() {
         throw new Error(`Session start failed: ${result.status} ${JSON.stringify(result.body)}`);
       }
       return result.body.id;
-    }, Number(auth.session_seconds || 1800));
+    }, {duration: Number(auth.session_seconds || 1800), rig: auth.rig || null,
+      gpu: auth.gpu || null});
     const acceptedMs = Date.now() - requestStarted;
     console.log('Session accepted', session);
     await page.goto(`${origin}/gaming/session/${session}`, {

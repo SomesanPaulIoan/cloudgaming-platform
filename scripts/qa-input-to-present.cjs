@@ -486,6 +486,9 @@ async function main() {
       inputToPresentMs: summary(valid.map(trial => trial.totalMs)),
       inputToCallbackMs: summary(valid.map(trial => trial.callbackTotalMs)),
       eventToDataChannelMs: summary(valid.map(trial => trial.sendMs)),
+      dataChannelToReceiveMs: summary(valid.map(trial => trial.receiveTime - trial.sendAt)),
+      dataChannelToPresentationMs: summary(valid.map(
+        trial => trial.presentationTime - trial.sendAt)),
       receiveToPresentationMs: summary(valid.map(trial => trial.presentationTime - trial.receiveTime)),
       decodeProcessingMs: summary(valid.map(trial => trial.processingDuration * 1000)),
       framePacingMs: summary(intervals),
@@ -520,7 +523,7 @@ async function main() {
   }
 }
 
-main().catch(error => {
+main().then(() => process.exit(0)).catch(error => {
   console.error(error.stack || error);
   process.exit(1);
 });

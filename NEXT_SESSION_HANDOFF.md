@@ -1,5 +1,62 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-09 01:00 UTC` — launch hardening; real EULA still gated
+
+The owner GTA failure was fixed in code but is not yet qualified with the
+owner's Steam authentication:
+
+- Steam content preflight now gates the game surface until the update finishes.
+- `ERR_NO_LAUNCHER`, crash and terminal windows are never READY candidates.
+- Automatic direct `GTA5_Enhanced.exe -nobattleye` fallback was removed.
+- Official Steam/Rockstar launch and the same session ID are preserved.
+- Authentication input is keyboard-only; pointer, wheel and shortcut
+  combinations are blocked before injection.
+- Hardware readiness may use up to 45 seconds when progress continues.
+- NVMe cleanup now offlines the guest disk before QEMU removal.
+
+The canary real-profile test `911ec76d-9405-418b-853e-bb30a5c0794a`
+reached `PREPARING_STREAM`, but Steam authentication/game-window discovery did
+not complete within the guarded window. No EULA was accepted and no credentials
+were entered. Steam EULA visual/interactive validation remains **NOT PROVEN**.
+
+Candidate canary:
+
+```text
+/opt/cloudgaming-windows-all-20261209T0005Z
+SHA256SUMS e567d309f589522b296aa4afbb8cf3bdd0f96c553d2b315845feb32c9d791174
+```
+
+Only Rig 2 `warm01` was restarted on this candidate. The other 18 slots remain
+on stable `20261208T1628Z`. Do not roll the candidate to the fleet until the
+owner Steam/EULA path and an actual gameplay frame pass.
+
+Software input-to-present on the owner MacBook, using production DataChannel
+input and `requestVideoFrameCallback`:
+
+| Mode | Samples | P50 | P95 | P99 | Max |
+|---|---:|---:|---:|---:|---:|
+| 1440p H.264 direct UDP | `200 valid / 1 expired` | `154.6 ms` | `310.4 ms` | `404.1 ms` | `444.4 ms` |
+| 1080p H.264 direct UDP | `200 valid / 1 expired` | `142.0 ms` | `284.4 ms` | `335.4 ms` | `445.3 ms` |
+
+Decoder processing was only `2.5 ms` P50 at 1440p and `2.0 ms` P50 at 1080p.
+The dominant delay was DataChannel input to first decoded response frame. Both
+runs had zero loss, zero dropped frames and zero freezes. These are not
+input-to-photon values. The `50–60 ms` target is not met.
+
+Request-to-first-decoded-frame was `100.714 s` for the 1440p synthetic session
+and `91.005 s` for 1080p. Warm preparation was `22–36 s` in recent sessions,
+but complete startup remains over target.
+
+Evidence:
+
+- `docs/evidence/input-to-present-20261208T2345Z-rig2-rtx4090-1440p/`
+- `docs/evidence/input-to-present-20261209T0032Z-rig2-rtx4090-1080p/`
+
+Targeted stream tests: `81` OK, `1` skipped. Current blockers are real Steam
+authentication/EULA, physical input-to-photon measurement, codec comparison,
+A→B→A hardware isolation, reconnect/TURN qualification, 19-session capacity and
+fresh Pearl share receipts for the final release.
+
 ## Update `2026-12-08 16:50 UTC` — WGC 4 ms release reaches stable 60 FPS
 
 The 16.666 ms WGC ceiling still coalesced occasional source intervals that
