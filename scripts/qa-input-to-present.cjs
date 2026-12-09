@@ -425,6 +425,13 @@ async function main() {
         && video.currentTime > 0;
     }, {width, height}, {timeout: Number(auth.startup_timeout_seconds || 300) * 1000});
     const firstFrameAt = Date.now();
+    // The first decoded frame can become available while the stage overlay is
+    // still transitioning. Re-enter the stream before requiring pointer input.
+    const enterAfterFrame = page.locator('#stage-enter');
+    if (await enterAfterFrame.isVisible().catch(() => false)) {
+      await enterAfterFrame.click().catch(() => {});
+      await page.waitForTimeout(250);
+    }
     await page.locator('#windows-video').click({force: true});
     await page.evaluate(async () => {
       const video = document.querySelector('#windows-video');
