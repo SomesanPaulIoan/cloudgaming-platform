@@ -808,14 +808,7 @@ public sealed class PilotGst : IDisposable
                 }
             }
             channel = CreateChannel(webrtc, MotionLabel, "options, ordered=(boolean)false, max-packet-lifetime=(int)75");
-            // Keyboard/button state is an idempotent snapshot. An ordered SCTP
-            // channel head-of-line blocks every following key event behind a
-            // retransmit. Unordered delivery removes that stall while
-            // remaining reliable (default max-retransmits), so one-shot
-            // messages such as input-ready are not dropped.
-            controlChannel = CreateChannel(
-                webrtc, ControlLabel,
-                "options, ordered=(boolean)false");
+            controlChannel = CreateChannel(webrtc, ControlLabel, "options, ordered=(boolean)true");
         }
         catch (Exception) { Console.Error.WriteLine("Pilot data channel could not be initialized."); }
     }
