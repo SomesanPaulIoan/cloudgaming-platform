@@ -934,6 +934,21 @@ public sealed class PilotGst : IDisposable
             }
             return;
         }
+        // Diagnostic-only fast echo for DataChannel RTT measurement. The
+        // browser sends "echo:<id>" and the sender replies immediately with
+        // "echo:<id>:<server_ms>". This path is outside the proof/input state
+        // machine and never injects input.
+        if (sender == channel && message.StartsWith("echo:", StringComparison.Ordinal))
+        {
+            long id;
+            if (long.TryParse(message.Substring(5), out id) && id > 0 && channelOpen)
+            {
+                string reply = string.Format(CultureInfo.InvariantCulture,
+                    "echo:{0}:{1:F3}", id, Milliseconds(tick));
+                gst_webrtc_data_channel_send_string(channel, reply);
+            }
+            return;
+        }
         if (length < 35) return;
         int separator = message.IndexOf(':', 33);
         long sequence;
