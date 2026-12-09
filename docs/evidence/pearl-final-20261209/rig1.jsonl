@@ -1,0 +1,7 @@
+{"config":"/etc/pcg-windows-catalog-warm-rig1-17-gta.json","rig":"rig1","bdf":"0000:17:00.0","phase":"idle","revision":3,"mining":{"outcome":"MINER_SHARE_ACCEPTED","revision":3,"reason":null},"result":"MINER_SHARE_ACCEPTED"}
+{"config":"/etc/pcg-windows-catalog-warm-rig1-17.json","rig":"rig1","bdf":"0000:17:00.0","result":"SKIPPED_DUPLICATE_CONFIG"}
+{"config":"/etc/pcg-windows-catalog-warm-rig1-65.json","rig":"rig1","bdf":"0000:65:00.0","phase":"idle","revision":1,"mining":{"outcome":"MINER_SHARE_ACCEPTED","revision":1,"reason":null},"result":"MINER_SHARE_ACCEPTED"}
+{"config":"/etc/pcg-windows-catalog-warm-rig1-b3.json","rig":"rig1","bdf":"0000:b3:00.0","phase":"idle","revision":3,"mining":{"outcome":"MINER_SHARE_ACCEPTED","revision":3,"reason":null},"result":"MINER_SHARE_ACCEPTED"}
+{"config":"/etc/pcg-windows-catalog-warm-rig1-b4-direct60.json","rig":"rig1","bdf":"0000:b4:00.0","phase":"idle","revision":3,"mining":{"outcome":"MINER_SHARE_ACCEPTED","revision":3,"reason":null},"result":"MINER_SHARE_ACCEPTED"}
+{"config":"/etc/pcg-windows-catalog-warm-rig1-b4.json","rig":"rig1","bdf":"0000:b4:00.0","result":"SKIPPED_DUPLICATE_CONFIG"}
+{"accepted":4,"skipped":0,"duplicates":2,"failed":0}
