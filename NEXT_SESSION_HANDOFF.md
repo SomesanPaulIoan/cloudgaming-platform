@@ -2,6 +2,14 @@
 
 ## Update `2026-12-09 17:15 UTC` — baseline measured; num-buffers confirmed as the EOS bug
 
+Five additional dedicated QA admin accounts are provisioned for the 5-account
+first/second-login validation at 20:00 (accounts 172–176, tokens and QA
+entitlements valid 8 h; their profile volumes are created on first checkout).
+The host cannot self-serve the IPv4 challenge for the direct-UDP media path
+(the proof endpoint is gateway-scoped), so the browser-verified part of the
+validation, A→B→A isolation and A/B/C/D/E latency runs require the MacBook
+browser, which the owner will free up at 20:00.
+
 The first clean MacBook 1440p measurement is in (baseline A, no speculative
 media changes):
 
