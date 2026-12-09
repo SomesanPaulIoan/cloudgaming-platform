@@ -209,6 +209,7 @@
 .cg2027-home,.cg2027-home .how-reference,.cg2027-home :is(h1,h2,h3,p,a,button,summary,small,strong,b,span) {font-family:Inter,Arial,sans-serif}
 .cg2027-home .cg-button {font-weight:650}
 .cg2027-home .cg-login-link {display:inline-flex;align-items:center;justify-content:center;padding-block:0}
+.cg2027-home .cg-nav-actions .cg-login-link[href="/cont#jocuri"] {display:none}
 .cg2027-home .cg-brand svg path+path {fill:#f7f7f7}
 .cg2027-home .cg-eyebrow,.cg2027-home .how-reference-eyebrow {color:var(--lime);font-weight:700;letter-spacing:.11em}
 .cg2027-home .cg-eyebrow {display:flex;align-items:center;gap:12px}
