@@ -432,15 +432,16 @@ public static class QAGtaWindow {
             throw 'The approved window is not attached to the virtual monitor.'
         }
         $capture = @('capture-api=wgc',"adapter=$AdapterIndex",
-            "monitor-handle=$($monitor.ToInt64())",'show-cursor=true')
+            "monitor-handle=$($monitor.ToInt64())",'show-cursor=true','num-buffers=3')
     } elseif ($SyntheticPattern) {
         # Capture the composited full monitor through the patched WGC plugin.
         # MinUpdateInterval is set to 4 ms in the reviewed plugin build.
         $capture = @('capture-api=wgc',
             "window-handle=$($handle.ToInt64())",'window-capture-mode=client',
-            'show-cursor=true')
+            'show-cursor=true','num-buffers=3')
     } else {
-        $capture = @('capture-api=wgc',"adapter=$AdapterIndex","window-handle=$($handle.ToInt64())")
+        $capture = @('capture-api=wgc',"adapter=$AdapterIndex",
+            "window-handle=$($handle.ToInt64())",'num-buffers=3')
     }
     if ($PilotGameOnly -and !$UseWindowAdapter) {
         $showCursor = if ($CustomerPhase -eq 'auth' -or $CustomerAppId -in @(730, 230410, 2357570)) {
@@ -526,7 +527,10 @@ if ($PilotLowDelay) {
     $encodedQueue += @('max-size-buffers=4','max-size-bytes=0','max-size-time=0')
     $targetKbps = if ($PilotVideoKbps) { $PilotVideoKbps } else { 10000 }
     if ($PilotGccFollow) { $targetKbps = [Math]::Min($targetKbps, 5000) }
-    $rate = @("bitrate=$targetKbps",'rc-mode=cbr','vbv-buffer-size=350')
+    # A smaller VBV window trades a little CBR smoothing for a materially
+    # lower encoder buffer delay. 150 kbit is ~30 ms at 5 Mbps and keeps the
+    # 1440p60 picture sharp while preventing NVENC from holding several frames.
+    $rate = @("bitrate=$targetKbps",'rc-mode=cbr','vbv-buffer-size=150')
 }
 $handoff = if ($PilotDirectSender) {
     $traceWhip + $transport

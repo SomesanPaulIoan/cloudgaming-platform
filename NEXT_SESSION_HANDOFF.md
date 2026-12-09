@@ -1,5 +1,39 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-09 13:00 UTC` — latency attribution corrected; capture/encode is the bottleneck
+
+Independent review of the 1440p evidence found that the previous session
+**misattributed the dominant latency to the DataChannel**. The field reported
+as `dataChannelToReceiveMs` was computed from
+`requestVideoFrameCallback.metadata.receiveTime - RTCDataChannel sendAt`, i.e.
+it measures *input send → the response video frame arriving at the browser*,
+not DataChannel transport. It also mixes a media-timeline timestamp with
+`performance.now()` without an epoch check.
+
+The headline metric stays valid:
+`presentationTime - keydownEventAt` is a correct software input-to-present
+measurement (P50 170.3 ms). The server-side QPC stages are fast
+(receive→inject 1.8 ms, render→present 16.2 ms) and the browser frame
+receive→present stage is small (25.5 ms). Subtracting the known stages leaves
+**~100 ms in WGC capture + GPU copy + NVENC + RTP packetization** — roughly six
+60 Hz frames of stale-frame buffering. That, not the input channel, is the
+primary bottleneck. The reverted "unordered control channel" experiment was
+chasing the wrong component.
+
+Conservative latency reductions are staged on the canary branch (not yet
+released):
+
+- WGC frame pool bounded to `num-buffers=3`.
+- NVENC CBR VBV reduced `350 → 150 kbit`.
+- The misleading benchmark field is renamed `inputSendToVideoReceiveMs`.
+
+Full analysis: `docs/STREAMING_LATENCY_ROOT_CAUSE_20261209.md`.
+
+The definitive per-stage fix still needs one fresh instrumented run that also
+collects `gta-pipeline-timing.log` (absent from the 1136Z run). That run
+requires a fresh QA entitlement and, for the WAN figure, the owner MacBook CDP
+channel — both unavailable to this session.
+
 ## Update `2026-12-09 12:00 UTC` — localized Steam auth restored; canary only
 
 The real owner-profile path now reaches the localized Steam WebHelper login

@@ -563,8 +563,15 @@ async function main() {
       inputToPresentMs: summary(valid.map(trial => trial.totalMs)),
       inputToCallbackMs: summary(valid.map(trial => trial.callbackTotalMs)),
       eventToDataChannelMs: summary(valid.map(trial => trial.sendMs)),
-      dataChannelToReceiveMs: summary(valid.map(trial => trial.receiveTime - trial.sendAt)),
-      dataChannelToPresentationMs: summary(valid.map(
+      // `receiveTime` is a media-timeline timestamp from
+      // requestVideoFrameCallback and is NOT guaranteed to share an epoch with
+      // performance.now(). These fields therefore measure "input send -> the
+      // video frame carrying the response arriving at the browser", i.e. the
+      // full server pipeline plus one-way video transport. They must never be
+      // reported as DataChannel transport latency, which is only
+      // eventToDataChannelMs (keydown -> channel.send).
+      inputSendToVideoReceiveMs: summary(valid.map(trial => trial.receiveTime - trial.sendAt)),
+      inputSendToVideoPresentationMs: summary(valid.map(
         trial => trial.presentationTime - trial.sendAt)),
       receiveToPresentationMs: summary(valid.map(trial => trial.presentationTime - trial.receiveTime)),
       decodeProcessingMs: summary(valid.map(trial => trial.processingDuration * 1000)),

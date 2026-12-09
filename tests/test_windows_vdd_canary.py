@@ -81,7 +81,8 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn('args += " -UseWindowAdapter"', sender)
         self.assertIn("max-size-buffers=2", capture)
         self.assertIn("'preset=p3'", capture)
-        self.assertIn("'vbv-buffer-size=350'", capture)
+        self.assertIn("'vbv-buffer-size=150'", capture)
+        self.assertIn("'num-buffers=3'", capture)
 
     def test_reviewed_wgc_4ms_plugin_has_exact_stock_rollback(self):
         plugin = Path(
@@ -175,7 +176,8 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn("encoding-name=H264", pilot)
         self.assertIn("rtcp-fb-transport-cc=(boolean)true", pilot)
         self.assertIn("max-size-buffers=4", Path("guest/windows/Test-QAWebRtc.ps1").read_text())
-        self.assertIn("vbv-buffer-size=350", Path("guest/windows/Test-QAWebRtc.ps1").read_text())
+        self.assertIn("vbv-buffer-size=150", Path("guest/windows/Test-QAWebRtc.ps1").read_text())
+        self.assertIn("num-buffers=3", Path("guest/windows/Test-QAWebRtc.ps1").read_text())
         self.assertIn('SetUIntProperty(pay, "ssrc", directVideoSsrc', pilot)
         self.assertIn('"ssrc=(uint)" + directVideoSsrc', pilot)
         self.assertIn('",extmap-1=(string)" + TwccUri', pilot)
