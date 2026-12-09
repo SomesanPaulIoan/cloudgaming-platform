@@ -237,7 +237,7 @@ class WindowsCatalogWorker:
                                 width = pending.get("qa_pattern_width")
                                 height = pending.get("qa_pattern_height")
                                 if width is None or height is None:
-                                    marker = Path(warm.host.workspace) / "qa-pattern-resolution"
+                                    marker = Path(warm.runtime.directory) / "qa-pattern-resolution"
                                     if (marker.is_file() and not marker.is_symlink()
                                             and marker.stat().st_size <= 16):
                                         fields = marker.read_text(encoding="ascii").strip().split("x")
