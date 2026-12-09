@@ -26,8 +26,11 @@ class StorefrontVisualContractTests(unittest.TestCase):
         html = response.get_data(as_text=True)
         self.assertIn("Nu ai nevoie de un PC de gaming.", html)
         self.assertIn("Ai nevoie doar de un browser.", html)
-        self.assertIn("Joacă prima oră gratuit", html)
+        self.assertIn("Începe gratuit", html)
         self.assertIn("Explorează jocurile", html)
+        self.assertIn("Ce jucăm astăzi?", html)
+        self.assertIn("Descoperă următoarea ta aventură.", html)
+        self.assertIn("Prima oră de gaming este din partea noastră", html)
         self.assertIn('data-founder-offer', html)
         self.assertIn("10 ore de gaming", html)
         self.assertIn("Founding Member", html)
@@ -35,13 +38,17 @@ class StorefrontVisualContractTests(unittest.TestCase):
         self.assertNotIn("Publicăm doar jocurile care sunt gata", html)
         self.assertNotIn(">pilot<", html.lower())
         self.assertNotIn("perioada beta", html.lower())
-        self.assertIn("/static/brand-2027.css", html)
-        self.assertIn("/static/landing-2027.css", html)
+        self.assertIn("/static/home-2027.min.css", html)
 
     def test_public_catalog_lists_only_backend_authorized_games(self):
         template = (ROOT / "templates/landing.html").read_text()
         self.assertIn("{% if games %}", template)
-        self.assertIn("{% for game in games[:6] %}", template)
+        self.assertIn("{% for game in free_games[:6] %}", template)
+        self.assertIn("{% for game in licensed_games[:6] %}", template)
+        self.assertIn("free_games = games | selectattr('free_to_play')", template)
+        self.assertIn("licensed_games = games | rejectattr('free_to_play')", template)
+        self.assertIn("Fără licență suplimentară", template)
+        self.assertIn("Cu licența ta personală", template)
         self.assertNotIn("PUBLIC_GAMES", template)
 
     def test_auth_preserves_registration_fields_and_brand_image(self):
@@ -55,9 +62,9 @@ class StorefrontVisualContractTests(unittest.TestCase):
         ):
             with self.subTest(field=field):
                 self.assertIn(field, template)
-        self.assertIn("cloudgaming-hero-2027.webp", template)
+        self.assertIn("cloudgaming-hero-natural.avif", template)
         self.assertIn("feedback", template)
-        self.assertIn("brand-2027.css", template)
+        self.assertIn("cg-core-2027.min.css", template)
 
     def test_brand_assets_use_the_black_green_palette_without_legacy_purple(self):
         css = "\n".join(
@@ -91,6 +98,7 @@ class StorefrontVisualContractTests(unittest.TestCase):
         self.assertNotIn("60ms", template)
         self.assertIn("benchmark-uri grafice dinamice", template)
         self.assertIn("experiența poate varia", template)
+        self.assertNotIn("latență de 60", template)
 
 
 if __name__ == "__main__":

@@ -611,7 +611,7 @@ h1 em{font-style:normal}
   .bento-large{grid-column:span 7}.bento-gpu{grid-column:span 5}
   .auth-main{width:calc(100% - 48px)}
 }
-@media(max-width:980px){
+@media(max-width:1100px){
   .cg-header,.cg-header-inner{height:68px}
   .cg-menu-button{display:inline-flex}
   .cg-primary-nav{position:absolute;left:20px;right:20px;top:58px;display:none;padding:18px;border:1px solid var(--cg-line-strong);border-radius:14px;background:rgba(14,14,14,.98);box-shadow:0 25px 60px rgba(0,0,0,.55);backdrop-filter:blur(20px)}

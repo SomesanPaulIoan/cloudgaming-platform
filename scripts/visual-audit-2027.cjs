@@ -10,8 +10,11 @@ const browserPath = process.env.CG_CHROME_PATH || '/usr/bin/google-chrome';
 const viewports = [
   ['desktop-1920', 1920, 1080],
   ['desktop-1440', 1440, 1000],
-  ['tablet-820', 820, 1180],
+  ['desktop-1280', 1280, 900],
+  ['desktop-1024', 1024, 900],
+  ['tablet-768', 768, 1024],
   ['mobile-390', 390, 844],
+  ['mobile-375', 375, 812],
 ];
 
 async function main() {
@@ -32,6 +35,17 @@ async function main() {
     page.on('pageerror', error => consoleErrors.push(error.message));
 
     const response = await page.goto(`${baseUrl}/`, { waitUntil: 'networkidle', timeout: 30000 });
+    await page.evaluate(() => {
+      document.querySelectorAll('[data-reveal]').forEach(element => element.classList.add('is-revealed'));
+    });
+    await page.evaluate(async () => {
+      for (let y = 0; y < document.documentElement.scrollHeight; y += 700) {
+        window.scrollTo(0, y);
+        await new Promise(resolve => setTimeout(resolve, 35));
+      }
+      window.scrollTo(0, 0);
+    });
+    await page.waitForTimeout(250);
     await page.screenshot({
       path: path.join(output, `${name}-fold.jpg`),
       type: 'jpeg',

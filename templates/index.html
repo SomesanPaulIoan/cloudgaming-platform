@@ -10,13 +10,12 @@
 <link rel="stylesheet" href="/static/main.css?v=game-library-4">
 <link rel="stylesheet" href="/static/workspace.css?v=library-art-1">
 <link rel="stylesheet" href="/static/pricing.css?v=1">
-<link rel="stylesheet" href="/static/storefront.css?v=2027-12-07-1">
-<link rel="stylesheet" href="/static/dashboard-2027.css?v=2027-12-07-1">
-<script defer src="/static/session-state.js"></script>
-<script defer src="/static/main.js?v=all-rigs-1"></script>
+<link rel="stylesheet" href="/static/dashboard-2027.css?v=2027-12-09-2">
+<script defer src="/static/session-state.min.js?v=2027-12-09-4"></script>
+<script defer src="/static/main.min.js?v=2027-12-09-4"></script>
 {% if commercial_payments or commercial_sms or commercial_admin %}<script defer src="/static/commerce.js?v=invoice-tab-1"></script>{% endif %}
 <link rel="stylesheet" href="/static/footer.css?v=2">
-<link rel="stylesheet" href="/static/brand-2027.css?v=2027-12-09-1">
+<link rel="stylesheet" href="/static/cg-core-2027.min.css?v=2027-12-09-3">
 </head>
 <body class="storefront workspace workspace-account" data-dashboard="1">
 <a class="skip-link" href="#content">Sari la conținut</a>
@@ -25,9 +24,9 @@
     <a class="cg-brand" href="/" aria-label="CloudGaming.ro"><span class="cg-logo" aria-hidden="true"><i></i></span><span>CloudGaming<span>.ro</span></span></a>
     <nav id="app-nav" aria-label="Contul CloudGaming.ro" hidden>
       <div class="workspace-nav-primary">
-        <a href="#jocuri" data-view="jocuri">Biblioteca de jocuri</a>
+        <a href="#jocuri" data-view="jocuri">Jocuri</a>
+        <a href="#rezervari" data-view="rezervari">Rezervări</a>
         <a href="#ore" data-view="ore">Timp de joc</a>
-        <a href="#rezervari" data-view="rezervari">Rezervările mele</a>
         <a href="#istoric" data-view="istoric">Istoric</a>
       </div>
       <div class="workspace-nav-account">
@@ -176,7 +175,7 @@
     <section id="jocuri" data-panel hidden>
       <header class="library-hero">
         <h1>Biblioteca ta</h1>
-        <p>Alege un joc și intră în sesiune direct din browser.</p>
+        <p>Alege jocul și continuă direct în browser.</p>
       </header>
       <aside class="surface access-banner" id="steam-import" hidden>
         <div><strong>Atelier Steam · 700 GB</strong><p class="muted">Descarcă jocurile tale pe discul persistent de pe Rig 3.</p><p id="steam-import-message" role="status"></p></div>
@@ -187,7 +186,7 @@
         <button id="clear-game-booking" type="button" class="button button-quiet">Renunță la selecție</button>
       </div>
       <div class="game-library-layout">
-        <div id="game-library" class="game-cards" aria-label="Ediții disponibile"><p class="muted" role="status">Încărcăm biblioteca…</p></div>
+        <div id="game-library" class="game-cards is-loading" aria-label="Ediții disponibile"><p class="muted" role="status">Încărcăm biblioteca…</p></div>
         <section id="game-details" tabindex="-1" class="surface game-details" aria-labelledby="game-title" hidden>
           <h2 id="game-title"></h2>
           <p class="muted game-steam">Intră în joc cu propriul cont Steam.</p>

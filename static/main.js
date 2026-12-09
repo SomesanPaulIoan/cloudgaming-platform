@@ -776,7 +776,9 @@ function renderGameCards() {
     });
     return card;
   }));
-  if (!ids.length) list.textContent = 'Biblioteca este în pregătire.';
+  list.classList.toggle('is-loading', false);
+  list.classList.toggle('is-empty', !ids.length);
+  if (!ids.length) list.textContent = 'Momentan nu există configurații disponibile pentru contul tău.';
 }
 
 function updateGameControls() {

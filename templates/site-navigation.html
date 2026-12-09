@@ -5,14 +5,14 @@
       <span class="cg-logo" aria-hidden="true"><i></i></span>
       <span>CloudGaming<span>.ro</span></span>
     </a>
-    <button class="cg-menu-button" type="button" aria-label="Deschide meniul" aria-expanded="false" aria-controls="cg-primary-nav">
+    <button class="cg-menu-button" type="button" aria-label="Meniu" aria-expanded="false" aria-controls="cg-primary-nav">
       <span class="menu-label">Meniu</span>
       <span class="menu-lines" aria-hidden="true"><i></i><i></i></span>
     </button>
     <nav id="cg-primary-nav" class="cg-primary-nav" aria-label="Navigație principală">
       <div class="cg-nav-links">
-        <a href="/#cum-functioneaza">{{ 'Pagina principală' if entry else 'Cum funcționează' }}</a>
         {% if not entry %}<a href="/#jocuri">Jocuri</a>{% endif %}
+        <a href="/#cum-functioneaza">{{ 'Pagina principală' if entry else 'Cum funcționează' }}</a>
         <a href="/#performanta">Performanță</a>
         <a href="/#preturi">Prețuri</a>
       </div>

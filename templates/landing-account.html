@@ -7,9 +7,8 @@
 <title>{{ 'Creează-ți contul' if signup else 'Bine ai revenit' }} · CloudGaming.ro</title>
 <meta name="description" content="{{ 'Creează un cont CloudGaming.ro pentru gaming direct din browser.' if signup else 'Intră în contul CloudGaming.ro.' }}">
 <link rel="icon" href="/static/art/cloudgaming-2027.png" type="image/png">
-<link rel="stylesheet" href="/static/storefront.css?v=2027-12-07-1">
-<link rel="stylesheet" href="/static/brand-2027.css?v=2027-12-09-1">
-<script defer src="/static/storefront.js?v=2027-12-07-1"></script>
+<link rel="stylesheet" href="/static/cg-core-2027.min.css?v=2027-12-09-3">
+<script defer src="/static/storefront.min.js?v=2027-12-09-4"></script>
 {% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
 </head>
 <body class="storefront auth-page" data-auth-page="{{ 'signup' if signup else 'login' }}">
@@ -26,7 +25,11 @@
   <main id="content" class="auth-main">
     <section class="auth-visual" aria-label="CloudGaming.ro direct în browser">
       <div class="auth-visual-image">
-        <img src="/static/art/cloudgaming-hero-2027.webp" alt="Scenă de joc redată în verde RTX pe CloudGaming.ro" width="1920" height="960">
+        <picture>
+          <source type="image/avif" srcset="/static/art/cloudgaming-hero-natural.avif">
+          <source type="image/webp" srcset="/static/art/cloudgaming-hero-natural.webp">
+          <img src="/static/art/cloudgaming-hero-natural.webp" alt="Scenă cinematografică de curse într-un oraș la apus" width="1440" height="810">
+        </picture>
         <div class="auth-visual-shade"></div>
         <div class="auth-player"><span><i></i>CloudGaming.ro</span><b>Player</b></div>
       </div>

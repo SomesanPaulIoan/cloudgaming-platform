@@ -9,7 +9,6 @@
     if (!header || !menu || !nav) return;
     header.dataset.menuState = 'closed';
     menu.setAttribute('aria-expanded', 'false');
-    menu.setAttribute('aria-label', 'Deschide meniul');
     nav.removeAttribute('data-open');
   }
 
@@ -17,7 +16,6 @@
     const open = header.dataset.menuState !== 'open';
     header.dataset.menuState = open ? 'open' : 'closed';
     menu.setAttribute('aria-expanded', String(open));
-    menu.setAttribute('aria-label', open ? 'Închide meniul' : 'Deschide meniul');
     nav.toggleAttribute('data-open', open);
   });
   nav?.addEventListener('click', event => {
@@ -30,8 +28,35 @@
     }
   });
   window.addEventListener('resize', () => {
-    if (window.innerWidth > 880) closeMenu();
+    if (window.innerWidth > 1100) closeMenu();
   });
+
+  let headerTick = false;
+  const updateHeader = () => {
+    header?.classList.toggle('is-scrolled', window.scrollY > 12);
+    headerTick = false;
+  };
+  updateHeader();
+  window.addEventListener('scroll', () => {
+    if (headerTick) return;
+    headerTick = true;
+    window.requestAnimationFrame(updateHeader);
+  }, {passive: true});
+
+  document.documentElement.classList.add('js');
+  const revealItems = $$('[data-reveal]');
+  if ('IntersectionObserver' in window && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const revealObserver = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add('is-revealed');
+        revealObserver.unobserve(entry.target);
+      }
+    }, {rootMargin: '0px 0px -8% 0px', threshold: 0.05});
+    revealItems.forEach(item => revealObserver.observe(item));
+  } else {
+    revealItems.forEach(item => item.classList.add('is-revealed'));
+  }
 
   function message(text, error = true) {
     const node = $('#auth-message') || $('#lifecycle-message');
