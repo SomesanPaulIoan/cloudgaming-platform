@@ -80,6 +80,19 @@ class WindowsProfileVolume:
 
     def attach(self):
         self.verify_owner()
+        # Recover from an interrupted cleanup that left the fixed profile
+        # device/node attached. The warm handoff lock guarantees this slot has
+        # no concurrent lease, so a remaining node is always stale.
+        try:
+            self.qmp(self.qmp_path, "device_del", {"id": self.device})
+        except RuntimeError as error:
+            if "not found" not in str(error).lower():
+                raise
+        try:
+            self.qmp(self.qmp_path, "blockdev-del", {"node-name": self.node})
+        except RuntimeError as error:
+            if "not found" not in str(error).lower():
+                raise
         self.qmp(self.qmp_path, "blockdev-add", {
             "driver": "qcow2", "node-name": self.node, "backing": None,
             "file": {"driver": "file", "filename": str(self.disk)},
@@ -149,7 +162,31 @@ $parts = @(Get-Partition -DiskNumber $disk.Number | Where-Object {{
 if ($parts.Count -ne 1) {{ throw 'Expected one prepared NTFS profile partition' }}
 $partition = $parts[0]
 if ($partition.DriveLetter -ne 'P') {{
-    if (Get-Volume -DriveLetter P -ErrorAction SilentlyContinue) {{ throw 'Profile drive letter is occupied' }}
+    $occupied = Get-Volume -DriveLetter P -ErrorAction SilentlyContinue
+    if ($occupied) {{
+        # A previous abnormal session end may leave its profile volume mounted
+        # at P:. Offline the stale profile disk instead of crashing the new
+        # session. Only QEMU profile disks (serial pcg-*/pcgp*) are released;
+        # anything else is treated as a real conflict.
+        $stalePart = $occupied | Get-Partition -ErrorAction SilentlyContinue |
+            Select-Object -First 1
+        $staleDisk = if ($stalePart) {{
+            Get-Disk -Number $stalePart.DiskNumber -ErrorAction SilentlyContinue
+        }} else {{ $null }}
+        if (!$staleDisk -or $staleDisk.IsBoot -or $staleDisk.IsSystem -or
+                !$staleDisk.SerialNumber) {{
+            throw 'Profile drive letter is occupied by an unrecognized disk'
+        }}
+        $staleSerial = $staleDisk.SerialNumber.Trim()
+        if (!($staleSerial -like 'pcg-*' -or $staleSerial -like 'pcgp*')) {{
+            throw 'Profile drive letter is occupied by a non-profile disk'
+        }}
+        Set-Disk -Number $staleDisk.Number -IsOffline $true
+        Start-Sleep -Milliseconds 400
+        if (Get-Volume -DriveLetter P -ErrorAction SilentlyContinue) {{
+            throw 'Profile drive letter could not be released'
+        }}
+    }}
     Set-Partition -InputObject $partition -NewDriveLetter P
 }}
 $mounted = Get-Partition -DriveLetter P
@@ -585,6 +622,11 @@ $disks = @(Get-Disk | Where-Object {{
         $_.SerialNumber.Trim() -ceq '{self.serial}' -or
         ($_.BusType -eq 'NVMe' -and $_.SerialNumber.Trim().StartsWith('{self.serial}')))
 }})
+if ($disks.Count -eq 0) {{
+    # Already detached during an interrupted cleanup; idempotent success.
+    'PROFILE_ALREADY_OFFLINE'
+    return
+}}
 if ($disks.Count -ne 1) {{ throw 'Profile disk identity is ambiguous' }}
 $usb = $disks[0].BusType -eq 'USB' -and $disks[0].Model.Trim() -eq 'QEMU HARDDISK'
 $nvme = $disks[0].BusType -eq 'NVMe' -and $disks[0].Model -eq 'QEMU NVMe Ctrl'
@@ -597,16 +639,22 @@ if (!$disk.IsOffline) {{
 if (!(Get-Disk -Number $disk.Number).IsOffline) {{ throw 'Profile disk is still online' }}
 'PROFILE_OFFLINE'
 """], timeout=25)
-        if result != "PROFILE_OFFLINE":
+        if result not in ("PROFILE_OFFLINE", "PROFILE_ALREADY_OFFLINE"):
             raise RuntimeError("Windows did not confirm profile disk offline")
         self.verify_owner()
-        self.qmp(self.qmp_path, "device_del", {"id": self.device})
+        try:
+            self.qmp(self.qmp_path, "device_del", {"id": self.device})
+        except RuntimeError as error:
+            if "not found" not in str(error).lower():
+                raise
         deadline = monotonic() + 15
         while monotonic() < deadline:
             try:
                 self.qmp(self.qmp_path, "blockdev-del", {"node-name": self.node})
                 return
             except RuntimeError as error:
+                if "not found" in str(error).lower():
+                    return
                 if "in use" not in str(error).lower():
                     raise
                 sleep(0.25)

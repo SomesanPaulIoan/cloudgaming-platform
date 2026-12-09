@@ -225,9 +225,19 @@ $ErrorActionPreference='Stop'
                 yield
             finally:
                 self._record({**owned, "phase": "cleaning"})
-                if cleanup() is not True:
+                cleaned = False
+                try:
+                    cleaned = cleanup() is True
+                finally:
+                    # The profile disk must always be released, even when the
+                    # guest-side cleanup failed, otherwise the next session
+                    # finds P: occupied and the whole slot re-warms.
+                    try:
+                        volume.detach()
+                    except Exception:
+                        LOG.exception("Warm seat profile detach failed for %s", session)
+                if not cleaned:
                     raise RuntimeError("The previous Windows user has not been cleaned")
-                volume.detach()
                 # Session completion must not wait for mining. The worker will
                 # start and certify Pearl on its next idle loop.
                 self._record({"revision": revision + 1, "session": str(session),

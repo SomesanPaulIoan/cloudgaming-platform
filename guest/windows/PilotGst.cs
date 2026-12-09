@@ -938,7 +938,8 @@ public sealed class PilotGst : IDisposable
         // browser sends "echo:<id>" and the sender replies immediately with
         // "echo:<id>:<server_ms>". This path is outside the proof/input state
         // machine and never injects input.
-        if (sender == channel && message.StartsWith("echo:", StringComparison.Ordinal))
+        if ((sender == channel || sender == controlChannel) &&
+                message.StartsWith("echo:", StringComparison.Ordinal))
         {
             long id;
             if (long.TryParse(message.Substring(5), out id) && id > 0 && channelOpen)

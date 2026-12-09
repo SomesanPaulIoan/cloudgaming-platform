@@ -1,5 +1,126 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-09 21:20 UTC` — WAN re-measured; DataChannel tail is network, not platform
+
+MacBook WAN 1440p60 (CDP restored, fresh QA token, 200/200 valid):
+**input-to-present P50 176.6 ms, P95 374 ms, P99 484 ms, min 127.9 ms**;
+RTT 23 ms, jitter 7 ms, jitter buffer 14.8 ms, decode 2.8 ms (hardware),
+0 packet loss. Evidence:
+`docs/evidence/input-to-present-macbook-20261209T2105Z-1440p/`.
+
+DataChannel clock probe on the MacBook during 1440p60 video (399 probes):
+**RTT P50 34 ms, P95 76 ms, P99 115 ms, max 191 ms**; server dispatch 0.32 ms;
+`bufferedAmount` was 0 on every probe and there were zero long tasks.
+Evidence: `docs/evidence/datachannel-clock-macbook-20261209T2112Z/`.
+The earlier 2.5-4.8 s tail was therefore NOT server, NOT SCTP congestion and
+NOT browser main-thread: it is the MacBook's WAN/WiFi path (transient), and it
+varies run-to-run on the same platform. Video streaming does not measurably
+degrade the control channel when the link has headroom.
+
+Fixes applied (uncommitted, not yet deployed) for the profile-drive crash:
+- `windows_warm_seat.py`: `checkout()` now always calls `volume.detach()` in a
+  nested `finally`, so a failed guest cleanup no longer leaves P: attached.
+- `windows_profile_volume.py`: `activate()` offlines a stale QEMU profile disk
+  holding P: instead of throwing; `detach()` is idempotent (tolerates an
+  already-offline/missing disk and a missing QEMU device/node).
+These must be built into the canary release and validated with >=20 forced
+disconnect transitions before rollout.
+
+Startup note: the worker's `ready` timing (112-218 s) is misleading — it is
+the session END time because `run_pattern` blocks until the customer stops.
+Real first frame is `stream_state` (~70 s) + `synthetic browser frame verified
+after ~31 s` = ~102 s. The dominant cost is guest_ready (~45 s) and virtual
+display (~19 s) before the sender dispatches.
+
+## Update `2026-12-09 21:05 UTC` — full latency budget closed with direct QPC joins
+
+Direct same-clock QPC joins over 200 markers (LAN/local benchmark,
+`docs/evidence/input-to-present-local5-20261209T2056Z-1440p/`) now close the
+server-side budget. All server stages are measured, not derived:
+
+| Server stage (QPC) | P50 |
+|---|---:|
+| DataChannel receive -> injection end | 2.35 ms |
+| injection end -> app `WM_KEYDOWN` (`MARKER_EVENT`) | 5.90 ms |
+| app event -> `Present` | ~5-16 ms (phase-locked to 60 Hz) |
+| Present -> WGC capture (`trace_selected`) | 3.95 ms |
+| capture -> NVENC -> packetize -> pacer out | 12.98 ms |
+| **total server (receive -> RTP sent)** | **~35 ms** |
+
+The earlier ~85 ms "WGC capture" attribution and the ~50 ms "inject->event"
+attribution are both **wrong**. The full GStreamer send path
+`selected -> pacer_out` is 12.98 ms (pacer 4.7 ms, NVENC 6.9 ms, the rest
+~1 ms). The synthetic swapchain is NOT a significant contributor.
+
+LAN input-to-present is **115-119 ms P50** (200 valid, three runs). Its budget:
+server ~35 ms + browser playout ~35 ms (jitter 10.6 + decode 8.9 + compositor
+~15) + transport ~45 ms. The ~45 ms transport on the "local" rig-host browser
+is inflated by the `srflx` hairpin through the public IP (media stats show
+`localCandidateType/remoteCandidateType = srflx`, RTT 1 ms is the ICE ping,
+not the media path); this is not a true LAN media test.
+
+DataChannel RTT (clock probe, full dispatch path): **2.2 ms P50, no tail** on
+the rig-host browser; **43 ms P50, P95 2.5 s, P99 4.8 s** on the MacBook WAN
+(`docs/evidence/datachannel-echo-20261209T2010Z/`). Server dispatch is 0.23 ms
+median. The MacBook tail is WAN/WiFi/network-specific, not a platform bug;
+it is the leading explanation for the benchmark's near-one-second P99
+outliers. The DataChannel one-way on WAN is ~21 ms vs the ~8 ms ICE one-way,
+so SCTP adds ~13 ms over ICE (Chrome-side usrsctp behavior, not ours).
+
+Conclusion: the server is already ~35 ms and well-optimized. The remaining
+148-167 ms WAN latency is dominated by browser playout (~35 ms) and WAN
+transport (DataChannel 21 ms + video 8 ms + network jitter/tail). The 50-60 ms
+target needs hardware decode (MacBook M1 Pro H.264 HW), a bounded jitter
+buffer, and a low-loss network; it is not reachable by further server-side
+tuning alone.
+
+Also reproduced: an abnormal session end (browser/tunnel drop) leaves the
+profile drive attached, and the next session crashes the worker with
+`RuntimeError: Profile drive letter is occupied` (in
+`windows_profile_volume.py` `activate()`). Full slot re-warm costs ~8 min.
+Root cause is in the worker's cleanup-on-abnormal-end, not the profile disk.
+
+## Update `2026-12-09 20:27 UTC` — DataChannel tail measured; slot crash reproduced
+
+The MacBook CDP tunnel dropped again mid-run, so the local (Rig 2) headless
+Chrome path was used instead. Two evidence-backed findings:
+
+1. **DataChannel has a heavy tail; server dispatch is not the cause.**
+   The `clock:<id>` probe goes through the full dispatch path (Receive ->
+   mailbox -> inputReady -> reply in the loop). Over 136 received probes at
+   260 ms spacing: server processing `replyMs - recvMs` was **P50 0.23 ms,
+   P99 1.86 ms, max 7.3 ms**, but the DataChannel RTT was **P50 43 ms,
+   P95 2532 ms, P99 4807 ms** (19/136 probes > 1 s). The seconds-long stalls
+   are therefore in the SCTP/transport/browser path, not in PilotGst. This is
+   the leading explanation for the benchmark's near-one-second P99 outliers.
+   Evidence: `docs/evidence/datachannel-echo-20261209T2010Z/echo-raw.json`.
+   Median one-way input transport is ~21 ms (vs the ~8 ms ICE one-way), still
+   not enough to close the ~90 ms median residual; the tail and the median
+   residual are two separate problems.
+
+2. **A rapid session transition crashes the warm worker.**
+   When a session dies abnormally (browser/tunnel drop, so the client never
+   calls stop), its profile drive is left attached. The next session then
+   fails activation with `RuntimeError: Profile drive letter is occupied`,
+   the worker exits (systemd restart counter reached 2), and the slot must
+   fully re-warm. Reproduced at 20:22 UTC starting benchmark
+   `4663fc07` right after the orphaned echo session `166063a3`. The slot was
+   recovered by calling `POST /api/sessions/{id}/stop` for the orphaned
+   session. This is a startup/reliability bug to fix (detach profile drive
+   before activating a new one; tolerate an occupied drive letter).
+
+`scripts/qa-datachannel-echo.cjs` was rewritten to send `echo:` on both the
+motion and control channels, record `bufferedAmount` before/after each send,
+run burst (~10 ms) and realistic (~180 ms) phases, run the `clock:` dispatch
+probe, and log long tasks. `PilotGst.cs` echo handler now accepts the control
+channel (replies stay on the motion channel). Both are uncommitted as of this
+update.
+
+Next: re-establish the MacBook tunnel and re-run the echo probe on the
+MacBook (to split browser-main-thread vs network tail), then collect >=200
+renderer markers for the Present->capture distribution via a local
+benchmark run once the slot is re-warmed.
+
 ## Update `2026-12-09 22:20 UTC` — capture is ~5ms; the residual is input transport
 
 Direct QPC correlation of the renderer's `PCG_QA_MARKER_PRESENT` with the
