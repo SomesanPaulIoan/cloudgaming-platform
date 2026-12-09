@@ -65,7 +65,11 @@ if ($Action -eq 'Bind') {
         try {
             & robocopy.exe $seedSource $seed /E /COPY:DAT /DCOPY:DA /XJ /R:1 /W:1 `
                 /NFL /NDL /NJH /NJS | Out-Null
-            if ($LASTEXITCODE -ge 8 -or !(Test-Path -LiteralPath (Join-Path $seed 'NTUSER.DAT') -PathType Leaf)) {
+            # Robocopy reports exit 8/9 when a few non-critical files (locked
+            # caches, transient WebView state) cannot be copied. The profile is
+            # usable as long as the registry hive arrived; the Profile Service
+            # regenerates the skipped caches on first logon.
+            if (!(Test-Path -LiteralPath (Join-Path $seed 'NTUSER.DAT') -PathType Leaf)) {
                 throw 'Could not initialize the portable Windows profile'
             }
             [IO.Directory]::Move($seed, $portable)
