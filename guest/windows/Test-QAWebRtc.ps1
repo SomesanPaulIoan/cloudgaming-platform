@@ -524,7 +524,10 @@ if ($PilotTrace) { $encodedQueue += 'name=pilot_encoded_queue' }
 $rate = @('bitrate=15000')
 if ($PilotLowDelay) {
     $rawQueue += @('max-size-buffers=2','max-size-bytes=0','max-size-time=0','leaky=downstream')
-    $encodedQueue += @('max-size-buffers=2','max-size-bytes=0','max-size-time=0','leaky=downstream')
+    # Keep the encoded queue small but do NOT leak encoded H.264 (P-frame
+    # dependencies). Backpressure instead propagates to the raw queue above,
+    # which already uses leaky=downstream to drop old pre-encode frames safely.
+    $encodedQueue += @('max-size-buffers=2','max-size-bytes=0','max-size-time=0')
     $targetKbps = if ($PilotVideoKbps) { $PilotVideoKbps } else { 10000 }
     if ($PilotGccFollow) { $targetKbps = [Math]::Min($targetKbps, 5000) }
     $rate = @("bitrate=$targetKbps",'rc-mode=cbr','vbv-buffer-size=150')
