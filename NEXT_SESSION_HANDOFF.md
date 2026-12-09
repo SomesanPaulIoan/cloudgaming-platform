@@ -1,5 +1,47 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-09 15:20 UTC` — startup fix must live in the golden image
+
+The console-switch stall is fully root-caused. Proof from live slots:
+
+- A **native** seat logon (`C:\Users\pcg-client`) completes in ~20 s and grows
+  the profile from ~2 MB to ~1 GB (`UsrClass.dat` + full `AppData`).
+- A **portable** first logon (`P:\Profile\Windows` seeded from the raw
+  `C:\Users\Default`, which is ~2.5 MB and never initialized) never completes,
+  which is what made every fresh-account benchmark fail before video.
+
+Fix direction implemented on branch `streaming-performance-20261207`:
+
+- `Initialize-QACustomerProfile.ps1` — one-time native seat logon at prewarm.
+- `Set-PortableSeatProfile.ps1` — seed `P:\Profile\Windows` from the
+  *initialized* native profile (`C:\Users\pcg-client`) instead of `Default`.
+- `windows_warm_guest.py` — hooks the native-login prewarm into `prewarm()`.
+- Bind timeout 30→300 s, switch loop 180→300 s, wrapper 260→380 s (diagnostic
+  only), plus a `switch-error-minimal.txt` receipt on the portable volume.
+
+**Remaining blocker:** the initialized native profile lives on the per-boot
+`session.qcow2` overlay, not the golden base. On the prewarm VM shutdown (or a
+worker restart) that overlay is discarded, so the seed reverts to the
+uninitialized golden profile (`NTUSER.DAT` observed at 0 bytes). The durable
+fix is to commit an initialized `C:\Users\pcg-client` into the golden base:
+
+```text
+/var/lib/pcg-windows-catalog/assets/windows-win11pro-26300.9457-242c709b.qcow2
+```
+
+Procedure: boot a scratch VM from that base (no session overlay), run
+`Initialize-QACustomerProfile.ps1`, log off cleanly, shut down, then
+`qemu-img commit` the overlay back into the base (or rebuild the base from the
+reviewed seed). Validate the committed base contains no credentials, Steam
+tokens, personal data or session identifiers before any rollout.
+
+Canary release `1440Z` (built from this branch) is at
+`/opt/cloudgaming-windows-all-20261209T1440Z`; the current symlink points there.
+Rollback: `ln -sfn /opt/cloudgaming-windows-all-20261208T1628Z
+/opt/cloudgaming-windows-all-current` and restart the slots. Only `warm01` was
+touched; the other 18 slots still run `1628Z`/`1124Z`. QA account `158` token
+and entitlement are still valid (revoke SQL is in the previous handoff entry).
+
 ## Update `2026-12-09 14:15 UTC` — startup blocker isolated to first portable-profile logon
 
 Latency code is committed and a new canary release `20261209T1350Z` is built and
