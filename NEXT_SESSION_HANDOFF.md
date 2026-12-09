@@ -1,5 +1,45 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-09 22:20 UTC` — capture is ~5ms; the residual is input transport
+
+Direct QPC correlation of the renderer's `PCG_QA_MARKER_PRESENT` with the
+`trace_selected` capture output shows **Present → capture is ~4-7 ms**, not the
+~85 ms previously inferred. The GStreamer pipeline after capture is ~8 ms
+(convert 0.2 + NVENC 6.9 + parse 0.1 + queue 0.1 + packetize/pacer 0.3).
+DXGI desktop duplication measures the same as WGC (166.9 vs 167.5 ms), and the
+synthetic swapchain is already minimal (`BufferCount=2`,
+`SetMaximumFrameLatency(1)`, `Present(1,0)`).
+
+`requestVideoFrameCallback.receiveTime` is a DOMHighResTimeStamp on the
+`performance.now()` timeline (its delta to `presentationTime` equals the
+jitter+decode+compositor path, ~35 ms), so `receiveTime - sendAt` (~132 ms) is
+a valid browser-clock measurement. Subtracting the known server stages leaves
+**~90 ms in the input transport (browser -> Windows DataChannel)**.
+
+Two unordered SCTP variants were tried and reverted: the unreliable variant
+drops the one-shot `input-ready` handshake and stalls the stage->video
+transition; the unordered-reliable variant breaks the synthetic marker input
+path. The ordered channel stays in production. The ~90 ms input latency is
+therefore NOT proven to be SCTP head-of-line blocking.
+
+A fast `echo:<id>` handler was added to `PilotGst.cs` and
+`scripts/qa-datachannel-echo.cjs` sends 1000 probes to measure the DataChannel
+echo RTT directly. It is ready but not yet measured: the MacBook CDP tunnel
+(127.0.0.1:19222) dropped, and the host's own egress to the heavy gaming page
+is flaky. Re-establish the MacBook tunnel, then run:
+
+```bash
+PCG_QA_CDP=http://127.0.0.1:19222 \
+node scripts/qa-datachannel-echo.cjs docs/evidence/datachannel-echo < runtime/qa-auth-current.json
+```
+
+If the echo RTT is ~20-30 ms, the ~90 ms is a benchmark clock/attribution
+artifact; if it is ~90 ms, the input path itself is the bottleneck.
+
+Best measured result so far: E variant (pacer at nominal CBR, NVENC VBV 150,
+encoded queue 2) **P50 148.9 ms** (baseline 167.5 ms). Jitter target returned
+to Auto.
+
 ## Update `2026-12-09 20:45 UTC` — WGC capture is the dominant latency; pipeline is ~8ms
 
 E variant (pacer at nominal CBR, NVENC VBV 150 kbit, encoded queue 2, 10 ms
