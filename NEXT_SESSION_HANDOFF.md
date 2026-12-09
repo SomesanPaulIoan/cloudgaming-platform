@@ -34,6 +34,13 @@ all `19/19` slots `idle`, with the oldest heartbeat ten seconds old. The other
 candidate to the fleet until the owner Steam/EULA path and an actual gameplay
 frame pass.
 
+Pearl verification initially produced `18/19` accepted shares. Rig 1 slot
+`65` had a stale console owner despite an `idle` handoff. Restarting only that
+slot restored the idle console; its first bounded audit returned
+`MINER_SHARE_PENDING`, and the next audit returned
+`MINER_SHARE_ACCEPTED`. Final state: `19/19` idle, `19/19` fresh heartbeats,
+zero active sessions and a verified accepted share receipt for every slot.
+
 Software input-to-present on the owner MacBook, using production DataChannel
 input and `requestVideoFrameCallback`:
 

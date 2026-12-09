@@ -57,6 +57,14 @@ slots `idle` with fresh heartbeats (oldest `10 s`). The other 17 running slots
 remain on stable `20261208T1628Z`; full rollout is intentionally blocked
 pending real GTA/EULA validation.
 
+The follow-up Pearl audit initially returned `18/19` accepted shares. Rig 1
+slot `65` had an `idle` handoff but the Windows console still belonged to the
+previous interactive profile, so `CheckShare` correctly failed closed. Only
+slot `65` was restarted; it remained `MINER_SHARE_PENDING` during the first
+bounded check and then returned `MINER_SHARE_ACCEPTED`. The final heartbeat
+audit found Rig 1 `4/4`, Rig 2 `5/5`, Rig 3 `5/5` and Rig 4 `5/5` idle with no
+active sessions, for `19/19` accepted Pearl shares and `19/19` fresh slots.
+
 ### MacBook software input-to-present
 
 The benchmark used the MacBook's real Chrome, normal internet media path and
