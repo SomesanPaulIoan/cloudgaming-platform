@@ -246,7 +246,7 @@ window.CloudGamingWindowsPlayer = (() => {
     peer.addEventListener('datachannel', ({channel}) => {
       const motion = channel.label === 'cg-pilot-motion' && !channel.ordered && channel.maxPacketLifeTime === 75;
       const control = channel.label === 'cg-pilot-control' && !channel.ordered &&
-        channel.maxPacketLifeTime === 200;
+        channel.maxPacketLifeTime === null && channel.maxRetransmits === null;
       if (motion && !inputChannel) {
         inputChannel = channel;
         channel.addEventListener('message', ({data}) => {
