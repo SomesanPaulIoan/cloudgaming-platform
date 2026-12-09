@@ -637,8 +637,15 @@ public sealed class PilotGst : IDisposable
             {
                 IntPtr capsEvent = gst_event_new_caps(caps);
                 if (capsEvent == IntPtr.Zero) return false;
-                try { return gst_pad_push_event(pad, capsEvent) != 0; }
-                finally { gst_mini_object_unref(capsEvent); }
+                IntPtr upstream = gst_pad_get_peer(pad);
+                if (upstream == IntPtr.Zero)
+                {
+                    gst_mini_object_unref(capsEvent);
+                    return false;
+                }
+                try { return gst_pad_push_event(upstream, capsEvent) != 0; }
+                finally { g_object_unref(upstream); }
+                // gst_pad_push_event takes ownership of the event.
             }
             finally { gst_mini_object_unref(caps); }
         }
