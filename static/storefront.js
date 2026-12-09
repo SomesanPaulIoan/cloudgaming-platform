@@ -9,6 +9,7 @@
     if (!header || !menu || !nav) return;
     header.dataset.menuState = 'closed';
     menu.setAttribute('aria-expanded', 'false');
+    menu.setAttribute('aria-label', 'Deschide meniul');
     nav.removeAttribute('data-open');
   }
 
@@ -16,6 +17,7 @@
     const open = header.dataset.menuState !== 'open';
     header.dataset.menuState = open ? 'open' : 'closed';
     menu.setAttribute('aria-expanded', String(open));
+    menu.setAttribute('aria-label', open ? 'Închide meniul' : 'Deschide meniul');
     nav.toggleAttribute('data-open', open);
   });
   nav?.addEventListener('click', event => {

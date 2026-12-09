@@ -1,0 +1,187 @@
+{
+  "baseUrl": "http://127.0.0.1:8883",
+  "label": "before",
+  "capturedAt": "2026-12-09T08:51:41.393Z",
+  "pages": [
+    {
+      "name": "desktop-1920",
+      "viewport": {
+        "width": 1920,
+        "height": 1080
+      },
+      "status": 200,
+      "consoleErrors": [],
+      "title": "CloudGaming.ro – Joacă direct din browser, cu NVIDIA RTX",
+      "hero": "Jocurile tale preferate. Pe laptopul pe care îl ai deja.",
+      "catalogTop": 1081,
+      "clientWidth": 1920,
+      "scrollWidth": 1920,
+      "documentHeight": 9858,
+      "primaryColor": null,
+      "overflowElements": [
+        {
+          "tag": "div",
+          "className": "cg-hero-glow",
+          "left": 1450,
+          "right": 2090
+        }
+      ]
+    },
+    {
+      "name": "desktop-1440",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "status": 200,
+      "consoleErrors": [],
+      "title": "CloudGaming.ro – Joacă direct din browser, cu NVIDIA RTX",
+      "hero": "Jocurile tale preferate. Pe laptopul pe care îl ai deja.",
+      "catalogTop": 1001,
+      "clientWidth": 1440,
+      "scrollWidth": 1440,
+      "documentHeight": 9542,
+      "primaryColor": null,
+      "overflowElements": [
+        {
+          "tag": "div",
+          "className": "cg-hero-glow",
+          "left": 970,
+          "right": 1610
+        },
+        {
+          "tag": "div",
+          "className": "ambient-orbit orbit-one",
+          "left": 618,
+          "right": 1483
+        },
+        {
+          "tag": "div",
+          "className": "founder-glow",
+          "left": 979,
+          "right": 1479
+        }
+      ]
+    },
+    {
+      "name": "tablet-820",
+      "viewport": {
+        "width": 820,
+        "height": 1180
+      },
+      "status": 200,
+      "consoleErrors": [],
+      "title": "CloudGaming.ro – Joacă direct din browser, cu NVIDIA RTX",
+      "hero": "Jocurile tale preferate. Pe laptopul pe care îl ai deja.",
+      "catalogTop": 1239,
+      "clientWidth": 820,
+      "scrollWidth": 820,
+      "documentHeight": 10288,
+      "primaryColor": null,
+      "overflowElements": [
+        {
+          "tag": "div",
+          "className": "cg-hero-glow",
+          "left": 350,
+          "right": 990
+        },
+        {
+          "tag": "div",
+          "className": "ambient-orbit orbit-one",
+          "left": -40,
+          "right": 889
+        },
+        {
+          "tag": "div",
+          "className": "founder-glow",
+          "left": 395,
+          "right": 895
+        }
+      ]
+    },
+    {
+      "name": "mobile-390",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "status": 200,
+      "consoleErrors": [],
+      "title": "CloudGaming.ro – Joacă direct din browser, cu NVIDIA RTX",
+      "hero": "Jocurile tale preferate. Pe laptopul pe care îl ai deja.",
+      "catalogTop": 1048,
+      "clientWidth": 390,
+      "scrollWidth": 390,
+      "documentHeight": 13905,
+      "primaryColor": null,
+      "overflowElements": [
+        {
+          "tag": "div",
+          "className": "cg-hero-glow",
+          "left": -80,
+          "right": 560
+        },
+        {
+          "tag": "div",
+          "className": "ambient-orbit orbit-one",
+          "left": -29,
+          "right": 434
+        },
+        {
+          "tag": "div",
+          "className": "ambient-orbit orbit-two",
+          "left": 2,
+          "right": 391
+        },
+        {
+          "tag": "div",
+          "className": "laptop-base",
+          "left": 1,
+          "right": 391
+        },
+        {
+          "tag": "div",
+          "className": "time-orbits",
+          "left": 205,
+          "right": 415
+        },
+        {
+          "tag": "div",
+          "className": "performance-glow",
+          "left": -205,
+          "right": 595
+        },
+        {
+          "tag": "div",
+          "className": "founder-glow",
+          "left": -25,
+          "right": 475
+        }
+      ]
+    },
+    {
+      "name": "login-desktop",
+      "path": "/conectare",
+      "status": 200,
+      "clientWidth": 1440,
+      "scrollWidth": 1440,
+      "title": "Bine ai revenit · CloudGaming.ro"
+    },
+    {
+      "name": "login-mobile",
+      "path": "/conectare",
+      "status": 200,
+      "clientWidth": 390,
+      "scrollWidth": 390,
+      "title": "Bine ai revenit · CloudGaming.ro"
+    },
+    {
+      "name": "signup-desktop",
+      "path": "/creeaza-cont",
+      "status": 200,
+      "clientWidth": 1440,
+      "scrollWidth": 1440,
+      "title": "Creează-ți contul · CloudGaming.ro"
+    }
+  ]
+}

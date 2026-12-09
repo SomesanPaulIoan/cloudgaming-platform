@@ -1,0 +1,229 @@
+{
+  "baseUrl": "http://127.0.0.1:8891",
+  "label": "after",
+  "capturedAt": "2026-12-09T08:55:52.589Z",
+  "pages": [
+    {
+      "name": "desktop-1920",
+      "viewport": {
+        "width": 1920,
+        "height": 1080
+      },
+      "status": 200,
+      "consoleErrors": [],
+      "title": "CloudGaming.ro – Gaming PC direct din browser, cu NVIDIA RTX",
+      "hero": "Nu ai nevoie de un PC de gaming. Ai nevoie doar de un browser.",
+      "h1Count": 1,
+      "catalogTop": 864,
+      "clientWidth": 1920,
+      "scrollWidth": 1920,
+      "documentHeight": 7065,
+      "primaryColor": "rgb(118, 185, 0)",
+      "imagesWithoutAlt": 0,
+      "overflowElements": []
+    },
+    {
+      "name": "desktop-1440",
+      "viewport": {
+        "width": 1440,
+        "height": 1000
+      },
+      "status": 200,
+      "consoleErrors": [],
+      "title": "CloudGaming.ro – Gaming PC direct din browser, cu NVIDIA RTX",
+      "hero": "Nu ai nevoie de un PC de gaming. Ai nevoie doar de un browser.",
+      "h1Count": 1,
+      "catalogTop": 859,
+      "clientWidth": 1440,
+      "scrollWidth": 1440,
+      "documentHeight": 6809,
+      "primaryColor": "rgb(118, 185, 0)",
+      "imagesWithoutAlt": 0,
+      "overflowElements": [
+        {
+          "tag": "div",
+          "className": "founder-glow",
+          "left": 967,
+          "right": 1467
+        }
+      ]
+    },
+    {
+      "name": "tablet-820",
+      "viewport": {
+        "width": 820,
+        "height": 1180
+      },
+      "status": 200,
+      "consoleErrors": [],
+      "title": "CloudGaming.ro – Gaming PC direct din browser, cu NVIDIA RTX",
+      "hero": "Nu ai nevoie de un PC de gaming. Ai nevoie doar de un browser.",
+      "h1Count": 1,
+      "catalogTop": 1137,
+      "clientWidth": 820,
+      "scrollWidth": 820,
+      "documentHeight": 8574,
+      "primaryColor": "rgb(118, 185, 0)",
+      "imagesWithoutAlt": 0,
+      "overflowElements": [
+        {
+          "tag": "div",
+          "className": "founder-glow",
+          "left": 378,
+          "right": 878
+        }
+      ]
+    },
+    {
+      "name": "mobile-390",
+      "viewport": {
+        "width": 390,
+        "height": 844
+      },
+      "status": 200,
+      "consoleErrors": [],
+      "title": "CloudGaming.ro – Gaming PC direct din browser, cu NVIDIA RTX",
+      "hero": "Nu ai nevoie de un PC de gaming. Ai nevoie doar de un browser.",
+      "h1Count": 1,
+      "catalogTop": 943,
+      "clientWidth": 390,
+      "scrollWidth": 390,
+      "documentHeight": 8708,
+      "primaryColor": "rgb(118, 185, 0)",
+      "imagesWithoutAlt": 0,
+      "overflowElements": [
+        {
+          "tag": "div",
+          "className": "founder-glow",
+          "left": -43,
+          "right": 457
+        },
+        {
+          "tag": "article",
+          "className": "pricing-plan pricing-featured",
+          "left": 342,
+          "right": 643
+        },
+        {
+          "tag": "header",
+          "className": "",
+          "left": 367,
+          "right": 618
+        },
+        {
+          "tag": "div",
+          "className": "",
+          "left": 367,
+          "right": 456
+        },
+        {
+          "tag": "span",
+          "className": "plan-kicker",
+          "left": 367,
+          "right": 456
+        },
+        {
+          "tag": "h3",
+          "className": "",
+          "left": 367,
+          "right": 456
+        },
+        {
+          "tag": "span",
+          "className": "pricing-tag",
+          "left": 558,
+          "right": 618
+        },
+        {
+          "tag": "p",
+          "className": "pricing-amount",
+          "left": 367,
+          "right": 618
+        },
+        {
+          "tag": "small",
+          "className": "",
+          "left": 444,
+          "right": 459
+        },
+        {
+          "tag": "p",
+          "className": "pricing-includes",
+          "left": 367,
+          "right": 618
+        },
+        {
+          "tag": "span",
+          "className": "",
+          "left": 397,
+          "right": 399
+        },
+        {
+          "tag": "a",
+          "className": "cg-button cg-button-primary",
+          "left": 367,
+          "right": 618
+        }
+      ]
+    },
+    {
+      "name": "login-desktop",
+      "path": "/conectare",
+      "status": 200,
+      "clientWidth": 1440,
+      "scrollWidth": 1440,
+      "title": "Bine ai revenit · CloudGaming.ro"
+    },
+    {
+      "name": "login-mobile",
+      "path": "/conectare",
+      "status": 200,
+      "clientWidth": 390,
+      "scrollWidth": 390,
+      "title": "Bine ai revenit · CloudGaming.ro"
+    },
+    {
+      "name": "signup-desktop",
+      "path": "/creeaza-cont",
+      "status": 200,
+      "clientWidth": 1440,
+      "scrollWidth": 1440,
+      "title": "Creează-ți contul · CloudGaming.ro"
+    },
+    {
+      "name": "/contact",
+      "path": "/contact",
+      "status": 200
+    },
+    {
+      "name": "/termeni",
+      "path": "/termeni",
+      "status": 200
+    },
+    {
+      "name": "/confidentialitate",
+      "path": "/confidentialitate",
+      "status": 200
+    },
+    {
+      "name": "/cookies",
+      "path": "/cookies",
+      "status": 200
+    },
+    {
+      "name": "/robots.txt",
+      "path": "/robots.txt",
+      "status": 200
+    },
+    {
+      "name": "/sitemap.xml",
+      "path": "/sitemap.xml",
+      "status": 200
+    },
+    {
+      "name": "/health",
+      "path": "/health",
+      "status": 200
+    }
+  ]
+}

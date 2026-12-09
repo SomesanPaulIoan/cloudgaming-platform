@@ -1,0 +1,109 @@
+:root{
+  --cg-bg:#080808;
+  --cg-bg-soft:#0b0b0b;
+  --cg-surface:#111111;
+  --cg-surface-raised:#171717;
+  --cg-text:#f5f5f5;
+  --cg-muted:#a3a3a3;
+  --cg-dim:#747474;
+  --cg-accent:#76b900;
+  --cg-accent-soft:#a3ff12;
+  --cg-accent-deep:#527f00;
+  --cg-green:#76b900;
+  --cg-line:rgba(255,255,255,.09);
+  --cg-line-strong:rgba(255,255,255,.16);
+  --cg-radius:14px;
+}
+body{background:var(--cg-bg);color:var(--cg-text)}
+::selection{background:var(--cg-accent-soft);color:#080808}
+:focus-visible{outline-color:var(--cg-accent-soft)}
+.cg-container{width:min(1440px,calc(100% - 96px))}
+.cg-button{border-radius:4px;letter-spacing:-.015em}
+.cg-button-primary{background:var(--cg-accent);border-color:var(--cg-accent);color:#071000;box-shadow:0 12px 40px rgba(118,185,0,.16)}
+.cg-button-primary:hover{background:var(--cg-accent-soft);border-color:var(--cg-accent-soft);box-shadow:0 16px 46px rgba(163,255,18,.18)}
+.cg-button-secondary,.cg-button-glass{background:rgba(8,8,8,.22);border-color:rgba(255,255,255,.22)}
+.cg-button-secondary:hover,.cg-button-glass:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.36)}
+.cg-eyebrow{color:var(--cg-accent-soft)}
+.cg-notice{border-color:rgba(118,185,0,.35);background:#111507}
+.cg-header{height:68px;border-color:rgba(255,255,255,.08);background:rgba(8,8,8,.78)}
+.cg-header-inner{height:68px}
+.cg-brand>span:last-child>span{color:var(--cg-accent-soft)}
+.cg-logo{background:var(--cg-accent);box-shadow:inset 0 1px rgba(255,255,255,.24),0 0 26px rgba(118,185,0,.22)}
+.cg-logo::before,.cg-logo::after,.cg-logo i{background:#071000}
+.cg-nav-links a,.cg-login-link{color:#b4b4b4}
+.cg-nav-links a::after{background:var(--cg-accent-soft)}
+.cg-nav-links a:hover,.cg-login-link:hover{color:#f5f5f5}
+.cg-menu-button{background:#111;border-color:rgba(255,255,255,.14)}
+.cg-skip{background:var(--cg-accent);color:#080808}
+
+/* Shared platform accents */
+.auth-page,.lifecycle-page,.public-page{background:#080808}
+.auth-page .cg-brand>span:last-child>span,.lifecycle-page .cg-brand>span:last-child>span,.public-page .cg-brand>span:last-child>span{color:var(--cg-accent-soft)}
+.auth-visual-image img{filter:contrast(1.035) saturate(.92)}
+.field-group input:focus,.phone-field select:focus{border-color:rgba(118,185,0,.65)!important;box-shadow:0 0 0 3px rgba(118,185,0,.13)!important}
+.label-row a,.auth-switch a,.terms-check a,.lifecycle-text-link{color:var(--cg-accent-soft)}
+.password-rules .is-valid,.verification-steps .done,.access-actions .approve{color:var(--cg-accent-soft)}
+.password-rules .is-valid i{border-color:var(--cg-accent);background:var(--cg-accent);box-shadow:inset 0 0 0 1px #101706}
+.beta-note{border-color:rgba(118,185,0,.2);background:rgba(118,185,0,.05)}
+.beta-note-icon{border-color:rgba(163,255,18,.28)}
+.beta-note-icon::before{color:var(--cg-accent-soft)}
+.terms-check input,.switch-inline input{accent-color:var(--cg-accent)}
+.auth-trust i{border-color:var(--cg-accent)}
+.auth-trust i::before{border-color:var(--cg-accent)}
+.auth-footer{color:#8a8a8a}
+.public-page .legal-card{background:#111;border-color:var(--cg-line)}
+
+/* Account, library, bookings and time purchase */
+.workspace-account{
+  --bg:#080808;--surface:#111111;--line:rgba(255,255,255,.09);--text:#f5f5f5;
+  --muted:#a3a3a3;--accent:#a3ff12;--cyan:#76b900;
+  --cg-accent:#76b900;--cg-accent-hover:#a3ff12;--cg-on-accent:#071000;
+  --cg-background:#080808;--cg-surface:#111111;--cg-line:#272727;
+  --cg-text:#f5f5f5;--cg-muted:#a3a3a3;--cg-selected:#151b0b;--cg-selected-border:#76b900;
+  background:radial-gradient(ellipse 38% 28% at 15% 0,rgba(118,185,0,.08),transparent 68%),#080808;
+}
+.workspace-account :focus-visible{outline-color:#a3ff12}
+.workspace-account .cg-app-header{border-color:rgba(255,255,255,.09);background:rgba(8,8,8,.9)}
+.workspace-account #app-nav{color:#acacac}
+.workspace-account .workspace-nav-primary a{color:#acacac}
+.workspace-account .workspace-nav-primary a:hover{color:#fff;background:rgba(255,255,255,.045)}
+.workspace-account .workspace-nav-primary a[aria-current=page]{color:#ecffd1;background:rgba(118,185,0,.12);box-shadow:inset 0 0 0 1px rgba(163,255,18,.2)}
+.workspace-account .founding-badge{border-color:rgba(163,255,18,.28);background:rgba(118,185,0,.09);color:#e2ffc1}
+.workspace-account .account-menu-items{background:#111;border-color:rgba(255,255,255,.1)}
+.workspace-account .account-menu-items a:hover{background:rgba(118,185,0,.08);color:#efffe0}
+.workspace-account .surface{background:#111;border-color:rgba(255,255,255,.09)}
+.workspace-account .eyebrow{color:#a3ff12}
+.workspace-account .button-primary,.workspace-account .action-primary{background:#76b900;border-color:#76b900;color:#071000;box-shadow:0 10px 25px rgba(118,185,0,.13)}
+.workspace-account .button-primary:hover:not(:disabled),.workspace-account .action-primary:hover{background:#a3ff12;border-color:#a3ff12}
+.workspace-account .button-quiet:hover:not(:disabled),.workspace-account .action-outline:hover{background:rgba(255,255,255,.07);border-color:rgba(163,255,18,.28)}
+.workspace-account input:not([type=checkbox]),.workspace-account select,.workspace-account textarea{background:#090909;border-color:rgba(255,255,255,.11);border-radius:4px}
+.workspace-account input:focus,.workspace-account select:focus,.workspace-account textarea:focus{border-color:rgba(118,185,0,.62);box-shadow:0 0 0 3px rgba(118,185,0,.11)}
+.workspace-account .library-hero{background:linear-gradient(90deg,#080808 8%,rgba(8,8,8,.94) 36%,rgba(8,8,8,.25) 82%),linear-gradient(0deg,rgba(8,8,8,.72),transparent 72%),url('/static/art/cloudgaming-hero-2027.webp') center 55% / cover}
+.workspace-account .game-card[aria-pressed=true]{border-color:rgba(163,255,18,.72);box-shadow:0 0 0 3px rgba(118,185,0,.15)}
+.workspace-account .game-details{background:#111;border-color:rgba(255,255,255,.09)}
+.workspace-account .package-pricing .pricing-plan{background:#111;border-color:rgba(255,255,255,.09)}
+.workspace-account .package-pricing .pricing-featured{border-color:rgba(163,255,18,.34);background:radial-gradient(circle at 100% 0,rgba(118,185,0,.12),transparent 48%),#111}
+.workspace-account .package-pricing .pricing-trial{border-color:rgba(255,255,255,.09);background:rgba(118,185,0,.06)}
+.workspace-account .data-list li>span:last-child{color:#dfffb4}
+.workspace-account .badge{background:rgba(118,185,0,.1);border-color:rgba(163,255,18,.2);color:#e3ffc2}
+.workspace-account .notice{background:rgba(118,185,0,.07);border-color:rgba(163,255,18,.18)}
+.workspace-account .session-banner{border-color:rgba(163,255,18,.24);background:linear-gradient(110deg,rgba(118,185,0,.1),#111)}
+.workspace-account .access-counts .pending{border-color:rgba(163,255,18,.25);background:rgba(118,185,0,.08);color:#e3ffc2}
+.workspace-account .access-filter button:hover,.workspace-account .access-filter button[aria-pressed=true]{border-color:rgba(163,255,18,.32);color:#e6ffca}
+.workspace-account .access-filter button[aria-pressed=true]{background:rgba(118,185,0,.13)}
+.workspace-account .state-PENDING_APPROVAL{color:#d9ffa7;background:rgba(118,185,0,.1)}
+.workspace-account .switch-row input:checked{background:rgba(118,185,0,.38);border-color:rgba(163,255,18,.6)}
+.workspace-account .cg-footer{background:#080808;border-color:rgba(255,255,255,.09);color:#aaa}
+.workspace-account .cg-footer nav a:hover{color:#a3ff12}
+
+@media(max-width:1180px){
+  .cg-container{width:calc(100% - 64px)}
+}
+@media(max-width:760px){
+  .cg-container{width:calc(100% - 36px)}
+  .cg-header,.cg-header-inner{height:64px}
+  .cg-header .cg-primary-nav{background:#0e0e0e;backdrop-filter:none}
+}
+@media(max-width:390px){
+  .cg-container{width:calc(100% - 28px)}
+}
