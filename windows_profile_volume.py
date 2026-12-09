@@ -190,7 +190,8 @@ Set-Acl -LiteralPath $path -AclObject $acl
         with ready_agent(self.agent_path, timeout=30) as send:
             WindowsSaveQga._write(send, target, source.read_bytes())
             result = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
-                "-File", str(target), "-Action", action, "-SeatUser", username], timeout=30)
+                "-File", str(target), "-Action", action, "-SeatUser", username],
+                timeout=300 if bind else 30)
         if result != ("PORTABLE_PROFILE_BOUND" if bind else "PORTABLE_PROFILE_UNBOUND"):
             raise RuntimeError("Windows did not confirm the requested profile binding")
 
