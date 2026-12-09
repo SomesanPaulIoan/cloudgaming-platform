@@ -67,7 +67,9 @@ class StorefrontVisualContractTests(unittest.TestCase):
         ):
             with self.subTest(field=field):
                 self.assertIn(field, template)
-        self.assertIn("cloudgaming-hero-natural.avif", template)
+        self.assertIn("/static/art/volcanic/browser.webp", template)
+        self.assertIn("Gaming ultra-performant.", template)
+        self.assertIn("Direct în browser.", template)
         self.assertIn("feedback", template)
         self.assertIn("cg-core-2027.min.css", template)
 

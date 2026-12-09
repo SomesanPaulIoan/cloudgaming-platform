@@ -1,25 +1,27 @@
 {% set founder_data = founder | default({'enabled': false, 'available': 0, 'sold': 0, 'limit': 100, 'hours': 10, 'price_amount': 2900, 'regular_amount': 4000}, true) %}
+{% set founder_limit = founder_data.purchase_limit|default(founder_data.limit|default(100)) %}
+{% macro lei(bani) -%}{{ ('%.2f'|format(bani / 100)).replace('.00','').replace('.',',') }}{%- endmacro %}
 <section class="founder-pack{% if not founder_data.enabled or founder_data.available < 1 %} founder-pack-closed{% endif %}" aria-labelledby="founder-title"
          data-founder-offer data-founder-available="{{ founder_data.available }}">
   <div class="founder-glow" aria-hidden="true"></div>
   <div class="founder-copy">
-    <p class="founder-label"><span aria-hidden="true">✦</span> FOUNDER PACK · OFERTĂ DE LANSARE</p>
-    <h3 id="founder-title">Fă parte dintre primii 100.</h3>
-    <p>Devino Founding Member și bucură-te de 10 ore de gaming la un preț exclusiv.</p>
+    <p class="founder-label">{% if cinematic_pricing %}{{ outline('crown') }}{% else %}<span aria-hidden="true">✦</span>{% endif %} FOUNDER PACK · OFERTĂ DE LANSARE</p>
+    <h3 id="founder-title">Fă parte dintre primii {{ founder_limit }}.</h3>
+    <p>Devino Founding Member și bucură-te de {{ founder_data.hours }} ore de gaming la un preț exclusiv.</p>
     <ul>
-      <li><i aria-hidden="true"></i>10 ore de gaming</li>
-      <li><i aria-hidden="true"></i>2,90 lei/oră</li>
+      <li><i aria-hidden="true"></i>{{ founder_data.hours }} ore de gaming</li>
+      <li><i aria-hidden="true"></i>{{ '%.2f'|format(founder_data.price_amount / (100 * founder_data.hours))|replace('.', ',') }} lei/oră</li>
       <li><i aria-hidden="true"></i>Statut permanent de Founding Member</li>
       <li><i aria-hidden="true"></i>Badge exclusiv în profil</li>
     </ul>
   </div>
   <div class="founder-purchase">
-    <span class="founder-save">−27,5%</span>
-    <p class="founder-price"><strong>29</strong><span>lei</span><del>în loc de 40 lei</del></p>
-    <p class="founder-stock"><b data-founder-count>{{ founder_data.available }}</b> din 100 de pachete disponibile</p>
+    <span class="founder-save">−{{ '%g'|format(100 * (1 - founder_data.price_amount / founder_data.regular_amount))|replace('.', ',') }}%</span>
+    <p class="founder-price"><strong>{{ lei(founder_data.price_amount) }}</strong><span>lei</span><del>în loc de {{ lei(founder_data.regular_amount) }} lei</del></p>
+    <p class="founder-stock"><b data-founder-count>{{ founder_data.available }}</b> din {{ founder_limit }} de pachete disponibile</p>
     <div class="founder-meter" role="progressbar" aria-label="Founder Pack-uri vândute"
-         aria-valuemin="0" aria-valuemax="100" aria-valuenow="{{ founder_data.sold }}">
-      <span style="width: {{ founder_data.sold }}%"></span>
+         aria-valuemin="0" aria-valuemax="{{ founder_limit }}" aria-valuenow="{{ founder_data.sold }}">
+      <span style="width: {{ 100 * founder_data.sold / founder_limit if founder_limit else 0 }}%"></span>
     </div>
     {% if wallet_pricing %}
       <button class="cg-button cg-button-primary founder-cta" type="button" data-buy-founder
@@ -32,7 +34,7 @@
         {{ 'Devino Founding Member' if founder_data.enabled and founder_data.available > 0 else 'Oferta s-a încheiat' }}
       </a>
     {% endif %}
-    <p class="founder-terms">O singură achiziție per utilizator. Disponibil pentru primii 100 de clienți care cumpără Founder Pack.</p>
+    <p class="founder-terms">O singură achiziție per utilizator. Disponibil pentru primii {{ founder_limit }} de clienți care cumpără Founder Pack.</p>
   </div>
 </section>
 
@@ -44,11 +46,12 @@
   {% set saving = ((1 - hourly / starter_hourly) * 100) | round | int %}
   <article class="pricing-plan{% if hours == 10 %} pricing-featured{% endif %}">
     <header>
-      <div><span class="plan-kicker">{{ 'ALEGERE ECHILIBRATĂ' if hours == 10 else 'PACHET STANDARD' }}</span><h3>{{ name }}</h3></div>
+      <div>{% if not cinematic_pricing %}<span class="plan-kicker">{{ 'ALEGERE ECHILIBRATĂ' if hours == 10 else 'PACHET STANDARD' }}</span>{% endif %}<h3>{{ name }}</h3></div>
       {% if hours == 10 %}<span class="pricing-tag">Recomandat</span>{% elif saving > 0 %}<span class="pricing-tag pricing-tag-savings">−{{ saving }}%</span>{% endif %}
     </header>
     <p class="pricing-amount">{{ price }} <small>lei</small></p>
     <p class="pricing-includes">{{ hours }} ore <span aria-hidden="true">·</span> {{ '%.2f'|format(hourly)|replace('.', ',')|replace(',00', '') }} lei/oră</p>
+    {% if cinematic_pricing and saving > 0 %}<p class="plan-saving">Economisești {{ (hours * starter_hourly - price)|round|int }} lei față de tariful Starter.</p>{% endif %}
     {% if wallet_pricing %}
     <button type="button" class="cg-button {{ 'cg-button-primary' if hours == 10 else 'cg-button-secondary' }}" data-buy-package="{{ hours }}" data-package-label="{{ name }} · {{ hours }} ore · {{ price }} lei">Cumpără<span class="sr-only"> {{ name }}</span></button>
     {% else %}

@@ -1,0 +1,22 @@
+@font-face {
+  font-family:Inter;src:url('/static/fonts/inter-latin.woff2') format('woff2');
+  font-style:normal;font-weight:400 800;font-display:swap;
+}
+@font-face {
+  font-family:Inter;src:url('/static/fonts/inter-latin-ext.woff2') format('woff2');
+  font-style:normal;font-weight:400 800;font-display:swap;unicode-range:U+0100-02BA,U+02BD-02C5,U+02C7-02CC,U+02CE-02D7,U+02DD-02FF,U+0304,U+0308,U+0329,U+1E00-1EFF;
+}
+.auth-page,.auth-page :is(input,select,button) {font-family:Inter,Arial,sans-serif}
+.auth-page {--cg-green:#b2fa13;background:#050705}
+.auth-cloud {width:38px;height:30px;color:var(--cg-green)}
+.auth-page .auth-header .cg-brand>span>span,.auth-page .auth-quote strong {color:var(--cg-green)}
+.auth-page .auth-main {border-radius:16px;border-color:#323b2c;overflow:hidden}
+.auth-page .auth-panel {background:#0d110e}
+.auth-page .auth-visual {isolation:isolate;justify-content:center;gap:26px;padding:clamp(24px,3vw,54px);background:radial-gradient(ellipse at 70% 48%,#293a11,transparent 58%),#080b08}
+.auth-page .auth-visual::before {inset:auto 0 0;height:24%;background:url('/static/art/volcanic/hero-ridge.webp') right bottom / cover no-repeat;mask-image:linear-gradient(transparent,#000)}
+.auth-page .auth-visual-image {flex:none;min-height:0;border:0;box-shadow:none;background:none;border-radius:0}
+.auth-page .auth-visual-image img {display:block;width:100%;height:auto;mask-image:linear-gradient(to bottom,transparent,#000 7%,#000 85%,transparent),linear-gradient(to right,transparent,#000 6%,#000 94%,transparent);mask-composite:intersect}
+.auth-page .auth-quote {padding:0}
+.auth-page .auth-quote p {font-size:clamp(27px,3vw,48px);font-weight:750;line-height:1.04;letter-spacing:-.045em}
+.auth-page .auth-submit {border-radius:10px;background:#b2fa13;color:#081000}
+.auth-page .auth-panel :is(input,select) {border-radius:8px}
