@@ -344,7 +344,8 @@ async function main() {
     : await chromium.launch({
         executablePath: process.env.PCG_CHROMIUM || undefined,
         headless: true,
-        args: ['--disable-ipv6', '--autoplay-policy=no-user-gesture-required'],
+        args: ['--disable-ipv6', '--autoplay-policy=no-user-gesture-required',
+          '--host-resolver-rules=MAP cloudgaming.ro 104.21.16.1'],
       });
   const context = useBrowserSession
     ? browser.contexts()[0]
@@ -415,7 +416,7 @@ async function main() {
 
     await page.goto(`${origin}/gaming/session/${session}`, {
       waitUntil: 'domcontentloaded',
-      timeout: 30000,
+      timeout: 60000,
     });
     await page.bringToFront();
     await page.locator('#windows-video').waitFor({state: 'attached', timeout: 45000});
