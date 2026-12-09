@@ -80,6 +80,22 @@ class WarmSeatTests(TestCase):
         self.assertEqual(self.state(), {"revision": 3, "phase": "idle"})
         self.assertTrue(self.seat.idle())
 
+    def test_reconcile_restarts_a_stopped_idle_miner_under_a_new_fence(self):
+        self.seat._record({"revision": 1, "session": str(self.lease), "phase": "mining"})
+        self.seat._miner_receipt = Mock(return_value={
+            "outcome": "MINER_STOPPED", "revision": 1,
+            "reason": "gpu_initialization",
+        })
+        self.assertFalse(self.seat.reconcile())
+        self.trace.miner.assert_called_once_with("Resume", self.lease, 2)
+        self.assertEqual(self.state(), {
+            "revision": 2, "session": str(self.lease), "phase": "mining"})
+        self.seat._miner_receipt = Mock(return_value={
+            "outcome": "MINER_SHARE_ACCEPTED", "revision": 2,
+        })
+        self.assertTrue(self.seat.reconcile())
+        self.assertEqual(self.state(), {"revision": 2, "phase": "idle"})
+
     def test_profile_replication_runs_only_after_volume_detach(self):
         order = []
         self.trace.volume.detach.side_effect = lambda: order.append("detach")

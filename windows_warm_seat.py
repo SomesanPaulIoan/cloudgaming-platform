@@ -162,10 +162,19 @@ $ErrorActionPreference='Stop'
                 return True
             if outcome == "MINER_STOPPED":
                 reason = receipt.get("reason")
-                if not isinstance(reason, str) or not re.fullmatch(r"[a-zA-Z0-9_:\-]{1,70}", reason):
+                if not isinstance(reason, str) or not re.fullmatch(
+                        r"[a-zA-Z0-9_:\-]{1,70}", reason):
                     reason = "unknown"
-                raise RuntimeError(
-                    f"The interactive Pearl process exited before a share was accepted ({reason})")
+                LOG.warning(
+                    "The idle Pearl process stopped (%s); restarting under a new fence",
+                    reason)
+                revision += 1
+                self._record({"revision": revision, "session": str(session),
+                              "phase": "resuming"})
+                self._miner("Resume", session, revision)
+                self._record({"revision": revision, "session": str(session),
+                              "phase": "mining"})
+                return False
             if outcome != "MINER_SHARE_PENDING":
                 raise RuntimeError("Unverified Windows mining share status")
             return False
