@@ -1081,6 +1081,8 @@ def profile():
                 "steam_import": False, "machine_disk": disk,
                 "game_access": any(windows_customer_stream.private_slots(conn, g.account["id"], app)
                                    for app in (271590, 3240220, 730)),
+                "gta_pilot": any(windows_customer_stream.private_slots(conn, g.account["id"], app)
+                                 for app in (271590, 3240220, 730)),
                 "steam_setup": steam_setup, "steam_verified": steam_verified is not None,
                 "webrtc_test_available": bool(hostinger_pilot())}
 
