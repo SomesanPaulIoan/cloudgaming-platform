@@ -466,6 +466,8 @@ class WindowsWarmLease:
         if steam_local_vdf is not None:
             content = steam_local_vdf.read_bytes()
             with ready_agent(host.runtime.sockets / "agent.sock", timeout=30) as send:
+                powershell(send, ["-NoProfile", "-NonInteractive", "-Command",
+                    r"[IO.Directory]::CreateDirectory('P:\Profile\Windows\AppData\Local\Steam') | Out-Null"])
                 WindowsSaveQga._write(
                     send,
                     r"P:\Profile\Windows\AppData\Local\Steam\local.vdf",

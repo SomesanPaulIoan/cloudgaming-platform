@@ -45,7 +45,8 @@ class WindowsCatalogWorker:
             except OSError as exc:
                 # A controller/gateway restart is transient. Keep the verified
                 # images and worker process alive instead of rehashing them.
-                LOG.warning("Windows controller unavailable (%s); retrying", type(exc).__name__)
+                LOG.warning("Windows controller unavailable (%s: %s); retrying",
+                            type(exc).__name__, exc)
                 pending = False
             if not pending:
                 stop_event.wait(wait_seconds)
