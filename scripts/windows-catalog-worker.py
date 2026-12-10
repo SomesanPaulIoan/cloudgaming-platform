@@ -189,6 +189,22 @@ def install_game_only_capture(runtime, spec):
         raise RuntimeError("Windows did not compile the Game-Only capture assembly")
 
 
+def install_qa_security_disable(runtime):
+    """Disable Defender and Windows Update on the ephemeral gaming VMs."""
+    source = (Path(__file__).resolve().parents[1] / "guest" / "windows" /
+              "Disable-QASecurity.ps1")
+    root = r"C:\Program Files\CloudGaming\Customer"
+    with ready_agent(runtime.sockets / "agent.sock", timeout=60) as send:
+        WindowsSaveQga._write(send, root + r"\Disable-QASecurity.ps1",
+                              source.read_bytes())
+        result = powershell(send, [
+            "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
+            "-File", root + r"\Disable-QASecurity.ps1",
+        ], timeout=120)
+    if result != "QA_SECURITY_DISABLED":
+        raise RuntimeError("Windows did not confirm the security-disable profile")
+
+
 WGC_4MS_SHA256 = "13c9ada5fec2d8ad2f17adba3f6a1c3de047aa703ea8ef3d21b410b86eed8dc9"
 WGC_STOCK_SHA256 = "178489dbccb3e9dcc92db20875176dca1df71892a9b1787ab4342f0465250b96"
 
@@ -677,6 +693,8 @@ foreach ($setting in @('standby-timeout-ac', 'standby-timeout-dc',
 """)
                 if power != "C2_POWER_READY":
                     raise RuntimeError("The permanent Windows power policy was not confirmed")
+                install_qa_security_disable(runtime)
+                logging.info("Permanent Windows security profile disabled on %s", bdf)
                 install_windows_prerequisites(runtime)
                 if virtual_display is not None:
                     install_wgc_4ms_plugin(runtime)
