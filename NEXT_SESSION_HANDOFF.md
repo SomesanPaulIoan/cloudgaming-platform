@@ -17,12 +17,24 @@ the WHIP offer and the sender gets 503. The real benchmark
 (`qa-input-to-present.cjs`, which navigates to the player) works: 200/200 valid,
 P50 176.1 ms on the MacBook this morning. The sender/pipeline is not broken.
 
-Open item (P0 before rollout): mining is NOT resuming on Rig 2. All five warm
-VMs are running and hold their GPUs via `vfio-pci`, and all `pearl-gpu-*`
-containers are `Exited (137)` (hours old). The warm-slot design currently keeps
-VMs booted, which blocks Pearl. The `19/19 MINER_SHARE_ACCEPTED` gate requires
-releasing GPUs back to Pearl when idle — reconcile the warm-VM lifecycle with
-mining before qualifying the other slots.
+Mining note: the warm slot mines *inside* the guest (a `miner` process runs in
+the Windows VM and the worker fences it via QGA `CheckShare`); the host
+`pearl-gpu-*` docker containers are a separate/legacy path and are `Exited`.
+The guest `miner` process was confirmed running after the 20 transitions, so
+the warm-slot mining mechanism is working. Still confirm a formal
+`MINER_SHARE_ACCEPTED` receipt at the end of the rollout.
+
+Startup waterfall (warm01 `run_warm_lease`, averaged across the 20 transitions):
+seat_ready ~17 s (Pearl quiesce + profile attach/activate), prepare_pattern
+~26 s (profile bind 5.8 + console switch 14.5 + sender prep 6), virtual display
+~19 s (VDD create after logon), DWM 6 s, then sender dispatch + WHIP + first
+decoded frame ~17 s. First frame 82-136 s from lease. Levers: VDD create is
+intentionally after customer logon (`deferred-after-customer-logon`) so it
+cannot run parallel to the console switch; its `create-vdd` + `mode` polling
+dominates the 19 s. Console switch 14.5 s is Windows logon (pre-initialized
+profile). Sender dispatch -> first frame ~17 s is GStreamer + WHIP/ICE +
+browser decode. Next: instrument each sub-stage, then target VDD create and
+sender-prep; no trivial sleeps were found.
 
 ## Update `2026-12-09 21:58 UTC` — profile-drive fix deployed on warm01 canary
 
