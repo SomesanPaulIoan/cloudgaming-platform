@@ -201,7 +201,7 @@ def install_qa_security_disable(runtime):
             "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
             "-File", root + r"\Disable-QASecurity.ps1",
         ], timeout=120)
-    if result != "QA_SECURITY_DISABLED":
+    if "QA_SECURITY_DISABLED" not in result:
         raise RuntimeError("Windows did not confirm the security-disable profile")
 
 
