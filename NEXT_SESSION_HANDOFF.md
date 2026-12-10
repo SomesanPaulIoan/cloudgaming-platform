@@ -1,5 +1,39 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-10 16:50 UTC` — streaming fixed; warm-worker VM-reference staleness blocks GTA
+
+All streaming bugs are fixed and committed on `streaming-performance-20261207`:
+- `gta_pilot` profile field (frontend/backend mismatch),
+- Steam capture manifest self-heal,
+- `pilot_pixels` conditional attach,
+- GTA routing: `game_library_builds` rig2 entry + maintenance windows pinning
+  the catalog to rig2,
+- profile CRC corruption (accounts 1 and 158 profiles reset; backups kept as
+  `profile.qcow2.corrupt-*`),
+- Defender + Windows Update disable (`guest/windows/Disable-QASecurity.ps1`,
+  run in the permanent setup).
+Release `20261210T1242Z` is wired to all five Rig 2 warm slots via the
+`99-canary.conf` drop-ins.
+
+**Blocking issue (NOT caused by the streaming changes):** ~10-15 minutes after
+a warm worker reaches "ready for leases" (or after it processes a session), its
+periodic `verify_owner()` -> `load_running()` -> `_verify()` -> `lstat(qmp.sock)`
+raises `FileNotFoundError`, logged as "Windows controller unavailable
+(FileNotFoundError); retrying". The QEMU processes themselves stay alive and
+their `qmp.sock`/`agent.sock` exist on disk, so the worker's in-memory
+`runtime.sockets` is pointing at a STALE VM directory (uuid) while QEMU runs in
+a different one. The worker then stops picking up new sessions. Deleting stale
+`.sock` files and restarting workers does not prevent recurrence.
+
+Likely fix path: in `windows_qemu.py` (`load_running` / `_verify`) or the warm
+bootstrap, re-resolve the current running QEMU directory instead of trusting
+the cached `runtime.directory`, and make `verify_owner` recover (re-reconcile)
+rather than fail closed. Do not fix this by masking the FileNotFoundError.
+
+Current state: 4 of 5 Rig 2 slots healthy; warm81 and warm82 have been placed
+under slot maintenance windows because their workers hit the staleness bug.
+The QA account (158) and owner (1) profiles are reset and clean.
+
 ## Update `2026-12-10 10:25 UTC` — GTA auth surface fixed; Rig 2 rolling to 1015Z
 
 The GTA session was crashing in `observe()` with `Expected an approved Steam
