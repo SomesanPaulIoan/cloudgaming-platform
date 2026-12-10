@@ -1,5 +1,32 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-10 18:25 UTC` — GTA reaches Steam login; game launch blocked by Steam "Update Required"
+
+The owner successfully signed in to Steam in a real session (the full auth
+surface now streams and the DataChannel/WebRTC answer was accepted), then the
+session ended because the game launch preflight failed:
+
+`GTA_CONTENT_TIMEOUT: AppID 3240220 state changed : Update Required, Fully
+Installed (Update delayed for 1077527 secs)`
+
+This is the long-standing "Steam Update Required" issue: the GTA V Enhanced
+content is marked "Update Required" and Steam's download scheduler has delayed
+the update (~12.5 days). The fix is to force the update before/at launch:
+disable Steam's download scheduling (`download_delay_enabled 0`,
+`AllowDownloadsDuringGameplay 1`) and/or trigger
+`steam://download/3240220` + `app_update 3240220` (steamcmd) in the game
+preflight, then verify the content manifest before `launch_game()`.
+
+Everything else for the GTA path is now working: profile (recreated clean),
+`local.vdf` directory creation, capture manifest self-heal, `pilot_pixels`,
+routing to Rig 2, Defender/Update disable, and the warm-worker QGA staleness
+diagnostic. The release is `20261210T1755Z` on all five Rig 2 slots.
+
+Housekeeping done today: owner (1) and QA (158) portable profiles reset
+(corrupt CRC); ~73 GB of orphaned VM overlays and stale incoming transfers were
+removed to satisfy the storage admission check. Rig 1/3/4 are under maintenance
+windows; the catalog is pinned to Rig 2.
+
 ## Update `2026-12-10 16:50 UTC` — streaming fixed; warm-worker VM-reference staleness blocks GTA
 
 All streaming bugs are fixed and committed on `streaming-performance-20261207`:
