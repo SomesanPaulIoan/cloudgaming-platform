@@ -372,7 +372,19 @@ if ({self.app_id} -ne 3240220 -or (Test-Path -LiteralPath '{SCRIPTS}\portable-st
         if ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) {{ throw 'Unexpected Steam binary link' }}
         $hash = (Get-FileHash -LiteralPath $candidate).Hash
         $entry = $manifest.PSObject.Properties[$name].Value
-        if (!$entry) {{ throw 'Expected an approved Steam capture manifest entry' }}
+        if (!$entry) {{
+            # A stale manifest may lack a newly installed Steam component.
+            # Only add it when the binary carries a valid Valve signature;
+            # anything else fails closed.
+            $signature = Get-AuthenticodeSignature -LiteralPath $candidate
+            if ($signature.Status -ne 'Valid' -or
+                $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)(?:CN|O)=Valve\b') {{
+                throw 'Unapproved Steam binary without a capture manifest entry'
+            }}
+            $manifest | Add-Member -NotePropertyName $name -NotePropertyValue @{{sha256=$hash}} -Force
+            $entry = $manifest.PSObject.Properties[$name].Value
+            $changed = $true
+        }}
         if ($entry.sha256 -ne $hash) {{
             $signature = Get-AuthenticodeSignature -LiteralPath $candidate
             if ($signature.Status -ne 'Valid' -or
