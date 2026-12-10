@@ -372,7 +372,10 @@ public sealed class PilotGst : IDisposable
                 Attach("trace_wasapi_out", "notify::last-message", onTrace);
             }
             if (!directSender) Attach("sender", "payloader-setup", onPayloader);
-            Attach("pilot_pixels", "new-sample", onPixels);
+            // pilot_pixels only exists outside the auth phase (the auth
+            // pipeline skips the pixel probe), so attach it conditionally.
+            if (description.Contains("name=pilot_pixels"))
+                Attach("pilot_pixels", "new-sample", onPixels);
         }
         if (directSender) ConfigureDirect();
         if (gst_element_set_state(pipeline, 4) == 0)
