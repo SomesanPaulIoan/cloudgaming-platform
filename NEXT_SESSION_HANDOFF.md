@@ -1,5 +1,26 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-10 10:25 UTC` — GTA auth surface fixed; Rig 2 rolling to 1015Z
+
+The GTA session was crashing in `observe()` with `Expected an approved Steam
+capture manifest entry` because every Rig 2 slot's `capture-executables.json`
+was stale (it had `steam`/`GTA5_Enhanced`/`SocialClubHelper` but not
+`steamwebhelper`). Fixed in `windows_sender.py`: a missing entry is now added
+after Authenticode validation (fail-closed otherwise). Deployed as release
+`20261210T1015Z`; drop-ins now point all five Rig 2 warm slots at it and the
+workers are restarting (warm01 already live).
+
+Verified on warm01: the GTA session now launches Steam and selects the auth
+window (`selected auth window ... media generation 2`), i.e. it reaches the
+Steam login surface without credentials/EULA. The auth -> gameplay transition
+is still unverified because it requires the owner's Steam/Rockstar login and
+EULA; the owner is cleared to test personally. QA auth renewed (account 158,
+token in `runtime/qa-auth-current.json`).
+
+Remaining before the owner test is smooth: confirm all five slots finish
+re-warming on `1015Z`, and be ready to debug the auth -> gameplay transition
+and Rockstar `ERR_NO_LAUNCHER`/hardware-render checks after the owner signs in.
+
 ## Update `2026-12-10 08:25 UTC` — profile-drive fix validated: 20/20 transitions
 
 The warm-profile lifecycle fix is now validated on `warm01` (release `2134Z`)
