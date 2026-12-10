@@ -1,5 +1,29 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-10 08:25 UTC` — profile-drive fix validated: 20/20 transitions
+
+The warm-profile lifecycle fix is now validated on `warm01` (release `2134Z`)
+with the minimum requested transition matrix: **20/20 passed** — 10 normal
+stops + 10 abrupt client disconnects, each followed by a clean next session.
+Zero `Profile drive letter is occupied` crashes, worker `NRestarts` stayed at
+1, and every ready time was 82-136 s. Harness:
+`scripts/qa-session-transitions.cjs`; evidence:
+`docs/evidence/transitions-20-20261210T0758Z/transitions.json`.
+
+Important correction to the previous session's "sender exited before first
+frame" observation: it was a harness artifact. `qa-start-session.cjs` only
+POSTs the session and never loads the player page, so the browser never answers
+the WHIP offer and the sender gets 503. The real benchmark
+(`qa-input-to-present.cjs`, which navigates to the player) works: 200/200 valid,
+P50 176.1 ms on the MacBook this morning. The sender/pipeline is not broken.
+
+Open item (P0 before rollout): mining is NOT resuming on Rig 2. All five warm
+VMs are running and hold their GPUs via `vfio-pci`, and all `pearl-gpu-*`
+containers are `Exited (137)` (hours old). The warm-slot design currently keeps
+VMs booted, which blocks Pearl. The `19/19 MINER_SHARE_ACCEPTED` gate requires
+releasing GPUs back to Pearl when idle — reconcile the warm-VM lifecycle with
+mining before qualifying the other slots.
+
 ## Update `2026-12-09 21:58 UTC` — profile-drive fix deployed on warm01 canary
 
 The profile-drive lifecycle fix is committed (`1bb527d`) and deployed as a new
