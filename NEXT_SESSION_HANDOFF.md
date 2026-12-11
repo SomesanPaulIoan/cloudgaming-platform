@@ -1,5 +1,32 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-11 18:40 UTC` — native Steam works; Rockstar service denial is independent
+
+Native (machine-wide) Steam mode is now implemented and canary-verified on
+warmc2 (`native_steam=true`, release `20261211T1830Z`, commits `88169c1`):
+the portable Steam client's "Failed to create Service pipe (GLE 2) /
+Failed to connect to Steam Service (GLE 183)" is gone. The warm seat skips
+`set_portable_steam`, and provisioning bootstraps the full machine-wide
+Steam client (`bootstrap_native_steam`).
+
+This proves the Steam pipe error and the Rockstar failure are TWO independent
+issues. The Rockstar Launcher still shows "Failed to connect to the Rockstar
+Games Library Service", and `RockstarService.exe` still loops every 10 s with
+`Last error: 5 (Access is denied)` even with: native Steam, the qualified old
+Launcher (101103150 = 1.0.110.3150), old Social Club (2.4.0.302), matching
+Launcher/Service versions, and Rockstar CDN reachability. ProcMon shows no
+file/registry/pipe ACCESS DENIED; the denial is API-level (token/impersonation
+or Rockstar's VM/anti-tamper check).
+
+Rockstar officially does not support virtualized environments
+(support.rockstargames.com "Attempting to run Rockstar Games titles under
+emulation or virtual machines"). Next step: capture the exact denied
+operation with RPC/token tracing during a live Launcher connection, or obtain
+a known-good snapshot of the last working Launcher/Service binaries.
+
+The four other Rig 2 slots remain on `20261211T1740Z`; warmc2 canary
+maintenance windows were cleared after the test.
+
 ## Update `2026-12-11 16:40 UTC` — Rockstar Launcher DRM service blocks gameplay
 
 Runtime `20261211T1310Z` now covers every pre-Launcher step end-to-end:
