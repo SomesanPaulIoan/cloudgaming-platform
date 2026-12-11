@@ -463,13 +463,17 @@ Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
         so point Steam's RunningInstallScript back at those HasRunKey
         versions instead of installing the newer broken ones.
         """
-        if self.app_id != 3240220:
-            raise ValueError("SDK manifest revert is only valid for GTA Enhanced")
-        asset = Path(__file__).with_name("guest") / "windows" / "gta-enhanced-25971420-installscript-sdk.vdf"
+        if self.app_id not in (271590, 3240220):
+            raise ValueError("SDK manifest revert is only valid for GTA Legacy/Enhanced")
+        asset_name = ("gta-legacy-271590-installscript-sdk.vdf" if self.app_id == 271590
+                      else "gta-enhanced-25971420-installscript-sdk.vdf")
+        asset = Path(__file__).with_name("guest") / "windows" / asset_name
         content = asset.read_bytes()
         if not content.startswith(b'"InstallScript"'):
             raise RuntimeError("The sealed legacy SDK install script is invalid")
-        target = r"G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\installscript_sdk.vdf"
+        game_dir = ("Grand Theft Auto V" if self.app_id == 271590
+                    else "Grand Theft Auto V Enhanced")
+        target = rf"G:\SteamLibrary\steamapps\common\{game_dir}\installscript_sdk.vdf"
         with ready_agent(self.runtime.sockets / "agent.sock") as send:
             WindowsSaveQga._write(send, SCRIPTS / "installscript-sdk-legacy.vdf", content)
             result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
@@ -478,7 +482,7 @@ $source = '{SCRIPTS}\installscript-sdk-legacy.vdf'
 $target = '{target}'
 $item = Get-Item -LiteralPath $target -Force
 if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {{
-    throw 'The Enhanced SDK install script path is invalid.'
+    throw 'The GTA SDK install script path is invalid.'
 }}
 [IO.File]::Copy($source, $target, $true)
 if ((Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $source).Hash) {{

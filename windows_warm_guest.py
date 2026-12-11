@@ -468,6 +468,12 @@ class _StandardCustomerLease:
         if not mounted:
             raise RuntimeError("The standard catalog library did not mount")
         library_ready = monotonic()
+        if self.app_id in (271590, 3240220):
+            # The Rockstar SDK depot refresh ships a newer Launcher/Social Club
+            # than the qualified build installed on C:. Point Steam's
+            # RunningInstallScript back at the installed HasRunKey versions so
+            # the first customer launch does not try to reinstall Social Club.
+            self.sender.revert_gta_sdk_manifest()
         self.sender.ensure_steam_client_service()
         result = self.interactive.start_steam(self.host.runtime)
         LOG.info(
