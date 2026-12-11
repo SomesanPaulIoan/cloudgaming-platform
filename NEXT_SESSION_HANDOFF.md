@@ -1,5 +1,38 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-11 19:35 UTC` — Legacy Steam EULA surfaced; both canary slots on 1931Z
+
+The owner switched to GTA V Legacy (AppID 271590) on warmc1. That session
+timed out at `WAITING_FOR_STEAM_LAUNCH` because Steam was blocked on
+`LaunchApp waiting for user response to ShowEula` and the observer never
+selected the agreement window: the agreement path in
+`Get-CustomerStreamWindow.ps1` was hardcoded to AppID 3240220.
+
+Fix (commit `9c50b13`, release `20261211T1931Z`):
+
+- `Test-CustomerSteamAgreement`, `Test-SteamAgreementImage` and
+  `Test-CustomerSteamAgreementWindow` now take the AppId; the EULA/OCR title
+  check accepts both `Grand Theft Auto V` (Legacy) and
+  `Grand Theft Auto V Enhanced`.
+- The auth agreement condition now matches `271590` as well as `3240220`, so
+  the Steam EULA window is captured and the owner can accept it in-browser.
+- `WindowsSender.launch_authenticated_game` for non-Enhanced titles returns
+  `ALREADY_LAUNCHING` when the Steam console is waiting on ShowEula, so the
+  worker stops re-dispatching `-applaunch` over the visible EULA dialog.
+
+warmc1 and warmc2 canary drop-ins now both point at
+`/opt/cloudgaming-windows-all-20261211T1931Z`. The other Rig 2 slots remain on
+`20261211T1740Z`.
+
+The shared Rockstar blocker is unchanged: `RockstarService.exe`
+(LocalSystem, Launcher 1.0.110.3150) still logs `Last error: 5 (Access is
+denied)` every 10 s after the Launcher client connects, and the Launcher
+stalls on `Connecting to Rockstar Games Services`. This affects both Enhanced
+and Legacy because both use the machine-wide Rockstar Games Launcher. Next:
+capture the Launcher client-side log during a live session and test the
+pre-Pro golden `windows-client-26100.qcow2` to rule in/out the Windows 11 Pro
+26300 migration as the regression.
+
 ## Update `2026-12-11 19:20 UTC` — Rockstar Library Service error solved; online check stalls
 
 Release `20261211T1900Z` (commit `b766c49`) pins GTA Enhanced to the
