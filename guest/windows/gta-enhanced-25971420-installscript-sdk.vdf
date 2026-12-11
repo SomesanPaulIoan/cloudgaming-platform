@@ -1,0 +1,28 @@
+"InstallScript"
+{
+	"Run Process"
+	{
+		"2.4.0.302"
+		{
+			"HasRunKey"		"HKEY_LOCAL_MACHINE\\Software\\Rockstar Games\\Steam\\SDK"
+			"process 1"		"%INSTALLDIR%\\Redistributables\\Social-Club-Setup.exe"
+			"command 1"		"/silent"
+			"NoCleanUp"		"0"
+		}
+		"101103150"
+		{
+			"HasRunKey"		"HKEY_LOCAL_MACHINE\\Software\\Rockstar Games\\Steam\\Launcher"
+			"process 1"		"%INSTALLDIR%\\Redistributables\\Rockstar-Games-Launcher.exe"
+			"command 1"		"/s /t"
+			"NoCleanUp"		"0"
+			"Requirement_OS"
+			{
+				"Is64BitWindows"		"1"
+			}
+		}
+	}
+}
+"kvsignatures"
+{
+	"InstallScript"		"4079482f740968ad316a328f537b56e07dc7cb297e456a86cfb9ee001e2ea28da5684a371a22bdf25a5c17e03bc88d8389e85b91dfb00069cf0e9103229ac29e20f5aab486259ce1b53771b93123e4d65d8bd7a8bc03982c6a51574647eade73435904036073b09c2e9fdee0875866e8bd54061fe6b09ae4a6d4ae3c230a5a4e"
+}

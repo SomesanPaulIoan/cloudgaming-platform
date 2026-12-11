@@ -455,6 +455,40 @@ Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
         if result != "GTA_UPDATE_QUEUED":
             raise RuntimeError(f"Steam did not queue the GTA update ({result[-240:]})")
 
+    def revert_gta_sdk_manifest(self):
+        """Restore the known-good Rockstar SDK install script after the depot
+        update. The 1899671 depot refresh ships a newer Launcher/Social Club
+        SDK whose first-run service breaks the Steam entitlement handoff. The
+        older, previously-qualified SDK already installed on C: keeps working,
+        so point Steam's RunningInstallScript back at those HasRunKey
+        versions instead of installing the newer broken ones.
+        """
+        if self.app_id != 3240220:
+            raise ValueError("SDK manifest revert is only valid for GTA Enhanced")
+        asset = Path(__file__).with_name("guest") / "windows" / "gta-enhanced-25971420-installscript-sdk.vdf"
+        content = asset.read_bytes()
+        if not content.startswith(b'"InstallScript"'):
+            raise RuntimeError("The sealed legacy SDK install script is invalid")
+        target = r"G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\installscript_sdk.vdf"
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            WindowsSaveQga._write(send, SCRIPTS / "installscript-sdk-legacy.vdf", content)
+            result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
+$ErrorActionPreference = 'Stop'
+$source = '{SCRIPTS}\installscript-sdk-legacy.vdf'
+$target = '{target}'
+$item = Get-Item -LiteralPath $target -Force
+if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) {{
+    throw 'The Enhanced SDK install script path is invalid.'
+}}
+[IO.File]::Copy($source, $target, $true)
+if ((Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $source).Hash) {{
+    throw 'The legacy SDK install script did not copy.'
+}}
+'GTA_SDK_REVERTED'
+"""], timeout=30)
+        if result != "GTA_SDK_REVERTED":
+            raise RuntimeError(f"Windows did not restore the legacy SDK install script ({result[-200:]})")
+
     def observe(self):
         result = self.invoke(rf"""
 if ({self.app_id} -ne 3240220 -or (Test-Path -LiteralPath '{SCRIPTS}\portable-steam')) {{

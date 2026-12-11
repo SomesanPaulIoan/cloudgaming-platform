@@ -578,7 +578,8 @@ class WarmMultiGameTests(TestCase):
         self.assertTrue(lease.launch_game())
         sender.trigger_gta_update.assert_called_once_with()
         self.assertEqual(sender.wait_for_gta_content.call_count, 2)
-        sender.prepare_gta_prerequisites.assert_called_once_with()
+        sender.revert_gta_sdk_manifest.assert_called_once_with()
+        sender.prepare_gta_prerequisites.assert_not_called()
         sender.launch_gta_executable.assert_not_called()
         interactive.start.assert_called_once_with(lease.session, lease.token, runtime)
 
