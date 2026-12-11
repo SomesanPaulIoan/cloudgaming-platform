@@ -1,5 +1,33 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-11 12:00 UTC` — Rockstar Launcher service blocks gameplay
+
+Everything up to the Rockstar Launcher is now working on runtime
+`20261211T1130Z`: Steam auto-login persists after the owner ticked "remember
+password", the depot update commits, the prerequisites are installed from the
+updated `installscript_sdk.vdf`, and the launch reaches
+`PlayGTAV.exe` -> `Launcher.exe`.
+
+The remaining blocker is the Rockstar Launcher itself. The depot update
+shipped a newer Launcher installer (`101113202`, 1.0.110.3150) that
+self-upgrades on first run to `1.0.111.3202`. After the upgrade the SYSTEM
+`RockstarService.exe` loops every 10 s with `Last error: 5 (0x5): Access is
+denied.` The Launcher renderer (Social Club) connects over IPC, but the game
+window `GTA5_Enhanced.exe` never appears and Steam keeps failing
+`-applaunch` with `AppError_16` (`WaitingPrevProcess`). Disabling
+`Rockstar Service` does not help.
+
+Hypothesis to verify next (needs ProcMon-level evidence): the new
+RockstarService cannot act on behalf of the limited `pcg-client` seat in the
+portable-profile VM, or cannot reach the customer's Steam session for the
+entitlement check. Possible fixes: pre-bake the Launcher's first-run upgrade
+and service state into the golden image during provisioning, or find and
+grant the exact denied resource. Do not bypass Rockstar authentication.
+
+The current GTA launch window is 600 s (commit `876515d`); the standard
+catalog window is unchanged. Update-then-launch reorder is commit `95ee4a5`;
+EULA acceptance tooling is `scripts/accept-customer-eula.py`.
+
 ## Update `2026-12-11 10:25 UTC` — update fix verified; Steam auto-login lost in profile reset
 
 The Steam "Update Required" blocker is now solved end-to-end. In the owner
