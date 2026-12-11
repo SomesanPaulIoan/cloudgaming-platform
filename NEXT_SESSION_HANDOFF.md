@@ -1,5 +1,36 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-11 10:25 UTC` — update fix verified; Steam auto-login lost in profile reset
+
+The Steam "Update Required" blocker is now solved end-to-end. In the owner
+session `2c1be990` (warm01) the depot update downloaded and committed
+(`GTA_CONTENT_READY:4:52588320/52588320`) and the launch moved past
+`ShowEula` into `CheckShaderDepotManifest`/`RunningInstallScript`.
+
+The remaining blocker is Steam authentication: the owner's portable profile
+was reset on 10 Dec (corrupt CRC) and the remembered Steam credential was
+lost. `loginusers.vdf` still lists the account with `AutoLogin=1` and
+`RememberPassword=1`, but Windows has no stored Steam credential
+(Credentials folder and Vault are empty) and `ActiveUser=0`, so Steam shows
+the login window instead of auto-logging in. The owner must sign in once and
+tick "remember password"; the credential then persists in the portable
+profile. Do not attempt to bypass Steam login.
+
+The Rockstar SDK depot (1899671) also raised the required prerequisite
+versions (Social Club 2.4.0.319, Launcher 101113202). `Prepare-GtaPrerequisites.ps1`
+now parses `installscript_sdk.vdf` instead of hardcoding versions, and
+`launch_game()` re-runs prerequisites right after the content update commits.
+Runtime `20261211T1000Z` is deployed on all five Rig 2 slots.
+
+New tooling for operator-driven EULA acceptance (runs in the limited customer
+session via CustomerConsole + UI Automation, never touches credentials):
+- `guest/windows/Accept-CustomerEula.ps1`
+- `scripts/accept-customer-eula.py <slot-name>`
+
+Owner return path: start a session, sign in to Steam once with
+"remember password", then accept the Steam/Rockstar EULA. The helper above
+can click the official accept buttons from the operator side.
+
 ## Update `2026-12-11 09:40 UTC` — GTA Enhanced update forced; Rig 2 rolled; Rig 3 policy applied
 
 The GTA V Enhanced blocker was the Steam global scheduler delaying the depot
