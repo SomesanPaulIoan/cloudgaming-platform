@@ -564,6 +564,24 @@ if ({'$true' if enabled else '$false'}) {{
         }}
         [IO.File]::Copy($source, $binary, $false)
     }}
+    # The portable root must also host the Steam service helper, otherwise the
+    # client logs "Failed to create Service pipe / Failed to connect to Steam
+    # Service" and the Rockstar entitlement check cannot reach Steam.
+    foreach ($serviceFile in @('steamservice.exe', 'SteamService.dll',
+            'steamxboxutil64.exe', 'secure_desktop_capture.exe',
+            'steamerrorreporter.exe')) {{
+        $serviceSource = Join-Path ${{env:ProgramFiles(x86)}} ('Common Files\Steam\' + $serviceFile)
+        if (!(Test-Path -LiteralPath $serviceSource -PathType Leaf)) {{ continue }}
+        $serviceTarget = Join-Path $steam $serviceFile
+        $serviceSignature = Get-AuthenticodeSignature -LiteralPath $serviceSource
+        if ($serviceSignature.Status -ne 'Valid' -or
+                $serviceSignature.SignerCertificate.Subject -notmatch '(CN|O)=Valve') {{
+            throw 'The stock Steam service helper did not pass Valve signature verification'
+        }}
+        if (!(Test-Path -LiteralPath $serviceTarget -PathType Leaf)) {{
+            [IO.File]::Copy($serviceSource, $serviceTarget, $false)
+        }}
+    }}
     $aclMarker = 'P:\Profile\.steam-acl-ready'
     if (!(Test-Path -LiteralPath $aclMarker -PathType Leaf)) {{
         $seat = Get-LocalUser -Name '{username}'
