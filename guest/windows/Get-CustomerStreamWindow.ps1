@@ -10,7 +10,12 @@ function Test-CustomerSteamAgreement {
     $action = Get-Content -LiteralPath $log -Tail 100 -ErrorAction SilentlyContinue |
         Where-Object { $_ -match ('GameAction \[AppID ' + $AppId + ', ActionID \d+\]') } |
         Select-Object -Last 1
-    return [bool]($action -match 'LaunchApp waiting for user response to ShowEula')
+    if ($action -notmatch '^\[(?<when>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\].*LaunchApp waiting for user response to ShowEula') {
+        return $false
+    }
+    $when = [DateTime]::ParseExact($Matches.when, 'yyyy-MM-dd HH:mm:ss',
+        [Globalization.CultureInfo]::InvariantCulture)
+    return ((Get-Date) - $when -lt [TimeSpan]::FromSeconds(90))
 }
 
 function Test-SteamAgreementImage([IntPtr]$Handle, [int]$AppId = 3240220) {

@@ -701,9 +701,9 @@ $console = Join-Path (Get-CustomerSteamRoot) 'logs\console_log.txt'
 $action = Get-Content -LiteralPath $console -Tail 100 -ErrorAction SilentlyContinue |
     Where-Object {{ $_ -match ('GameAction \[AppID {self.app_id}, ActionID \d+\]') }} |
     Select-Object -Last 1
-if ($action -match 'LaunchApp waiting for user response to ShowEula') {{
-    'ALREADY_LAUNCHING'
-    return
+if ($action -match '^\[(?<when>\d{{4}}-\d{{2}}-\d{{2}} \d{{2}}:\d{{2}}:\d{{2}})\].*LaunchApp waiting for user response to ShowEula') {{
+    $when = [DateTime]::ParseExact($Matches.when,'yyyy-MM-dd HH:mm:ss',[Globalization.CultureInfo]::InvariantCulture)
+    if ((Get-Date) - $when -lt [TimeSpan]::FromSeconds(45)) {{ 'ALREADY_LAUNCHING'; return }}
 }}
 Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
 if ('{self.app_id}' -in @('578080', '236390')) {{
@@ -715,7 +715,7 @@ if ('{self.app_id}' -in @('578080', '236390')) {{
 [CustomerConsole]::Run($principal.SID.Value, $steam.FullName, '{arguments}', 0) | Out-Null
 '{receipt}'
 """)
-            if result != receipt:
+            if result not in (receipt, "ALREADY_LAUNCHING"):
                 raise RuntimeError("Unexpected Steam launch receipt")
             return result
         command = rf"""
