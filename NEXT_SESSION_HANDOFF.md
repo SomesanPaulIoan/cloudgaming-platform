@@ -1,5 +1,47 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-11 09:40 UTC` — GTA Enhanced update forced; Rig 2 rolled; Rig 3 policy applied
+
+The GTA V Enhanced blocker was the Steam global scheduler delaying the depot
+1899671 (Rockstar Launcher) update for a title with no per-user play history
+("Update Required, Fully Installed (Update delayed for ~12.5 days)"). Current
+SteamDB public build is still `25971420`, but depot 1899671 is newer than the
+sealed library. The warm path already mounts the library as a disposable
+writable NVMe overlay, so the update can be applied in-session.
+
+Fix (runtime `20261211T0920Z`, commits `22c60c8`, `b36bdf7`):
+
+- `WindowsSender.prepare_gta_steam_update()` patches
+  `G:\SteamLibrary\steamapps\appmanifest_3240220.acf` before Steam starts:
+  `AutoUpdateBehavior=2` (high priority), `AllowOtherDownloadsWhileRunning=1`,
+  `ScheduledAutoUpdate=0`, and writes `config.vdf` with
+  `AllowDownloadsDuringGameplay=1`, `DownloadThrottleKbps=0`,
+  `AutoUpdateWindowEnabled=0`.
+- `wait_for_gta_content()` now waits up to 480 s and fires
+  `steam://install/3240220` once if Steam still reports an update-required
+  state, then keeps polling for the game process.
+- Warm idle-miner provisioning tolerates a policy-disabled Windows Defender
+  service (`0x800106ba`); the Pearl exclusion is now best-effort and only runs
+  while WinDefend is actually running. This fixed a re-provision crash on
+  worker restart.
+
+All five Rig 2 warm slots are rolled to `20261211T0920Z` and report
+`ready for leases` / `idle`. Rig 1/3/4 are pinned out via maintenance windows
+so the owner's GTA session lands on Rig 2.
+
+Rig 3 audit (subagent, `docs/RIG3_PCIE_AUDIT_20261211.md`): 6 physical RTX
+5080s confirmed. The new card is `0000:43:00.0`
+(`GPU-8473b220-75da-33f4-79f5-a1c442d95226`). The bifurcated pair `42+43`
+shares IOMMU group 32 without ACS, so Varianta B applies: both are
+`MINING_ONLY`. Control-plane migration `windows-gpu-policy.sql` adds the
+per-GPU policy (`GAMING_AND_MINING`/`MINING_ONLY`/`MAINTENANCE`/
+`UNAVAILABLE`) to `windows_catalog_slots` and `gpu_inventory`, excludes
+`MINING_ONLY` slots from allocation, and derives capacity from healthy
+gaming-eligible GPUs: 18 eligible + 2 mining-only (commit `820dc97`).
+
+Next: owner validates the full GTA V Enhanced flow personally on
+CloudGaming.ro (Steam login -> Rockstar login/EULA -> gameplay at 1440p60).
+
 ## Update `2026-12-10 18:25 UTC` — GTA reaches Steam login; game launch blocked by Steam "Update Required"
 
 The owner successfully signed in to Steam in a real session (the full auth
