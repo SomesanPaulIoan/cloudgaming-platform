@@ -1,5 +1,25 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-11 19:20 UTC` — Rockstar Library Service error solved; online check stalls
+
+Release `20261211T1900Z` (commit `b766c49`) pins GTA Enhanced to the
+qualified Rockstar SDK by re-seeding the sealed app manifest with the current
+1899671 depot manifest id and zeroed pending bytes, while keeping the
+previously-qualified Launcher (101103150 = 1.0.110.3150) and Social Club
+(2.4.0.302) files. Combined with native Steam, the "Failed to connect to the
+Rockstar Games Library Service" error is GONE: the content preflight now
+returns `GTA_CONTENT_READY:4:0/0` (no depot download) and the Launcher
+reaches "Connecting to Rockstar Games Services".
+
+The Launcher then stalls on that online check. `RockstarService.exe` still
+logs `Last error: 5 (Access is denied)` every 10 s with no backend TCP
+connection; the customer Launcher likewise has no outbound connection. The
+old SDK, native Steam, matching versions, reachable Rockstar CDN and clean
+ProcMon file/registry traces all point to a local (token/impersonation or
+anti-VM) denial. Rockstar officially does not support virtualized
+environments. Next: obtain a known-good snapshot or raise a Rockstar support
+case with the exact `Access is denied` service log.
+
 ## Update `2026-12-11 18:40 UTC` — native Steam works; Rockstar service denial is independent
 
 Native (machine-wide) Steam mode is now implemented and canary-verified on
