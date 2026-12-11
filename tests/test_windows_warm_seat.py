@@ -576,7 +576,9 @@ class WarmMultiGameTests(TestCase):
         sender.wait_for_gta_content.return_value = "GTA_CONTENT_READY:4:0/0"
 
         self.assertTrue(lease.launch_game())
-        sender.wait_for_gta_content.assert_called_once_with()
+        sender.trigger_gta_update.assert_called_once_with()
+        self.assertEqual(sender.wait_for_gta_content.call_count, 2)
+        sender.prepare_gta_prerequisites.assert_called_once_with()
         sender.launch_gta_executable.assert_not_called()
         interactive.start.assert_called_once_with(lease.session, lease.token, runtime)
 

@@ -418,6 +418,27 @@ if (!(Test-Path -LiteralPath $configPath -PathType Leaf)) {{
         if result != "GTA_STEAM_UPDATE_READY":
             raise RuntimeError(f"Windows did not prepare the Steam update ({result[-240:]})")
 
+    def trigger_gta_update(self):
+        """Queue the GTA Enhanced content update without launching the game."""
+        if self.app_id != 3240220:
+            raise ValueError("Steam update trigger is only valid for GTA Enhanced")
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            result = launch_receipt(send, rf"""
+$principal = Get-LocalUser -Name '{self.username}'
+. '{SCRIPTS}\Get-CustomerSteamRoot.ps1'
+$steam = Join-Path (Get-CustomerSteamRoot) 'steam.exe'
+$signature = Get-AuthenticodeSignature -LiteralPath $steam
+if ($signature.Status -ne 'Valid' -or
+    $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)(?:CN|O)=Valve\b') {{
+    throw 'The installed Steam executable did not pass Valve signature verification.'
+}}
+Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
+[CustomerConsole]::Run($principal.SID.Value, $steam, 'steam://install/3240220', 0) | Out-Null
+'GTA_UPDATE_QUEUED'
+""")
+        if result != "GTA_UPDATE_QUEUED":
+            raise RuntimeError(f"Steam did not queue the GTA update ({result[-240:]})")
+
     def observe(self):
         result = self.invoke(rf"""
 if ({self.app_id} -ne 3240220 -or (Test-Path -LiteralPath '{SCRIPTS}\portable-steam')) {{
