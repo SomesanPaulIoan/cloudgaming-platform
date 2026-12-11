@@ -32,6 +32,23 @@ window switch (login -> EULA) in the QA Chrome (`inputReady=false`,
 `CUSTOMER_EULA_NOT_FOUND` while the Steam EULA is up. The owner was still able
 to accept manually, so the block is secondary to the Rockstar denial.
 
+## Update `2026-12-11 22:05 UTC` — old-golden test: "Access is denied" is pre-existing, not the Pro regression
+
+Booted the pre-Pro golden `windows-client-26100.qcow2` (Enterprise 26100) on
+warmc2 with release `20261205T104500Z`. Its `service_log.txt` already contains
+the identical `Connected from N` -> `Last error: 5 (Access is denied)` loop
+dated 2026-11-30 10:10, from the original image build. The Rockstar service is
+currently Stopped on that image. Conclusion: the Rockstar service denial is
+NOT caused by the Windows 11 Pro 26300 migration and is probably harmless
+background retry noise; the handoff's earlier "anti-VM" attribution is wrong.
+
+This means the immediate Legacy blocker is the browser input DataChannel not
+re-arming after the auth-window switch (login -> EULA), not the Rockstar
+service. The owner could not click "I Agree" in generation 3. Next session
+work should trace the generation-3 `cg-pilot-motion`/`cg-pilot-control`
+DataChannel negotiation (proof + input-ready) before re-testing the Rockstar
+handoff.
+
 ## Update `2026-12-11 19:35 UTC` — Legacy Steam EULA surfaced; both canary slots on 1931Z
 
 The owner switched to GTA V Legacy (AppID 271590) on warmc1. That session
