@@ -272,6 +272,8 @@ class _CustomerLease:
                 self.sender.prepare_gta_prerequisites()
                 self.host.runtime.gta_prerequisites_ready = True
             prerequisites_ready = monotonic()
+            self.sender.prepare_gta_steam_update()
+            steam_update_ready = monotonic()
             self.save_seat = self.host.vault.prepare(self.session, self.token,
                 self.interactive.profiles(self.session, self.token), GUEST_SAVE_ENDPOINT,
                 spec["build"])
@@ -284,10 +286,11 @@ class _CustomerLease:
         steam_started = self.interactive.start_steam(self.host.runtime)
         LOG.info(
             "GTA lease %s timings: capture-scripts=%.2fs tasks=%.2fs "
-            "library=%.2fs prerequisites=%.2fs vault-restore=%.2fs steam=%.2fs",
+            "library=%.2fs prerequisites=%.2fs steam-update=%.2fs vault-restore=%.2fs steam=%.2fs",
             self.session, capture_scripts_ready - started, tasks_ready - capture_scripts_ready,
             library_ready - tasks_ready, prerequisites_ready - library_ready,
-            restore_ready - prerequisites_ready, monotonic() - restore_ready)
+            steam_update_ready - prerequisites_ready, restore_ready - steam_update_ready,
+            monotonic() - restore_ready)
         return steam_started
 
     def save(self, action, *, active=False):

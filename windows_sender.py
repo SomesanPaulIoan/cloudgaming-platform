@@ -356,6 +356,68 @@ Set-SeatNic '{egress_mac.replace(':', '-')}' '{self.egress.network_address + 2}'
         if result != "GTA_PREREQUISITES_READY":
             raise RuntimeError("The Windows guest did not verify the GTA prerequisites")
 
+    def prepare_gta_steam_update(self):
+        """Make Steam update GTA Enhanced immediately instead of scheduling it.
+
+        The sealed library is immutable, so Steam has no per-user play history
+        for the title and the new global scheduler delays the depot 1899671
+        (Rockstar Launcher) update by days. Patching the shared manifest to
+        high-priority auto-update and disabling the download-window restriction
+        before Steam starts makes the official client update the title on
+        launch rather than scheduling it for later. This does not modify DRM,
+        licensing, authentication or the official update path.
+        """
+        if self.app_id != 3240220:
+            raise ValueError("Steam update preparation is only valid for GTA Enhanced")
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            result = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                "RemoteSigned", "-Command", rf"""
+$ErrorActionPreference = 'Stop'
+. '{SCRIPTS}\Get-CustomerSteamRoot.ps1'
+$steamRoot = Get-CustomerSteamRoot
+$manifestPath = 'G:\SteamLibrary\steamapps\appmanifest_3240220.acf'
+$manifest = Get-Item -LiteralPath $manifestPath -Force
+if ($manifest.PSIsContainer -or ($manifest.Attributes -band [IO.FileAttributes]::ReparsePoint)) {{
+    throw 'The Enhanced library manifest path is invalid.'
+}}
+$text = [IO.File]::ReadAllText($manifestPath)
+$patched = [regex]::Replace($text, '"AutoUpdateBehavior"\s+"[0-9]+"', '"AutoUpdateBehavior"       "2"')
+$patched = [regex]::Replace($patched, '"AllowOtherDownloadsWhileRunning"\s+"[0-9]+"', '"AllowOtherDownloadsWhileRunning"      "1"')
+$patched = [regex]::Replace($patched, '"ScheduledAutoUpdate"\s+"[0-9]+"', '"ScheduledAutoUpdate"       "0"')
+if ($patched -cnotmatch '"AutoUpdateBehavior"\s+"2"') {{
+    throw 'The Enhanced manifest did not accept the high-priority update behavior.'
+}}
+if ($patched -ne $text) {{
+    [IO.File]::WriteAllText($manifestPath, $patched, [Text.UTF8Encoding]::new($false))
+}}
+$configDir = Join-Path $steamRoot 'config'
+$configPath = Join-Path $configDir 'config.vdf'
+if (!(Test-Path -LiteralPath $configPath -PathType Leaf)) {{
+    $null = [IO.Directory]::CreateDirectory($configDir)
+    $config = @"
+"InstallConfigStore"
+{{
+    "Software"
+    {{
+        "Valve"
+        {{
+            "Steam"
+            {{
+                "AutoUpdateWindowEnabled"       "0"
+                "DownloadThrottleKbps"          "0"
+                "AllowDownloadsDuringGameplay"  "1"
+            }}
+        }}
+    }}
+}}
+"@
+    [IO.File]::WriteAllText($configPath, $config, [Text.UTF8Encoding]::new($false))
+}}
+'GTA_STEAM_UPDATE_READY'
+"""], timeout=45)
+        if result != "GTA_STEAM_UPDATE_READY":
+            raise RuntimeError(f"Windows did not prepare the Steam update ({result[-240:]})")
+
     def observe(self):
         result = self.invoke(rf"""
 if ({self.app_id} -ne 3240220 -or (Test-Path -LiteralPath '{SCRIPTS}\portable-steam')) {{
@@ -453,7 +515,7 @@ if (Get-CimInstance Win32_Process -Filter "Name='GTA5_Enhanced.exe'" |
     Where-Object { $_.SessionId -ne 0 -and $_.ExecutablePath -eq $game }) { 'RUNNING' }
 """) == "RUNNING"
 
-    def wait_for_gta_content(self, *, timeout=240):
+    def wait_for_gta_content(self, *, timeout=480):
         """Keep an update or content check off the interactive stream surface."""
         if self.app_id != 3240220:
             raise ValueError("GTA content preflight requires AppID 3240220")
@@ -462,12 +524,14 @@ $principal = Get-LocalUser -Name '{self.username}'
 Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
 . '{SCRIPTS}\Get-CustomerSteamRoot.ps1'
 $steamRoot = Get-CustomerSteamRoot
+$steamExe = Join-Path $steamRoot 'steam.exe'
 $game = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'
 $manifestPath = 'G:\SteamLibrary\steamapps\appmanifest_3240220.acf'
 $contentLog = Join-Path $steamRoot 'logs\content_log.txt'
 $consoleLog = Join-Path $steamRoot 'logs\console_log.txt'
 $timer = [Diagnostics.Stopwatch]::StartNew()
 $lastState = ''
+$updateTriggered = $false
 while ($timer.Elapsed.TotalSeconds -lt {int(timeout)}) {{
     $running = @(Get-CimInstance Win32_Process -Filter "Name='GTA5_Enhanced.exe'" |
         Where-Object {{
@@ -486,6 +550,15 @@ while ($timer.Elapsed.TotalSeconds -lt {int(timeout)}) {{
         $stateLines = @(Get-Content -LiteralPath $contentLog -Tail 2000 |
             Where-Object {{ $_ -match 'AppID\s+3240220\s+state changed\s*:' }})
         if ($stateLines.Count) {{ $lastState = $stateLines[-1] }}
+    }}
+    if (!$updateTriggered -and $lastState -match '(?i)update required|update delayed') {{
+        $signature = Get-AuthenticodeSignature -LiteralPath $steamExe
+        if ($signature.Status -ne 'Valid' -or
+            $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)(?:CN|O)=Valve\b') {{
+            throw 'The installed Steam executable did not pass Valve signature verification.'
+        }}
+        [CustomerConsole]::Run($principal.SID.Value, $steamExe, 'steam://install/3240220', 0) | Out-Null
+        $updateTriggered = $true
     }}
     $terminal = if ($lastState -match '(?i)(no licenses|missing license|update failed|disk write error|content file locked)') {{
         'content-error'
