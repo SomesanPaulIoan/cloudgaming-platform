@@ -1962,6 +1962,7 @@ def start_private_windows(data, slots, requested_rig, requested_gpu, model):
                     and (not model or scheduling.gpu_family(inventory["model"]) == model)
                     and conn.execute("""SELECT 1 FROM windows_catalog_slots
                         WHERE rig=%s AND gpu=%s AND %s = ANY(apps) AND state='idle'
+                          AND policy='GAMING_AND_MINING'
                           AND last_seen>clock_timestamp()-interval '30 seconds'""",
                         (candidate_rig, candidate, app_id)).fetchone()
                     and not conn.execute("""SELECT 1 FROM alert_maintenance_window m
@@ -2463,17 +2464,25 @@ def admin_capacity():
     with db() as conn:
         summary = conn.execute(f"""SELECT
             (SELECT count(*) FROM gpu_inventory) AS physical,
+            (SELECT count(*) FROM gpu_inventory
+             WHERE policy='MINING_ONLY') AS mining_only,
             (SELECT count(*) FROM browser_rigs
              WHERE heartbeat>clock_timestamp()-interval '20 seconds'
-               AND {scheduling.commercial_rig_sql("browser_rigs")}) AS healthy,
+               AND {scheduling.commercial_rig_sql("browser_rigs")}
+               AND NOT EXISTS (
+                   SELECT 1 FROM gpu_inventory i
+                   WHERE i.rig=browser_rigs.rig AND i.gpu=browser_rigs.gpu
+                     AND i.policy<>'GAMING_AND_MINING')) AS healthy,
             (SELECT count(DISTINCT w.rig||':'||w.gpu) FROM windows_catalog_slots w
              JOIN browser_rigs r USING (rig,gpu)
              WHERE r.heartbeat>clock_timestamp()-interval '20 seconds'
                AND w.last_seen>clock_timestamp()-interval '30 seconds'
                AND w.state IN ('idle','busy')
+               AND w.policy='GAMING_AND_MINING'
                AND {scheduling.commercial_rig_sql("r")}) AS commercial,
             (SELECT count(*) FROM windows_catalog_slots
-             WHERE state='idle' AND last_seen>clock_timestamp()-interval '30 seconds') AS idle,
+             WHERE state='idle' AND policy='GAMING_AND_MINING'
+               AND last_seen>clock_timestamp()-interval '30 seconds') AS idle,
             (SELECT count(*) FROM windows_catalog_slots
              WHERE last_seen>clock_timestamp()-interval '30 seconds'
                AND windows_licensed IS TRUE) AS licensed,
@@ -2502,7 +2511,8 @@ def admin_capacity():
             WHERE last_seen>clock_timestamp()-interval '30 seconds'
             GROUP BY license_edition,license_code,windows_licensed
             ORDER BY license_edition,license_code""").fetchall()
-    summary["unavailable"] = max(0, summary["physical"] - summary["healthy"])
+    summary["unavailable"] = max(
+        0, summary["physical"] - summary["healthy"] - summary["mining_only"])
     summary["available"] = max(0, summary["commercial"] - summary["in_use"] - summary["reserved_soon"])
     return {"summary": summary, "by_game": by_game,
             "asset_states": asset_states, "licensing": licensing}
