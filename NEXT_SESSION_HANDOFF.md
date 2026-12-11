@@ -1,5 +1,40 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-11 16:40 UTC` — Rockstar Launcher DRM service blocks gameplay
+
+Runtime `20261211T1310Z` now covers every pre-Launcher step end-to-end:
+Steam auto-login (owner local.vdf seeded per slot), the 52.6 MB depot update,
+dynamic Rockstar prerequisites from `installscript_sdk.vdf`, Steam firewall
+rules (no more "Allow access" prompt), and the update-then-launch reorder.
+The launch reliably reaches `PlayGTAV.exe` -> `Launcher.exe` ->
+`SocialClubHelper.exe`.
+
+The remaining blocker is the Rockstar Launcher DRM handoff:
+
+- `RockstarService.exe` (LocalSystem, "Rockstar Game Library Service") loops
+  every 10 s with `Last error: 5 (0x5): Access is denied.` right after the
+  customer Launcher connects. The Launcher then shows "Failed to connect to
+  the Rockstar Games Library Service" (or a windowless Launcher on some
+  slots).
+- On warmc2/warmc1 the Launcher UI eventually rendered and showed the
+  official dialogs (COOKIE NOTICE -> Cloud Saves), but the WebRTC stream is
+  pinned to the Steam window, so the owner cannot see/click them, and the
+  operator OCR-click helpers could not activate the CEF buttons.
+
+Next fixes to attempt (in order):
+1. Fix `Get-CustomerStreamWindow.ps1` auth-window selection so the Rockstar
+   Launcher/SocialClubHelper window wins over the generic Steam window when
+   both are visible.
+2. Trace the RockstarService denial with Sysinternals ProcMon (or RPC
+   auditing) and grant exactly the denied resource; do not weaken seat
+   isolation. Candidates: Steam IPC pipe DACL, or the portable-profile token
+   used for the Steam entitlement check.
+3. Make CEF dialog interaction work (real input injection into the selected
+   window) so EULA/Cloud-Saves/Cookie notices can be accepted.
+
+Owner outcome: everything before the Rockstar Launcher is now automated; the
+final DRM handoff still needs the fixes above before real gameplay.
+
 ## Update `2026-12-11 12:00 UTC` — Rockstar Launcher service blocks gameplay
 
 Everything up to the Rockstar Launcher is now working on runtime
