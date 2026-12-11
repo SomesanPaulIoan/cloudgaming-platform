@@ -248,7 +248,7 @@ class WindowsWarmRuntime:
                  profile_bus, library_bus, games, qemu_uid, qemu_gid, verify_owner,
                  idle_username, username, ice_port_range=None,
                  portable_login_reboot=False, repair_portable_profile=False,
-                 steam_local_vdf=None):
+                 steam_local_vdf=None, native_steam=False):
         self.runtime = runtime
         self.seat = seat
         self.profiles = profiles
@@ -258,6 +258,7 @@ class WindowsWarmRuntime:
         self.portable_login_reboot = portable_login_reboot
         self.repair_portable_profile = repair_portable_profile
         self.steam_local_vdf = steam_local_vdf
+        self.native_steam = native_steam
         self.ice_port_range = ice_port_range
         self.subnet = subnet
         self.save_upstream = save_upstream
@@ -480,7 +481,8 @@ class WindowsWarmLease:
         self.volume.verify_user_profile(self.username, portable=True)
         console_ready = monotonic()
         self.steam_selected = True
-        self.volume.set_portable_steam(enabled=True, username=self.username)
+        if not self.host.native_steam:
+            self.volume.set_portable_steam(enabled=True, username=self.username)
         steam_selected = monotonic()
         # Treat partial guest activation as requiring cleanup.
         self.guest_started = True
@@ -565,7 +567,7 @@ class WindowsWarmLease:
 
             def switch_and_release():
                 if self.console_switch_started:
-                    if self.steam_selected:
+                    if self.steam_selected and not host.native_steam:
                         self.volume.set_portable_steam(enabled=False, username=self.username)
                     self.volume.switch_console(
                         self.username, host.idle_username, portable_target=False,

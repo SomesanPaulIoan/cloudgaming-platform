@@ -201,6 +201,42 @@ Set-Service -Name $serviceName -StartupType Manual
         raise RuntimeError(output or "Steam Client Service did not initialize")
 
 
+def bootstrap_native_steam(runtime):
+    """Download the full machine-wide Steam client before customer consoles
+    exist. The golden carries only the signed bootstrap, so running it once
+    here keeps the first customer launch off the download path.
+    """
+    with ready_agent(runtime.sockets / "agent.sock") as send:
+        output = powershell(send, ["-NoProfile", "-NonInteractive",
+            "-ExecutionPolicy", "RemoteSigned", "-Command", r"""
+$ErrorActionPreference = 'Stop'
+$steam = 'C:\Program Files (x86)\Steam\Steam.exe'
+$signature = Get-AuthenticodeSignature -LiteralPath $steam
+if ($signature.Status -ne 'Valid' -or
+        $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)(?:CN|O)=Valve\b') {
+    throw 'The machine-wide Steam bootstrap is not signed by Valve.'
+}
+$process = Start-Process -FilePath $steam -ArgumentList '-cef-force-accessibility' `
+    -PassThru -WindowStyle Hidden
+$until = [DateTime]::UtcNow.AddSeconds(150)
+while ([DateTime]::UtcNow -lt $until) {
+    if ((Get-Process -Name steamwebhelper -ErrorAction SilentlyContinue) -or
+        (Test-Path -LiteralPath 'C:\Program Files (x86)\Steam\bin\cef\cef.win64\steamwebhelper.exe' -PathType Leaf)) {
+        break
+    }
+    Start-Sleep -Seconds 2
+}
+if (!(Test-Path -LiteralPath 'C:\Program Files (x86)\Steam\bin\cef\cef.win64\steamwebhelper.exe' -PathType Leaf)) {
+    Stop-Process -Name steam,steamwebhelper -Force -ErrorAction SilentlyContinue
+    throw 'Steam client bootstrap did not complete.'
+}
+Stop-Process -Name steam,steamwebhelper -Force -ErrorAction SilentlyContinue
+'STEAM_CLIENT_BOOTSTRAPPED'
+"""], timeout=180)
+    if output != "STEAM_CLIENT_BOOTSTRAPPED":
+        raise RuntimeError(output or "Steam client bootstrap did not initialize")
+
+
 def ensure_idle_console(runtime, idle_user):
     """Recover a booted permanent seat whose LogonUI has no user token.
 

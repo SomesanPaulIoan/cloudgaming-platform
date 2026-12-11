@@ -44,6 +44,7 @@ from windows_warm_bootstrap import (
     configure_dwm_frame_rate,
     install_idle_miner,
     install_steam_client_service,
+    bootstrap_native_steam,
     install_windows_prerequisites,
 )
 from windows_warm_guest import WindowsWarmGuest
@@ -700,6 +701,9 @@ foreach ($setting in @('standby-timeout-ac', 'standby-timeout-dc',
                     install_wgc_4ms_plugin(runtime)
                     configure_dwm_frame_rate(runtime)
                 install_steam_client_service(runtime)
+                if cfg.get("native_steam") is True:
+                    bootstrap_native_steam(runtime)
+                    logging.info("Permanent machine-wide Steam client bootstrapped on %s", bdf)
                 if cfg.get("evaluation_required") is True:
                     license_state = sender.invoke(r"""
 function Get-TrialLicense {
@@ -752,7 +756,8 @@ if ($active.Count -ne 1) {
                                           ice_port_range=(slot.media_port, slot.media_port),
                                           portable_login_reboot=cfg.get("portable_login_reboot") is True,
                                           repair_portable_profile=cfg.get("repair_portable_profile") is True,
-                                          steam_local_vdf=steam_local_vdf)
+                                          steam_local_vdf=steam_local_vdf,
+                                          native_steam=cfg.get("native_steam") is True)
                 prewarm_started = monotonic()
                 prewarm_sender = WindowsSender(runtime, username, egress, app_id=3240220)
                 gta_spec = games[3240220]
