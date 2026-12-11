@@ -13,9 +13,13 @@ function Test-CustomerSteamAgreement {
     if ($action -notmatch '^\[(?<when>\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2})\].*LaunchApp waiting for user response to ShowEula') {
         return $false
     }
-    $when = [DateTime]::ParseExact($Matches.when, 'yyyy-MM-dd HH:mm:ss',
-        [Globalization.CultureInfo]::InvariantCulture)
-    return ((Get-Date) - $when -lt [TimeSpan]::FromSeconds(90))
+    $when = [DateTime]::MinValue
+    if (![DateTime]::TryParseExact($Matches.when, 'yyyy-MM-dd HH:mm:ss',
+            [Globalization.CultureInfo]::InvariantCulture,
+            [Globalization.DateTimeStyles]::None, [ref]$when)) {
+        return $false
+    }
+    return ((Get-Date) - $when -lt [TimeSpan]::FromSeconds(300))
 }
 
 function Test-SteamAgreementImage([IntPtr]$Handle, [int]$AppId = 3240220) {

@@ -660,7 +660,7 @@ try {
             # Keep the verified window stream through transient focus changes.
             # The input controller still requires the exact foreground HWND.
             if ($CustomerPhase -eq 'auth' -and $target.Agreement -and
-                !(Test-CustomerSteamAgreementWindow $handle $target.Title)) {
+                !(Test-CustomerSteamAgreementWindow $handle $target.Title $CustomerAppId)) {
                 throw 'Steam no longer reports an active Enhanced agreement.'
             }
             if ($CustomerPhase -eq 'auth' -and $target.Login -and

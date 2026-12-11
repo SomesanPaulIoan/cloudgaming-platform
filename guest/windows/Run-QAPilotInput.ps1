@@ -361,7 +361,7 @@ try {
         if ($CustomerPhase -eq 'auth' -and $state.seq -gt $last -and $state.absolute -and
             [QAPilotInput]::WindowVisible($handle,$game.Id) -and
             [QAPilotInput]::WindowTitle($handle) -ceq $target.Title -and
-            (!$target.Agreement -or (Test-CustomerSteamAgreement)) -and
+            (!$target.Agreement -or (Test-CustomerSteamAgreement -AppId $CustomerAppId)) -and
             ![QAPilotInput]::GameWindowActive($handle,$game.Id)) {
             if (![QAPilotInput]::TryFocusVerifiedWindow($handle,$game.Id)) {
                 $shell = New-Object -ComObject WScript.Shell
@@ -396,7 +396,7 @@ try {
             # the event, so the owner can try the click again.
             if ($inFocus -and $state.seq -ge 0 -and $target.Agreement -and
                 ($state.authClick -or $state.buttons -or $state.keys.Count -or $state.wheel)) {
-                $inFocus = Test-CustomerSteamAgreementWindow $handle $target.Title
+                $inFocus = Test-CustomerSteamAgreementWindow $handle $target.Title $CustomerAppId
             }
         }
         if ($state.seq -ge 0 -and $inFocus) { $focused++ }
@@ -444,7 +444,7 @@ try {
                         $false
                     } elseif ($state.absolute) {
                         if ($state.authClick -and $authPointerSafe) {
-                            $sent = (!$target.Agreement -or (Test-CustomerSteamAgreement)) -and
+                            $sent = (!$target.Agreement -or (Test-CustomerSteamAgreement -AppId $CustomerAppId)) -and
                                 [QAPilotInput]::ClickClient($handle,$game.Id,$state.absolute.x,$state.absolute.y)
                             if ($sent) { $accepted++ }
                             $sent
