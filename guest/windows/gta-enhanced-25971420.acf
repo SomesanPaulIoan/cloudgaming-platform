@@ -11,10 +11,10 @@
 	"buildid"		"25971420"
 	"DownloadType"		"3"
 	"UpdateResult"		"0"
-	"BytesToDownload"		"2063712"
-	"BytesDownloaded"		"2063712"
-	"BytesToStage"		"32721339"
-	"BytesStaged"		"32721339"
+	"BytesToDownload"		"0"
+	"BytesDownloaded"		"0"
+	"BytesToStage"		"0"
+	"BytesStaged"		"0"
 	"TargetBuildID"		"0"
 	"AutoUpdateBehavior"		"0"
 	"AllowOtherDownloadsWhileRunning"		"0"
@@ -48,8 +48,8 @@
 		}
 		"1899671"
 		{
-			"manifest"		"4635231945872575760"
-			"size"		"285697072"
+			"manifest"		"1485889209049850950"
+			"size"		"283148848"
 		}
 	}
 	"InstallScripts"

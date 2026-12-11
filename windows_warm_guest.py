@@ -311,14 +311,6 @@ class _CustomerLease:
             raise RuntimeError("GTA launch requires a verified Vault restore")
         self.launch_attempted = True
         started = monotonic()
-        # Update the Rockstar SDK depot first and refresh the prerequisites
-        # from the freshly updated installscript_sdk.vdf before dispatching the
-        # game launch. Otherwise Steam reaches RunningInstallScript with stale
-        # HasRunKey versions and stalls waiting for the old installers.
-        self.sender.trigger_gta_update()
-        content = self.sender.wait_for_gta_content()
-        if content.startswith("GTA_CONTENT_READY:"):
-            self.sender.revert_gta_sdk_manifest()
         if not self.interactive.start(self.session, self.token, self.host.runtime):
             raise RuntimeError("Windows did not dispatch GTA")
         content = self.sender.wait_for_gta_content()

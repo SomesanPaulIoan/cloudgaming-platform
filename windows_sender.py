@@ -870,7 +870,7 @@ if (Test-Path -LiteralPath $connectionLog -PathType Leaf) {{
         if game_build == "25971420":
             asset = Path(__file__).with_name("guest") / "windows" / f"gta-enhanced-{game_build}.acf"
             manifest = asset.read_bytes()
-            if sha256(manifest).hexdigest() != "07fb2606b6182bb6008ecab9d9384727a09211251eb9e5932e43ba3a9546ad15":
+            if sha256(manifest).hexdigest() != "4f2e915083461b714084783606a745ac3d521ae6098a0abf8076ebbcfa8abce7":
                 raise RuntimeError("The sealed Enhanced manifest did not match its provenance")
             seed = b64encode(manifest).decode("ascii")
         result = self.invoke(rf'''
@@ -1047,10 +1047,12 @@ $content = if ($existingManifest) {{ [IO.File]::ReadAllText($manifest) }} else {
 $id = [regex]::Match($content, '"appid"\s+"([0-9]+)"').Groups[1].Value
 $build = [regex]::Match($content, '"buildid"\s+"([0-9]+)"').Groups[1].Value
 $approvedManifest = '{seed}'
-if (!$disk.IsReadOnly -and !$build -and $id -in @('', '3240220') -and $approvedManifest -and
+if (!$disk.IsReadOnly -and $id -eq '3240220' -and $approvedManifest -and
     $gameHash -eq 'b48e80f5fc899eb89e5dcc9f3b68e9551cc8dcfac78b2a940b207e569e9987ea') {{
-    # Repair only a missing build record in the disposable game overlay from
-    # the sealed library. A reported different build always fails validation.
+    # Re-seed the sealed manifest in the disposable game overlay. This keeps
+    # the qualified Rockstar SDK (101103150) while marking the 1899671 depot
+    # at the current manifest so Steam does not schedule the broken SDK
+    # refresh. A reported different build always fails validation below.
     $replacement = $manifest + '.pcg-' + [Guid]::NewGuid().ToString('N')
     try {{
         [IO.File]::WriteAllBytes($replacement, [Convert]::FromBase64String($approvedManifest))
