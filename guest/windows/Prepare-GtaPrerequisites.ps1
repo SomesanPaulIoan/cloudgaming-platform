@@ -113,6 +113,10 @@ $helper = Join-Path $env:ProgramFiles 'Rockstar Games\Social Club\SocialClubHelp
 $manifest | Add-Member -NotePropertyName SocialClubHelper -NotePropertyValue @{
     sha256=(Get-FileHash -LiteralPath $helper).Hash
 } -Force
+$launcher = Join-Path $env:ProgramFiles 'Rockstar Games\Launcher\Launcher.exe'
+$manifest | Add-Member -NotePropertyName Launcher -NotePropertyValue @{
+    sha256=(Get-FileHash -LiteralPath $launcher).Hash
+} -Force
 [IO.File]::WriteAllText(($pins + '.new'), ($manifest | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
 [IO.File]::Replace(($pins + '.new'), $pins, [NullString]::Value)
 'GTA_PREREQUISITES_READY'

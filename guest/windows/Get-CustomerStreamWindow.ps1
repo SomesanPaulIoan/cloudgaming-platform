@@ -169,6 +169,7 @@ function Get-CustomerStreamWindow {
         }
         if ($AppId -in @(271590,3240220,1174180)) {
             $authentication.SocialClubHelper = Join-Path $env:ProgramFiles 'Rockstar Games\Social Club\SocialClubHelper.exe'
+            $authentication.Launcher = Join-Path $env:ProgramFiles 'Rockstar Games\Launcher\Launcher.exe'
         }
         $authentication
     }
@@ -208,6 +209,13 @@ function Get-CustomerStreamWindow {
             if ($Stage -eq 'auth' -and !$agreement -and !$login) {
                 if ($process.ProcessName -eq 'SocialClubHelper' -and $title -ceq 'Rockstar Games Launcher') {
                     if (!(Test-CustomerRockstarBootstrap $sessionId)) { continue }
+                } elseif ($process.ProcessName -in @('SocialClubHelper','Launcher') -and
+                        $AppId -in @(271590,3240220,1174180) -and
+                        ![string]::IsNullOrWhiteSpace($title)) {
+                    # The Rockstar Launcher CEF surface changes titles across
+                    # its localized dialogs (EULA, cookie, cloud saves). The
+                    # pinned manifest hash still validates the binary; accept
+                    # any visible titled window of the signed launcher/helper.
                 } elseif ($title -cnotin @($entry.titles)) { continue }
             }
             $hash = $entry.sha256
