@@ -347,13 +347,23 @@ if ((Get-StorageSetting).NewDiskPolicy -ne 'OnlineAll') {{
 Add-Type -Path '{SCRIPTS / 'CustomerConsole.cs'}'
 # Windows Defender can quarantine the publisher's mining binary after a
 # definition update. Keep the operator-approved, SHA-256-verified executable
-# readable without weakening Defender globally.
-$minerExclusion = 'C:\ProgramData\CloudGamingV2\Pearl\miner.exe'
-if ($minerExclusion -notin @((Get-MpPreference).ExclusionPath)) {{
-    Add-MpPreference -ExclusionPath $minerExclusion
-}}
-if ($minerExclusion -notin @((Get-MpPreference).ExclusionProcess)) {{
-    Add-MpPreference -ExclusionProcess $minerExclusion
+# readable without weakening Defender globally. The hardened warm seat has
+# Defender disabled by policy, so the exclusion is best-effort and must not
+# fail provisioning when the Defender service is unavailable.
+$defenderRunning = ((Get-Service -Name WinDefend -ErrorAction SilentlyContinue).Status -eq 'Running')
+if ($defenderRunning) {{
+    try {{
+        $minerExclusion = 'C:\ProgramData\CloudGamingV2\Pearl\miner.exe'
+        if ($minerExclusion -notin @((Get-MpPreference).ExclusionPath)) {{
+            Add-MpPreference -ExclusionPath $minerExclusion
+        }}
+        if ($minerExclusion -notin @((Get-MpPreference).ExclusionProcess)) {{
+            Add-MpPreference -ExclusionProcess $minerExclusion
+        }}
+    }} catch {{
+        # Defender can be disabled by the seat hardening policy; the reviewed
+        # miner is still verified by its pinned SHA-256 before execution.
+    }}
 }}
 $idle = Get-LocalUser -Name '{idle_user}' -ErrorAction SilentlyContinue
 if (!$idle) {{
