@@ -90,6 +90,19 @@ foreach ($component in $components) {
     }
 }
 
+# The Rockstar Launcher self-upgrades on its first customer launch, which
+# stalls the session's launch window. Pre-run the upgrade once as SYSTEM
+# during provisioning so the customer launch starts already current.
+$launcherExe = Join-Path $env:ProgramFiles 'Rockstar Games\Launcher\Launcher.exe'
+if (Test-RockstarSignature $launcherExe) {
+    $env:appid = '3240220'
+    $upgrade = Start-Process -FilePath $launcherExe -ArgumentList '-skipPatcherCheck', '-upgrade' -PassThru -WindowStyle Hidden
+    if (!$upgrade.WaitForExit(180000)) {
+        Stop-Process -InputObject $upgrade -Force
+        throw 'Rockstar Launcher upgrade timed out.'
+    }
+}
+
 $gameKey = 'HKLM:\SOFTWARE\Rockstar Games\GTA V Enhanced'
 if (!(Test-Path -LiteralPath $gameKey)) { $null = New-Item -Path $gameKey }
 $null = New-ItemProperty -LiteralPath $gameKey -Name InstallFolderSteam -Value ($game + '\') -PropertyType String -Force
