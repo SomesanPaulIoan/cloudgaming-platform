@@ -413,6 +413,22 @@ if (!(Test-Path -LiteralPath $configPath -PathType Leaf)) {{
 "@
     [IO.File]::WriteAllText($configPath, $config, [Text.UTF8Encoding]::new($false))
 }}
+# Pre-create the Windows Firewall rules for the portable Steam client so the
+# first Steam bind does not surface the interactive 'Allow access' prompt and
+# stall the Rockstar entitlement handoff.
+foreach ($binary in @(
+        (Join-Path $steamRoot 'steam.exe'),
+        (Join-Path $steamRoot 'bin\cef\cef.win64\steamwebhelper.exe'))) {{
+    if (!(Test-Path -LiteralPath $binary -PathType Leaf)) {{ continue }}
+    $ruleName = 'CloudGaming ' + [IO.Path]::GetFileNameWithoutExtension($binary)
+    foreach ($direction in @('Inbound', 'Outbound')) {{
+        $existing = Get-NetFirewallRule -DisplayName ($ruleName + ' ' + $direction) -ErrorAction SilentlyContinue
+        if (!$existing) {{
+            New-NetFirewallRule -DisplayName ($ruleName + ' ' + $direction) `
+                -Direction $direction -Program $binary -Action Allow -Profile Any | Out-Null
+        }}
+    }}
+}}
 'GTA_STEAM_UPDATE_READY'
 """], timeout=45)
         if result != "GTA_STEAM_UPDATE_READY":
