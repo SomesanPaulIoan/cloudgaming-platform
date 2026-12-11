@@ -5,14 +5,15 @@ if (-not ('QAPilotInput' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 
 . (Join-Path $PSScriptRoot 'Get-CustomerSteamRoot.ps1')
 
 function Test-CustomerSteamAgreement {
+    param([int]$AppId = 3240220)
     $log = Join-Path (Get-CustomerSteamRoot) 'logs\console_log.txt'
     $action = Get-Content -LiteralPath $log -Tail 100 -ErrorAction SilentlyContinue |
-        Where-Object { $_ -match 'GameAction \[AppID 3240220, ActionID \d+\]' } |
+        Where-Object { $_ -match ('GameAction \[AppID ' + $AppId + ', ActionID \d+\]') } |
         Select-Object -Last 1
     return [bool]($action -match 'LaunchApp waiting for user response to ShowEula')
 }
 
-function Test-SteamAgreementImage([IntPtr]$Handle) {
+function Test-SteamAgreementImage([IntPtr]$Handle, [int]$AppId = 3240220) {
     # Some Steam CEF builds draw the modal without exposing it through UIA.
     # Inspect the verified window in memory. Persist neither pixels nor OCR text.
     try {
@@ -71,15 +72,16 @@ public static class CustomerAgreementImage {
             $image = Wait-AgreementResult ($decoder.GetSoftwareBitmapAsync()) $bitmapType
             try {
                 $text = (Wait-AgreementResult ($engine.RecognizeAsync($image)) $resultType).Text
-                return ($text -match '\bEULA\b' -and $text -match 'Grand Theft Auto V Enhanced' -and
+                $gameTitle = if ($AppId -eq 3240220) { 'Grand Theft Auto V Enhanced' } else { 'Grand Theft Auto V' }
+                return ($text -match '\bEULA\b' -and $text -match [regex]::Escape($gameTitle) -and
                         $text -match 'agree to the terms' -and $text -match '\bCancel\b')
             } finally { $image.Dispose() }
         } finally { $stream.Dispose(); $memory.Dispose() }
     } catch { return $false }
 }
 
-function Test-CustomerSteamAgreementWindow([IntPtr]$Handle, [string]$Title) {
-    if (!(Test-CustomerSteamAgreement)) { return $false }
+function Test-CustomerSteamAgreementWindow([IntPtr]$Handle, [string]$Title, [int]$AppId = 3240220) {
+    if (!(Test-CustomerSteamAgreement -AppId $AppId)) { return $false }
     if ([string]::IsNullOrWhiteSpace($Title) -or $Title -cin @('Steam','EULA')) { return $true }
     if ($Title -cnotin @('Steam','EULA')) { return $true }
     # Steam can render the agreement inside its main window. An old launch log
@@ -88,6 +90,7 @@ function Test-CustomerSteamAgreementWindow([IntPtr]$Handle, [string]$Title) {
         Add-Type -AssemblyName UIAutomationClient,UIAutomationTypes
         $root = [Windows.Automation.AutomationElement]::FromHandle($Handle)
         foreach ($heading in @('EULA', 'End User License Agreement', 'End User License Agreement (EULA)',
+                'Grand Theft Auto V End User License Agreement (EULA)',
                 'Grand Theft Auto V Enhanced End User License Agreement (EULA)')) {
             $condition = [Windows.Automation.PropertyCondition]::new(
                 [Windows.Automation.AutomationElement]::NameProperty, $heading,
@@ -96,7 +99,7 @@ function Test-CustomerSteamAgreementWindow([IntPtr]$Handle, [string]$Title) {
             if ($element -and !$element.Current.IsOffscreen) { return $true }
         }
     } catch { }
-    return (Test-SteamAgreementImage $Handle)
+    return (Test-SteamAgreementImage $Handle $AppId)
 }
 
 function Test-CustomerSteamLoginWindow {
@@ -199,9 +202,11 @@ function Get-CustomerStreamWindow {
             # The generic Steam window must expose the visible EULA heading.
             $steamHostedAgreement = $Stage -eq 'auth' -and $process.ProcessName -in @('steam','steamwebhelper') -and
                 ($title -ceq 'Steam' -or [string]::IsNullOrWhiteSpace($title))
-            $agreement = $AppId -eq 3240220 -and $Stage -eq 'auth' -and $process.ProcessName -in @('steam','steamwebhelper') -and
+            $agreement = $AppId -in @(271590, 3240220) -and $Stage -eq 'auth' -and $process.ProcessName -in @('steam','steamwebhelper') -and
                 ($steamHostedAgreement -or
-                    $title -cin @('EULA','Grand Theft Auto V Enhanced','Grand Theft Auto V Enhanced End User License Agreement (EULA)'))
+                    $title -cin @('EULA','Grand Theft Auto V','Grand Theft Auto V Enhanced',
+                        'Grand Theft Auto V End User License Agreement (EULA)',
+                        'Grand Theft Auto V Enhanced End User License Agreement (EULA)'))
             $login = $Stage -eq 'auth' -and
                 $process.ProcessName -eq 'steamwebhelper' -and
                 ![string]::IsNullOrWhiteSpace($title) -and
@@ -224,7 +229,7 @@ function Get-CustomerStreamWindow {
             # after Valve/Rockstar Authenticode validation. The limited customer
             # process must not open certificate private-key UI while selecting
             # its approved window.
-            if ($agreement -and !(Test-CustomerSteamAgreementWindow $handle $title)) { continue }
+            if ($agreement -and !(Test-CustomerSteamAgreementWindow $handle $title $AppId)) { continue }
             if ($Focus -and ![QAPilotInput]::GameWindowActive($handle, $process.Id)) {
                 $shell = New-Object -ComObject WScript.Shell
                 $null = $shell.AppActivate($process.Id)

@@ -697,6 +697,14 @@ if (($steam.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
     $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)(?:CN|O)=Valve\b') {{
     throw 'The CS2 launcher requires a signed Steam executable.'
 }}
+$console = Join-Path (Get-CustomerSteamRoot) 'logs\console_log.txt'
+$action = Get-Content -LiteralPath $console -Tail 100 -ErrorAction SilentlyContinue |
+    Where-Object {{ $_ -match ('GameAction \[AppID {self.app_id}, ActionID \d+\]') }} |
+    Select-Object -Last 1
+if ($action -match 'LaunchApp waiting for user response to ShowEula') {{
+    'ALREADY_LAUNCHING'
+    return
+}}
 Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
 if ('{self.app_id}' -in @('578080', '236390')) {{
     $antiCheat = & '{SCRIPTS}\Prepare-GameAntiCheat.ps1' -AppId {self.app_id}
