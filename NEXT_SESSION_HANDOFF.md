@@ -1,5 +1,27 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-11 22:08 UTC` — Legacy Rockstar SDK pin (the actual Legacy blocker)
+
+The Legacy launch after EULA was stuck at Steam `RunningInstallScript` with
+`Launcher.exe -skipPatcherCheck -upgrade -reinstall_sc` (session 0) and the
+Rockstar service `Access is denied` loop. Root cause found: the Legacy
+`installscript_sdk.vdf` still declares Social Club `2.4.0.319` + Launcher
+`101113202`, while the qualified build on C: is Social Club `2.4.0.302` +
+Launcher `101103150` (the Enhanced pin). The registry HasRunKeys are already
+`2.4.0.302=1` / `101103150=1`, so Steam saw a mismatch and re-ran the Social
+Club installer, which then failed with `Access is denied`.
+
+Fix (commit `3c2c729`, release `20261211T2205Z`): `revert_gta_sdk_manifest()`
+now also covers AppID 271590 and writes a qualified Legacy install script
+(`gta-legacy-271590-installscript-sdk.vdf`, same 2.4.0.302/101103150) into
+`Grand Theft Auto V\installscript_sdk.vdf`. `_StandardCustomerLease.prepare`
+invokes it after the standard library mount, before Steam starts.
+
+This should let Steam skip `RunningInstallScript` and proceed to
+`PlayGTAV.exe` -> Rockstar Launcher. The browser input DataChannel re-arm
+after the auth-window switch still needs a separate fix for in-browser dialog
+acceptance.
+
 ## Update `2026-12-11 21:50 UTC` — Legacy EULA fixed end-to-end; Rockstar denial confirmed for Legacy too
 
 Legacy now reaches the Steam EULA and streams it to the browser. The owner
