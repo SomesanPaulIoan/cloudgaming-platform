@@ -1,5 +1,37 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-11 21:50 UTC` — Legacy EULA fixed end-to-end; Rockstar denial confirmed for Legacy too
+
+Legacy now reaches the Steam EULA and streams it to the browser. The owner
+accepted it in a live session on warm82 (`26081846`). The remaining chain:
+
+- Steam login (auto-login persists after the owner ticked "Remember password").
+- `-applaunch 271590` -> `ShowEula` -> the agreement window is now captured
+  (generation 3) instead of timing out at `WAITING_FOR_STEAM_LAUNCH`.
+- After EULA acceptance the launch reaches the Rockstar Launcher, but
+  `RockstarService.exe` (LocalSystem) still loops `Last error: 5 (Access is
+  denied)` every 10 s, exactly as on Enhanced. `Launcher.exe` runs in session 0
+  with `-skipPatcherCheck -upgrade -reinstall_sc` (the pre-warm self-upgrade
+  from `Prepare-GtaPrerequisites.ps1`) and no SocialClubHelper/GTA5 ever
+  appears. This confirms the Rockstar service denial blocks Legacy too.
+
+Evidence that the regression is the Windows golden, not Rockstar/Steam/NVIDIA:
+the old golden `windows-client-26100.qcow2` (Enterprise 26100, pre-Pro) has
+byte-identical `Launcher.exe` (30977144), `RockstarService.exe` (1695352),
+`SocialClubHelper.exe` (2535032) and the same NVIDIA driver `32.0.16.2140`.
+The only material delta is Windows 26100 Enterprise -> 26300 Pro.
+
+Next: boot `windows-client-26100.qcow2` on a spare Rig 2 slot and run the
+Rockstar Launcher upgrade once to check whether the service denial disappears.
+If it does, re-qualify/restore that snapshot (owner already requested the old
+snapshot) and re-apply only the Legacy EULA fixes on top.
+
+Also noted: the browser input DataChannel does not re-arm after the auth
+window switch (login -> EULA) in the QA Chrome (`inputReady=false`,
+`phase=null`); `scripts/accept-customer-eula.py` returns
+`CUSTOMER_EULA_NOT_FOUND` while the Steam EULA is up. The owner was still able
+to accept manually, so the block is secondary to the Rockstar denial.
+
 ## Update `2026-12-11 19:35 UTC` — Legacy Steam EULA surfaced; both canary slots on 1931Z
 
 The owner switched to GTA V Legacy (AppID 271590) on warmc1. That session
