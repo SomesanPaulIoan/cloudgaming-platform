@@ -314,6 +314,13 @@ class _CustomerLease:
         if not self.interactive.start(self.session, self.token, self.host.runtime):
             raise RuntimeError("Windows did not dispatch GTA")
         content = self.sender.wait_for_gta_content()
+        # The Rockstar SDK depot (1899671) updates independently of the game
+        # build and can raise the required Social Club / Launcher versions
+        # after the library overlay has been refreshed. Re-verify the
+        # prerequisites from the freshly updated installscript_sdk.vdf before
+        # the game launch passes Steam's RunningInstallScript stage.
+        if content.startswith("GTA_CONTENT_READY:"):
+            self.sender.prepare_gta_prerequisites()
         LOG.info("GTA content preflight %s: %s after %.2fs",
                  self.session, content, monotonic() - started)
         return True

@@ -5,25 +5,46 @@ if (![Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) {
 
 $game = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced'
 $vendor = '(?:^|,\s*)(?:CN|O)="?(?:Rockstar Games|Take-Two)'
-$components = @(
-    @{
-        Installer = 'Social-Club-Setup.exe'
+$products = @{
+    'Social-Club-Setup.exe' = @{
         Arguments = '/silent'
         Product = 'Social Club\SocialClubHelper.exe'
-        Key = 'SDK'
-        Version = '2.4.0.302'
-    },
-    @{
-        Installer = 'Rockstar-Games-Launcher.exe'
+    }
+    'Rockstar-Games-Launcher.exe' = @{
         # Rockstar added /f as the installer's non-blocking silent path in
         # Launcher 1.0.105. The legacy /t process can remain resident until
         # the service deadline even after the product is installed.
         Arguments = '/s /f'
         Product = 'Launcher\Launcher.exe'
-        Key = 'Launcher'
-        Version = '101103150'
     }
-)
+}
+
+# Steam updates the Rockstar SDK content depot independently of the game
+# build, which changes the required installer versions and their HasRunKey
+# values. Parse installscript_sdk.vdf instead of hardcoding the versions so a
+# depot update never leaves Steam stuck in RunningInstallScript.
+$vdf = Join-Path $game 'installscript_sdk.vdf'
+if (!(Test-Path -LiteralPath $vdf -PathType Leaf)) {
+    throw 'The Enhanced Rockstar SDK install script is missing.'
+}
+$components = @()
+foreach ($match in [regex]::Matches((Get-Content -LiteralPath $vdf -Raw),
+    '"(?<version>[^"]+)"\s*\{\s*"HasRunKey"\s*"(?<hasRunKey>[^"]+)"\s*"process 1"\s*"(?<process>[^"]+)"\s*"command 1"\s*"(?<command>[^"]+)"')) {
+    $installerName = [IO.Path]::GetFileName($match.Groups['process'].Value)
+    $product = $products[$installerName]
+    if (!$product) { continue }
+    $keyName = $match.Groups['hasRunKey'].Value.TrimEnd('\').Split('\')[-1]
+    $components += @{
+        Installer = $installerName
+        Arguments = $product.Arguments
+        Product = $product.Product
+        Key = $keyName
+        Version = $match.Groups['version'].Value
+    }
+}
+if (!$components.Count) {
+    throw 'The Enhanced Rockstar SDK install script declared no prerequisites.'
+}
 
 function Test-RockstarSignature([string]$Path) {
     $item = Get-Item -LiteralPath $Path -ErrorAction SilentlyContinue
