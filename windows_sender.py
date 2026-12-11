@@ -1520,7 +1520,10 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
     phase = None
     verified_game = False
     started = monotonic()
-    deadline = started + 240
+    # GTA Enhanced performs a one-time Rockstar Launcher self-upgrade on first
+    # run, which legitimately needs more than the standard catalog window.
+    launch_window = 600 if sender.app_id == 3240220 else 240
+    deadline = started + launch_window
     next_launch_check = None
     launch_attempts = 0
     cs2_silent_dispatch = False
@@ -1541,7 +1544,7 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                     network.permit_media_addresses)
                 launch_game()
                 phase = None
-                deadline = monotonic() + 240
+                deadline = monotonic() + launch_window
                 launch_attempts = 0
                 cs2_silent_dispatch = False
                 game_capture_retries = 0
@@ -1556,7 +1559,7 @@ def run_golden(sender, network: WindowsLeaseNetwork, call, generation, stopping,
                              network.session)
                     next_launch_check = monotonic() + 8
                     initial_launch_pending = False
-                    deadline = monotonic() + 240
+                    deadline = monotonic() + launch_window
                 next_steam_check = monotonic() + 2
             try:
                 target = sender.observe()

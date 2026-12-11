@@ -71,7 +71,7 @@ class GoldenCatalogLaunchTests(TestCase):
         sender.launch_authenticated_game.return_value = "ALREADY_LAUNCHING"
         launch = Mock()
         with patch("windows_sender.WindowsMediaExchange"), patch("windows_sender.sleep"), \
-                patch("windows_sender.monotonic", side_effect=range(300)):
+                patch("windows_sender.monotonic", side_effect=range(1000)):
             with self.assertRaisesRegex(TimeoutError, "No approved Windows"):
                 run_golden(sender, Mock(), Mock(), 1, lambda: False, launch_game=launch)
         launch.assert_called_once_with()
@@ -85,7 +85,7 @@ class GoldenCatalogLaunchTests(TestCase):
         sender.observe.return_value = None
         sender.launch_authenticated_game.return_value = "ALREADY_LAUNCHING"
         with patch("windows_sender.WindowsMediaExchange"), patch("windows_sender.sleep"), \
-                patch("windows_sender.monotonic", side_effect=range(300)):
+                patch("windows_sender.monotonic", side_effect=range(1000)):
             with self.assertRaisesRegex(TimeoutError, "No approved Windows"):
                 run_golden(sender, Mock(), Mock(), 1, lambda: False, launch_game=Mock())
         sender.launch_gta_executable.assert_not_called()
