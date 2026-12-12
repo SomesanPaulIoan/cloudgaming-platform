@@ -1,5 +1,16 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-12 14:05 UTC` — fleet restarted; profile-attach race noted
+
+After deploying the Legacy SDK depot pin (`20261212T1340Z`) two transient
+failures appeared under repeated retries: a `CustomerConsole` observe timeout
+on a busy VM, and a worker crash on `qemu-img info` for
+`profiles/portable/1/profile.qcow2` when a fresh session raced the previous
+failed session's cleanup (the shared account profile is not serialized across
+slots). The profile image itself is healthy. All five Rig 2 workers were
+restarted cleanly; wait for `ready for leases` before starting the next GTA
+session and avoid back-to-back retries within the cleanup window.
+
 ## Update `2026-12-12 13:40 UTC` — Legacy SDK depot pin (fixes RunningInstallScript)
 
 The earlier Legacy installscript patch alone was insufficient: Steam's
