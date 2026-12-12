@@ -1,5 +1,25 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-12 16:25 UTC` — GPUs need a host reboot; golden Defender fix prepared
+
+Created `windows-win11pro-26300.9457-defender-standalone-20261212.qcow2`
+(standalone, SHA256 `848afbeccce6227a77a92a45ef40c290635e1e256eb78fa33eb7539e4e12f451`)
+with Tamper Protection off and `DisableAntiSpyware`/`DisableRealtimeMonitoring`
+set in the SOFTWARE hive, so Windows Defender no longer churns CPU in the warm
+VMs. All Rig 2 configs now point at this golden (backup of the original is
+`windows-win11pro-26300.9457-242c709b.qcow2.bak-predefender`).
+
+During GPU recovery the host NVIDIA GPUs were unbound from vfio-pci and the
+nvidia driver could not re-bind them ("No such device" / NVRM probe failed).
+All five GPUs are now unbound and `nvidia-smi` reports no GPUs. A **host
+reboot is required** to re-enumerate the GPUs. The catalog workers are
+enabled and will auto-start; the control plane is started manually via
+`private-cloud-gaming/launch-browser.sh` and must be restarted after reboot.
+
+After reboot: wait for the warm slots to reach `ready for leases`, then start
+one GTA V Legacy session and verify the SDK pin (Steam skips
+`RunningInstallScript`, PlayGTAV.exe appears).
+
 ## Update `2026-12-12 15:20 UTC` — Defender CPU churn and QGA guest-exec failure
 
 The Legacy SDK depot pin and Defender exclusions are deployed (`1500Z`). The
