@@ -474,6 +474,7 @@ Add-Type -Path '{SCRIPTS}\CustomerConsole.cs'
         game_dir = ("Grand Theft Auto V" if self.app_id == 271590
                     else "Grand Theft Auto V Enhanced")
         target = rf"G:\SteamLibrary\steamapps\common\{game_dir}\installscript_sdk.vdf"
+        manifest_target = rf"G:\SteamLibrary\steamapps\appmanifest_{self.app_id}.acf"
         with ready_agent(self.runtime.sockets / "agent.sock") as send:
             WindowsSaveQga._write(send, SCRIPTS / "installscript-sdk-legacy.vdf", content)
             result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
@@ -487,6 +488,23 @@ if ($item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::Reparse
 [IO.File]::Copy($source, $target, $true)
 if ((Get-FileHash -LiteralPath $target).Hash -ne (Get-FileHash -LiteralPath $source).Hash) {{
     throw 'The legacy SDK install script did not copy.'
+}}
+$manifestPath = '{manifest_target}'
+if (Test-Path -LiteralPath $manifestPath -PathType Leaf) {{
+    $manifest = [IO.File]::ReadAllText($manifestPath)
+    # Pin the Rockstar SDK depot (1899671) back to the qualified manifest so
+    # Steam does not re-download the newer broken Social Club/Launcher during
+    # the first -applaunch. The qualified manifest id/size match the Enhanced
+    # sealed acf and the installscript_sdk.vdf written above.
+    $pinned = $manifest.Replace('4635231945872575760', '1485889209049850950')
+    $pinned = $pinned.Replace('285697072', '283148848')
+    $pinned = [regex]::Replace($pinned, '("BytesToDownload"\s*)"[0-9]+"', '${1}"0"')
+    $pinned = [regex]::Replace($pinned, '("BytesToStage"\s*)"[0-9]+"', '${1}"0"')
+    $pinned = [regex]::Replace($pinned, '("BytesStaged"\s*)"[0-9]+"', '${1}"0"')
+    if ($pinned -eq $manifest) {{
+        throw 'The GTA SDK depot manifest did not accept the qualified pin.'
+    }}
+    [IO.File]::WriteAllText($manifestPath, $pinned, [Text.UTF8Encoding]::new($false))
 }}
 'GTA_SDK_REVERTED'
 """], timeout=30)
