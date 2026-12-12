@@ -1,5 +1,22 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-12 13:40 UTC` — Legacy SDK depot pin (fixes RunningInstallScript)
+
+The earlier Legacy installscript patch alone was insufficient: Steam's
+`DownloadingDepots` re-downloaded the SDK depot 1899671 and overwrote the
+qualified `installscript_sdk.vdf` during `-applaunch`, leaving Steam stuck in
+`RunningInstallScript` -> `Launcher.exe -reinstall_sc` again.
+
+Fix (commit `480f1f9`, release `20261212T1340Z`): `revert_gta_sdk_manifest()`
+now also pins depot 1899671 in `appmanifest_271590.acf` to the qualified
+manifest `1485889209049850950` / size `283148848` (the same pin the Enhanced
+sealed acf uses) and zeroes `BytesToDownload/BytesToStage/BytesStaged`. With
+the depot pinned, Steam downloads the qualified `installscript_sdk.vdf`
+(Social Club 2.4.0.302 + Launcher 101103150) that matches the HasRunKeys
+already present in the registry, so `RunningInstallScript` is skipped.
+
+Rig 1/3/4 maintenance windows were re-pinned to keep GTA sessions on Rig 2.
+
 ## Update `2026-12-11 22:08 UTC` — Legacy Rockstar SDK pin (the actual Legacy blocker)
 
 The Legacy launch after EULA was stuck at Steam `RunningInstallScript` with
