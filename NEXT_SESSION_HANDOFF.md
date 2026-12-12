@@ -1,5 +1,35 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-12 22:05 UTC` — paused for the day; mining restored on all 5 GPUs
+
+The owner paused GTA work for the day and asked for mining to be restored on
+every GPU. The host was rebooted a second time to recover the GPUs that had
+fallen off the bus after the VFIO churn; all five RTX 4090 are visible again.
+The five host miner containers (`pearl-gpu-01/81/82/c1/c2`) were restarted and
+are at 100% GPU utilization. The warm workers are provisioning back to their
+idle/mining state on release `20261212T1855Z`.
+
+Final code changes today (all committed):
+
+- Legacy Steam EULA surfacing (`9c50b13`, `96c45a1`, `fa47654`).
+- Legacy Rockstar SDK depot pin so Steam skips `RunningInstallScript`
+  (`3c2c729`, `480f1f9`).
+- Defender path exclusions applied robustly during provisioning (`14b4c9b`,
+  `d008e2b`).
+- Reduced Windows host reserve from `total//8` to `total//10` so warm slots
+  admit with the extra standalone golden (`75b60e3`).
+- New standalone golden
+  `windows-win11pro-26300.9457-defender-standalone-20261212.qcow2` with
+  Tamper Protection off + DisableAntiSpyware in the SOFTWARE hive (SHA256
+  `848afbeccce6227a77a92a45ef40c290635e1e256eb78fa33eb7539e4e12f451`); all
+  configs point at it. Original golden kept for rollback.
+
+Tomorrow's first step: once the warm slots report `ready for leases` and the
+post-boot Defender scan has settled (load < 2, QGA responsive), start one GTA
+V Legacy session and watch whether Steam skips `RunningInstallScript` and
+reaches `PlayGTAV.exe` -> Rockstar Launcher. The browser input DataChannel
+re-arm after the auth-window switch is the known secondary issue.
+
 ## Update `2026-12-12 16:25 UTC` — GPUs need a host reboot; golden Defender fix prepared
 
 Created `windows-win11pro-26300.9457-defender-standalone-20261212.qcow2`
