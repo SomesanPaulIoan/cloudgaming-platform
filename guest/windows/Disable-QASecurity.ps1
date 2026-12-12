@@ -28,6 +28,10 @@ foreach ($svc in 'wuauserv', 'DoSvc', 'WaaSMedicSvc', 'UsoSvc') {
 
 Set-MpPreference -DisableRealtimeMonitoring $true -DisableBehaviorMonitoring $true `
     -DisableIOAVProtection $true -DisableScriptScanning $true `
-    -DisableBlockAtFirstSeen $true
+    -DisableBlockAtFirstSeen $true -ExclusionPath @(
+        'G:\SteamLibrary', 'P:\Profile', 'C:\Program Files\CloudGaming',
+        'C:\Program Files (x86)\Steam', 'C:\ProgramData\CloudGamingV2') `
+    -ExclusionProcess @('P:\Profile\Steam\steam.exe',
+        'C:\Program Files (x86)\Steam\steam.exe')
 
 Write-Output 'QA_SECURITY_DISABLED'
