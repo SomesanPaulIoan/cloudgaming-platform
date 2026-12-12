@@ -9,6 +9,13 @@ $null = New-Item -Path $defender -Force
 Set-ItemProperty -Path $defender -Name DisableAntiSpyware -Value 1 -Type DWord
 Set-ItemProperty -Path $defender -Name DisableRealtimeMonitoring -Value 1 -Type DWord
 
+# Tamper Protection silently ignores the anti-malware policy unless it is
+# turned off first. This takes effect on the next boot; the warm seat is
+# rebooted during provisioning after the security profile is applied.
+$features = 'HKLM:\SOFTWARE\Microsoft\Windows Defender\Features'
+$null = New-Item -Path $features -Force
+Set-ItemProperty -Path $features -Name TamperProtection -Value 0 -Type DWord
+
 $rtp = "$defender\Real-Time Protection"
 $null = New-Item -Path $rtp -Force
 Set-ItemProperty -Path $rtp -Name DisableBehaviorMonitoring -Value 1 -Type DWord
