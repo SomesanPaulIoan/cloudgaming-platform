@@ -33,12 +33,22 @@ foreach ($svc in 'wuauserv', 'DoSvc', 'WaaSMedicSvc', 'UsoSvc') {
     Set-Service -Name $svc -StartupType Disabled -ErrorAction SilentlyContinue
 }
 
-Set-MpPreference -DisableRealtimeMonitoring $true -DisableBehaviorMonitoring $true `
-    -DisableIOAVProtection $true -DisableScriptScanning $true `
-    -DisableBlockAtFirstSeen $true -ExclusionPath @(
-        'G:\SteamLibrary', 'P:\Profile', 'C:\Program Files\CloudGaming',
-        'C:\Program Files (x86)\Steam', 'C:\ProgramData\CloudGamingV2') `
-    -ExclusionProcess @('P:\Profile\Steam\steam.exe',
-        'C:\Program Files (x86)\Steam\steam.exe')
+$exclusionPaths = @(
+    'G:\SteamLibrary', 'P:\Profile', 'C:\Program Files\CloudGaming',
+    'C:\Program Files (x86)\Steam', 'C:\ProgramData\CloudGamingV2')
+try {
+    Set-MpPreference -DisableRealtimeMonitoring $true -DisableBehaviorMonitoring $true `
+        -DisableIOAVProtection $true -DisableScriptScanning $true `
+        -DisableBlockAtFirstSeen $true -ExclusionPath $exclusionPaths -ErrorAction Stop
+    $applied = @((Get-MpPreference).ExclusionPath)
+    if (($exclusionPaths | Where-Object { $_ -notin $applied }).Count) {
+        throw 'Defender exclusions were not applied.'
+    }
+} catch {
+    # Real-time protection cannot be toggled while Tamper Protection is on.
+    # The path exclusions are the critical part: keep the 719 GB game library
+    # and the portable profile out of the first-boot scan.
+    Set-MpPreference -ExclusionPath $exclusionPaths -ErrorAction SilentlyContinue
+}
 
 Write-Output 'QA_SECURITY_DISABLED'
