@@ -13,7 +13,7 @@ WINDOWS_MIN_HOST_RESERVE = 128 * GIB
 
 def host_reserve(total, *, windows):
     if windows:
-        return max(WINDOWS_MIN_HOST_RESERVE, total // 8)
+        return max(WINDOWS_MIN_HOST_RESERVE, total // 10)
     return total // 5
 
 
