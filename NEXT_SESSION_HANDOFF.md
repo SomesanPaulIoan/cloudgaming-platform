@@ -1,5 +1,34 @@
 # CloudGaming.ro — Session Handoff
 
+## Update `2026-12-12 15:20 UTC` — Defender CPU churn and QGA guest-exec failure
+
+The Legacy SDK depot pin and Defender exclusions are deployed (`1500Z`). The
+end-to-end test is blocked by two operational issues, not by game-launch code:
+
+1. Windows Defender real-time scanning is still active in the freshly booted
+   VMs (`RealTimeProtectionEnabled=True`, MsMpEng ~150s CPU). The
+   `Disable-QASecurity.ps1` `DisableAntiSpyware` policy is ignored because
+   Tamper Protection is on. The added `ExclusionPath` entries (G:, P:,
+   CloudGaming, Steam) do not stop the C: overlay scan. Fix by baking a
+   Defender/Tamper-Protection disable into the golden image (or disabling
+   Tamper Protection in-session via HKLM Features\TamperProtection + reboot).
+
+2. QGA `guest-exec` now returns "Failed to execute helper program (Permission
+   denied)" on every warm slot, so both the operator scripts and the worker
+   setup steps (library transition, redistributables) stall/time out. This
+   started after the Defender scans; likely the guest-agent helper path is
+   being locked. A clean VM reboot and a settled idle window are required.
+
+Sessions kept failing at `BOOTING_VM`/library-transition with QGA timeouts, or
+at worker crash on a shared profile lock (`qemu-img info` on
+`profiles/portable/1/profile.qcow2`) when a fresh session raced a previous
+session's cleanup. Orphaned catalog QEMUs were SIGKILLed and workers restarted.
+warm82 is down with a VFIO rebind failure on `82:00.0` (GPU unbound).
+
+Next: reboot the idle VMs once, wait for load to settle, then run one Legacy
+session. Verify the SDK pin (Steam skips RunningInstallScript, PlayGTAV.exe
+appears) before touching anything else.
+
 ## Update `2026-12-12 14:05 UTC` — fleet restarted; profile-attach race noted
 
 After deploying the Legacy SDK depot pin (`20261212T1340Z`) two transient
