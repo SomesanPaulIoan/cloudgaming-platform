@@ -222,7 +222,10 @@ function Get-CustomerStreamWindow {
                 (Test-CustomerSteamLoginWindow)
             if ($Stage -eq 'auth' -and !$agreement -and !$login) {
                 if ($process.ProcessName -eq 'SocialClubHelper' -and $title -ceq 'Rockstar Games Launcher') {
-                    if (!(Test-CustomerRockstarBootstrap $sessionId)) { continue }
+                    # PlayGTAV hands off to the signed Rockstar Launcher and
+                    # may exit before the Launcher UI becomes visible. Accept
+                    # the visible titled Launcher window without requiring the
+                    # PlayGTAV process to still be running.
                 } elseif ($process.ProcessName -in @('SocialClubHelper','Launcher') -and
                         $AppId -in @(271590,3240220,1174180) -and
                         ![string]::IsNullOrWhiteSpace($title)) {
