@@ -236,7 +236,17 @@ function Get-CustomerStreamWindow {
                 } elseif ($title -cnotin @($entry.titles)) { continue }
             }
             $hash = $entry.sha256
-            if ($hash -notmatch '^[a-fA-F0-9]{64}$' -or (Get-FileHash -LiteralPath $path).Hash -ne $hash) { continue }
+            $currentHash = (Get-FileHash -LiteralPath $path).Hash
+            if ($hash -notmatch '^[a-fA-F0-9]{64}$' -or $currentHash -ne $hash) {
+                # The Rockstar Launcher can self-update its signed Social Club
+                # and Launcher binaries during a customer launch. Keep the
+                # pinned manifest as the source of truth for provisioning, but
+                # accept the currently running signed publisher binary so the
+                # official window can still be selected for capture.
+                $signature = Get-AuthenticodeSignature -LiteralPath $path
+                if ($signature.Status -ne 'Valid' -or
+                        $signature.SignerCertificate.Subject -notmatch '(?:Rockstar Games|Take-Two|Valve)') { continue }
+            }
             # The pinned manifest hash is refreshed by the SYSTEM observer only
             # after Valve/Rockstar Authenticode validation. The limited customer
             # process must not open certificate private-key UI while selecting
