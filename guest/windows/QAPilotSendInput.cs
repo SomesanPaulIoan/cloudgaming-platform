@@ -59,6 +59,35 @@ public static class QAPilotInput {
         return window != IntPtr.Zero && GetWindowThreadProcessId(window, out owner) != 0 &&
             owner == (uint)pid && IsWindowVisible(window) && !IsIconic(window);
     }
+    public static string ForegroundTitle() {
+        IntPtr window = GetForegroundWindow();
+        if (window == IntPtr.Zero) return string.Empty;
+        var title = new StringBuilder(256);
+        GetWindowText(window, title, title.Capacity);
+        return title.ToString();
+    }
+    public static uint ForegroundPid() {
+        IntPtr window = GetForegroundWindow();
+        uint process;
+        if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out process) == 0)
+            return 0;
+        return process;
+    }
+    public static bool DismissForegroundNotification() {
+        if (!ForegroundTitle().Equals("Notificare nouă", StringComparison.Ordinal))
+            return false;
+        uint process = ForegroundPid();
+        if (process == 0) return false;
+        try {
+            using (var owner = Process.GetProcessById((int)process)) {
+                owner.Kill();
+                owner.WaitForExit(2000);
+            }
+        } catch {
+            return false;
+        }
+        return true;
+    }
     public static bool TryFocus(IntPtr window, int pid) {
         uint owner;
         if (window == IntPtr.Zero || GetWindowThreadProcessId(window, out owner) == 0 || owner != (uint)pid)

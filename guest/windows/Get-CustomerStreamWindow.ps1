@@ -240,6 +240,7 @@ function Get-CustomerStreamWindow {
             # its approved window.
             if ($agreement -and !(Test-CustomerSteamAgreementWindow $handle $title $AppId)) { continue }
             if ($Focus -and ![QAPilotInput]::GameWindowActive($handle, $process.Id)) {
+                $null = [QAPilotInput]::DismissForegroundNotification()
                 $shell = New-Object -ComObject WScript.Shell
                 $null = $shell.AppActivate($process.Id)
                 for ($attempt = 0; $attempt -lt 5; ++$attempt) {
