@@ -337,6 +337,18 @@ try {
             if ($state.keys.Count -gt 0 -and (!$gst -or !$packet.Motion)) { $keyPackets++ }
             if ($state.dx -or $state.dy) { $motionPackets++ }
         }
+        if ($gst -and !$readySent -and $packet -and !$packet.Motion) {
+            # Arm the browser as soon as a valid control packet arrives. The
+            # auth window can be visible but not yet foreground; the first
+            # browser click focuses the official window, so input-ready must
+            # not wait on foreground ownership.
+            $deadline = [DateTime]::UtcNow.AddSeconds(3)
+            while (-not $gst.ControlOpen -and [DateTime]::UtcNow -lt $deadline) {
+                Start-Sleep -Milliseconds 50
+            }
+            if ($gst.ControlOpen) { $gst.SendInputReady() }
+            $readySent = $true
+        }
         $authShortcutBlocked = $authKeyboardOnly -and
             @($state.keys | Where-Object {$_ -in @(17,18,91,92)}).Count -gt 0
         $authPointerSafe = $false
@@ -533,10 +545,6 @@ try {
                 hasMotion=($state.dx -ne 0 -or $state.dy -ne 0)
             })
             if ($timing.Count -gt $timingLimit) { $null = $timing.Dequeue() }
-            }
-            if ($gst -and !$readySent -and !$packet.Motion) {
-                $gst.SendInputReady()
-                $readySent = $true
             }
         }
         if ($gst) { $gst.WaitForInput(2) }

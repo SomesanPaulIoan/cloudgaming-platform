@@ -220,6 +220,7 @@ public sealed class PilotGst : IDisposable
     long clockRequest;
     long clockReceived;
     volatile bool channelOpen;
+    volatile bool controlOpen;
     volatile bool channelOpened;
     long highest = -1;
     long highestControl = -1;
@@ -990,6 +991,7 @@ public sealed class PilotGst : IDisposable
         lock (mailbox)
         {
             channelOpen = false;
+            controlOpen = false;
             packet = controls = null;
             proofs.Clear();
             controlUpdates.Clear();
@@ -1001,8 +1003,11 @@ public sealed class PilotGst : IDisposable
     void OpenChannel(IntPtr sender, IntPtr user)
     {
         if (sender == channel) channelOpen = true;
+        if (sender == controlChannel) controlOpen = true;
         channelOpened = true;
     }
+
+    public bool ControlOpen { get { return controlOpen; } }
 
     static double Milliseconds(long ticks) { return 1000.0 * ticks / Stopwatch.Frequency; }
 
@@ -1124,7 +1129,7 @@ public sealed class PilotGst : IDisposable
 
     public void SendInputReady()
     {
-        if (channelOpen && controlChannel != IntPtr.Zero)
+        if (channelOpen && controlOpen && controlChannel != IntPtr.Zero)
             gst_webrtc_data_channel_send_string(controlChannel, "input-ready");
     }
 
