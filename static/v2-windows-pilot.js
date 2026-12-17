@@ -23,6 +23,9 @@ const buffer = document.querySelector('#pilot-buffer');
 const route = document.querySelector('#pilot-route');
 const mediaProfile = document.querySelector('#pilot-media-profile');
 const audioButton = document.querySelector('#pilot-audio');
+const separateAudioElement = new Audio();
+separateAudioElement.autoplay = true;
+separateAudioElement.muted = true;
 const inputButton = document.querySelector('#pilot-input');
 const diagnostics = document.querySelector('#pilot-diagnostics');
 const statsOutput = document.querySelector('#pilot-stats');
@@ -324,6 +327,8 @@ async function connect() {
       if (dataChannelInput) await new Promise(resolve => setTimeout(resolve, 850));
       peer?.close();
       video.srcObject = null;
+      separateAudioElement.srcObject = null;
+      separateAudioElement.muted = true;
     }
     status.textContent = 'Așteptăm oferta media de la Windows.';
     audioButton.disabled = true;
@@ -402,10 +407,17 @@ async function connect() {
     priorFrame = latestPresentation = undefined;
     const media = new MediaStream();
     peer.ontrack = event => {
+      if (event.track.kind === 'audio' &&
+          event.streams.some(stream => stream.id === 'pcg-qa-separate-audio') &&
+          negotiatedProfile === 'separate') {
+        separateAudioElement.srcObject = new MediaStream([event.track]);
+        audioButton.disabled = false;
+        return;
+      }
       applyBuffer();
       media.addTrack(event.track);
       video.srcObject = media;
-      audioButton.disabled = media.getAudioTracks().length === 0;
+      audioButton.disabled = !separateAudioElement.srcObject && media.getAudioTracks().length === 0;
     };
     peer.onconnectionstatechange = () => {
       if (peer !== connection || ended) return;
@@ -416,7 +428,7 @@ async function connect() {
         reconnect.disabled = false;
       }
     };
-    await peer.setRemoteDescription({type: 'offer', sdp: negotiatedProfile === 'separate' ? separateAudio(offer) : offer});
+    await peer.setRemoteDescription({type: 'offer', sdp: negotiatedProfile === 'separate' && !offer.includes('msid:pcg-qa-separate-audio ') ? separateAudio(offer) : offer});
     await peer.setLocalDescription(await peer.createAnswer());
     const sdp = await gather(peer, expectedPeer, relayed);
     if (!ended) {
@@ -438,6 +450,8 @@ async function connect() {
         peer?.close();
         peer = undefined;
         video.srcObject = null;
+        separateAudioElement.srcObject = null;
+        separateAudioElement.muted = true;
         session = null;
       }
       status.textContent = error.message;
@@ -466,8 +480,9 @@ document.querySelector('#pilot-fullscreen').addEventListener('click', () => {
   operation.catch(() => { status.textContent = 'Fullscreen este indisponibil.'; });
 });
 document.querySelector('#pilot-audio').addEventListener('click', () => {
-  video.muted = !video.muted;
-  video.play().catch(() => { status.textContent = 'Redarea sunetului a fost blocată.'; });
+  const output = separateAudioElement.srcObject ? separateAudioElement : video;
+  output.muted = !output.muted;
+  output.play().catch(() => { status.textContent = 'Redarea sunetului a fost blocată.'; });
 });
 end.addEventListener('click', async () => {
   if (!session || !confirm('Închei sesiunea GTA?')) return;
@@ -478,6 +493,8 @@ end.addEventListener('click', async () => {
     await signal('revoke');
     if (dataChannelInput) await waitForSenderRelease();
     ended = true;
+    separateAudioElement.srcObject = null;
+    separateAudioElement.muted = true;
     peer?.close();
     location.assign('/qa/catalog');
   } catch (error) {

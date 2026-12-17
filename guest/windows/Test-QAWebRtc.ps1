@@ -218,10 +218,18 @@ $pipeline += $source + $traceSelected + @(
     'encoded.','!','queue','max-size-buffers=2','max-size-time=0','max-size-bytes=0','leaky=downstream','!',
     'fpsdisplaysink','name=encode_rate','video-sink=fakesink','text-overlay=false','sync=false','fps-update-interval=1000',
     'encoded.') + $handoff
-if (!$PilotVideoOnly) {
+$directAudio = $PilotLan -and $PilotDirectSender
+if (!$PilotVideoOnly -or $directAudio) {
     $opus = @('opusenc')
     if ($PilotOpus10ms) { $opus += 'frame-size=10' }
-    $pipeline += $audio + $traceAudioSource + @('!','audioconvert','!','audioresample','!') + $opus + $traceAudio + @('!','sender.audio_0')
+    $audioTransport = if ($directAudio) {
+        @('!','rtpopuspay','name=direct_audio_pay','pt=111',
+            '!','application/x-rtp,media=audio,encoding-name=OPUS,clock-rate=48000,payload=111,rtcp-fb-transport-cc=(boolean)true',
+            '!','direct_sender.sink_1')
+    } else { @('!','sender.audio_0') }
+    $audioFormat = @('!','audioconvert','!','audioresample','!')
+    if ($directAudio) { $audioFormat += @('audio/x-raw,rate=48000','!') }
+    $pipeline += $audio + $traceAudioSource + $audioFormat + $opus + $traceAudio + $audioTransport
 }
 if ($PilotTrace) {
     $pipeline += @('captured.','!','queue','max-size-buffers=2','max-size-time=0','max-size-bytes=0','leaky=downstream',

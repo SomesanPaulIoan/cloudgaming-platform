@@ -47,13 +47,13 @@ async function main() {
     };
     let measured = false;
     try {
-      await page.locator('#pilot-media-profile').selectOption('golden-performance');
+      await page.locator('#pilot-media-profile').selectOption(process.env.PCG_QA_EXPECT_AUDIO === '1' ? 'separate' : 'golden-performance');
       const click = performance.now();
       await page.locator('#pilot-reconnect').click();
       await page.waitForFunction(() => document.querySelector('#pilot-video').videoWidth > 0, undefined, {timeout: 230000});
       await fs.writeFile(path.join(output, 'startup.json'), JSON.stringify({
         firstFrameMs: performance.now() - click, browserVersion: browser.version(), mode,
-        profile: 'golden-performance',
+        profile: await page.locator('#pilot-media-profile').inputValue(),
       }));
       const deadline = performance.now() + 180000;
       let qualified = false;
@@ -70,6 +70,13 @@ async function main() {
         await page.waitForTimeout(1200);
       }
       if (!qualified) throw new Error('Story Mode scene was not confirmed');
+      if (process.env.PCG_QA_EXPECT_AUDIO === '1') {
+        await page.evaluate(() => document.exitPointerLock());
+        await page.waitForFunction(() => !document.pointerLockElement);
+        await page.locator('#pilot-audio').click({timeout: 15000});
+        await page.waitForFunction(() => separateAudioElement.srcObject?.getAudioTracks().length === 1 &&
+          !separateAudioElement.muted && !separateAudioElement.paused, undefined, {timeout: 15000});
+      }
       await ready();
       await screenshot(path.join(output, 'gameplay-start.png'));
       if (mode !== 'stability') {
@@ -87,6 +94,24 @@ async function main() {
             }, target);
           }
           await page.waitForTimeout(1800);
+          const sample = () => page.evaluate(async () => {
+            const inbound = [...(await peer.getStats()).values()].filter(r => r.type === 'inbound-rtp');
+            const rtc = inbound.find(r => r.kind === 'video');
+            const description = side => peer[side + 'Description'].sdp.split('\n')
+              .map(line => line.trim()).filter(line => /a=extmap:.*playout-delay/.test(line));
+            const counters = ['framesDecoded', 'framesDropped', 'freezeCount', 'jitterBufferDelay',
+              'jitterBufferEmittedCount', 'jitterBufferTargetDelay', 'jitterBufferMinimumDelay'];
+            const receivedAudio = inbound.find(r => r.kind === 'audio');
+            const audioCounters = ['packetsReceived', 'jitterBufferDelay', 'jitterBufferEmittedCount',
+              'totalAudioEnergy', 'totalSamplesDuration', 'concealedSamples', 'estimatedPlayoutTimestamp'];
+            return {atMs: performance.now(), offer: description('remote'), answer: description('local'),
+              rtc: Object.fromEntries(counters.map(field => [field, rtc[field]])),
+              audio: receivedAudio && Object.fromEntries(audioCounters.map(field => [field, receivedAudio[field]])),
+              audioOutput: {paused: separateAudioElement.paused, muted: separateAudioElement.muted,
+                currentTime: separateAudioElement.currentTime}};
+
+          });
+          const before = await sample();
           const start = await page.evaluate(() => performance.now());
           for (let i = 0; i < 24; i++) {
             await page.evaluate(dx => document.dispatchEvent(new MouseEvent('mousemove', {
@@ -99,6 +124,7 @@ async function main() {
             inputHttp: inputSamples.filter(x => x.motion && x.eventAt >= start),
             clocks: clockSamples,
           }), start);
+          receipt.playout = {before, after: await sample()};
           await fs.writeFile(path.join(output, name + '.json'), JSON.stringify(receipt));
         }
       } else {
