@@ -122,6 +122,81 @@ public sealed class PilotGst : IDisposable
     [DllImport(GstRtp, CallingConvention=C)] static extern IntPtr gst_rtp_header_extension_create_from_uri(string uri);
     [DllImport(GstRtp, CallingConvention=C)] static extern void gst_rtp_header_extension_set_id(IntPtr extension, uint id);
 
+    [DllImport(Gst, CallingConvention=C)] static extern int gst_mini_object_is_writable(IntPtr obj);
+    [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_mini_object_copy(IntPtr obj);
+    [DllImport(Gst, CallingConvention=C)] static extern void gst_pad_probe_info_set_buffer(IntPtr info, IntPtr buffer);
+    [DllImport(Gst, CallingConvention=C)] static extern void gst_pad_probe_info_set_buffer_list(IntPtr info, IntPtr list);
+    [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_buffer_list_get_writable(IntPtr list, uint index);
+    [DllImport(GstRtp, CallingConvention=C)] static extern int gst_rtp_buffer_map(IntPtr buffer, int flags, ref RtpBuffer rtp);
+    [DllImport(GstRtp, CallingConvention=C)] static extern void gst_rtp_buffer_unmap(ref RtpBuffer rtp);
+    [DllImport(GstRtp, CallingConvention=C)] static extern byte gst_rtp_buffer_get_payload_type(ref RtpBuffer rtp);
+    [DllImport(GstRtp, CallingConvention=C)] static extern int gst_rtp_buffer_add_extension_onebyte_header(
+        ref RtpBuffer rtp, byte id, byte[] data, uint size);
+
+    // Public GStreamer 1.28 x64 ABI: pointer/state, eight pointer-sized slots,
+    // and four 104-byte GstMapInfo entries.
+    [StructLayout(LayoutKind.Sequential, Size=496)]
+    struct RtpBuffer { public IntPtr buffer; }
+
+    const byte PlayoutId = 3;
+    const string PlayoutUri = "http://www.webrtc.org/experiments/rtp-hdrext/playout-delay";
+    static readonly byte[] PlayoutLimits = { 0, 0, 2 }; // 0–20 ms, in 10 ms units
+    readonly PadProbe onPlayout;
+    bool offerPlayout;
+    int playoutNegotiated;
+
+    int WritePlayout(IntPtr pad, IntPtr info, IntPtr user)
+    {
+        if (Volatile.Read(ref playoutNegotiated) == 0) return 1;
+        uint kind = (uint)Marshal.ReadInt32(info);
+        if ((kind & 16) != 0)
+        {
+            IntPtr buffer = gst_pad_probe_info_get_buffer(info);
+            if (buffer == IntPtr.Zero) return 1;
+            if (gst_mini_object_is_writable(buffer) == 0)
+            {
+                buffer = gst_mini_object_copy(buffer);
+                if (buffer == IntPtr.Zero) return 1;
+                gst_pad_probe_info_set_buffer(info, buffer);
+            }
+            WritePlayoutPacket(buffer);
+        }
+        else if ((kind & 32) != 0)
+        {
+            IntPtr list = gst_pad_probe_info_get_buffer_list(info);
+            if (list == IntPtr.Zero) return 1;
+            if (gst_mini_object_is_writable(list) == 0)
+            {
+                list = gst_mini_object_copy(list);
+                if (list == IntPtr.Zero) return 1;
+                gst_pad_probe_info_set_buffer_list(info, list);
+            }
+            for (uint i = 0; i < gst_buffer_list_length(list); i++)
+                WritePlayoutPacket(gst_buffer_list_get_writable(list, i));
+        }
+        return 1;
+    }
+
+    static void WritePlayoutPacket(IntPtr buffer)
+    {
+        var rtp = new RtpBuffer();
+        if (buffer == IntPtr.Zero || gst_rtp_buffer_map(buffer, 3, ref rtp) == 0) return;
+        try
+        {
+            // Direct QA uses H.264 PT 96 and RED PT 97. Leave RTX and other media alone.
+            byte pt = gst_rtp_buffer_get_payload_type(ref rtp);
+            if (pt == 96 || pt == 97)
+                gst_rtp_buffer_add_extension_onebyte_header(ref rtp, PlayoutId, PlayoutLimits, 3);
+        }
+        finally { gst_rtp_buffer_unmap(ref rtp); }
+    }
+
+    static bool HasPlayout(string sdp)
+    {
+        return Array.Exists(sdp.Split('\n'), line =>
+            line.TrimEnd('\r') == "a=extmap:" + PlayoutId + " " + PlayoutUri);
+    }
+
     readonly AuxSender onDirectAux;
     IntPtr directPacer;
     bool directSender;
@@ -216,6 +291,7 @@ public sealed class PilotGst : IDisposable
         onPayloader = AttachRtp;
         afterWhipClock = TraceWhipClock;
         onRtp = TraceRtp;
+        onPlayout = WritePlayout;
         onPacketize = TracePacketizerInput;
         onAppsrc = TraceAppsrc;
         onPacer = TracePacer;
@@ -242,6 +318,7 @@ public sealed class PilotGst : IDisposable
         if (pipeline == IntPtr.Zero) throw new InvalidOperationException("GStreamer pipeline unavailable.");
         directSender = description.Contains("name=direct_sender ");
         directAudio = lan && directSender && description.Contains("name=direct_audio_pay ");
+        offerPlayout = lan && IntPtr.Size == 8 && description.Contains(PlayoutUri);
         // A 24-command diagnostic spans longer than the default trace ring.
         if ((lan || directSender) && requestedFecPercent == 10) frameTraceCapacity = 65536;
         bool directStun = directSender && description.Contains("stun-server=stun://31.97.46.227:27049 ");
@@ -304,6 +381,15 @@ public sealed class PilotGst : IDisposable
             SetIntProperty(directPacer, "min-bitrate", 1000, IntPtr.Zero);
             SetIntProperty(directPacer, "estimated-bitrate", 2048000, IntPtr.Zero);
             SetIntProperty(directPacer, "max-bitrate", 6250000, IntPtr.Zero);
+            if (offerPlayout)
+            {
+                // rtpredenc preserves only TWCC. Stamp the packet after RED, at GCC egress.
+                IntPtr output = gst_element_get_static_pad(directPacer, "src");
+                if (output == IntPtr.Zero)
+                    throw new InvalidOperationException("Direct pacer RTP output is missing.");
+                try { gst_pad_add_probe(output, 16 | 32, onPlayout, IntPtr.Zero, IntPtr.Zero); }
+                finally { g_object_unref(output); }
+            }
             Connect(peer, "request-aux-sender", onDirectAux);
             IntPtr transceiver;
             GetIndexedObject(peer, "get-transceiver", 0, out transceiver);
@@ -445,7 +531,11 @@ public sealed class PilotGst : IDisposable
                 throw new InvalidOperationException("Direct SDP lacks ICE or congestion feedback.");
             if (directAudio && (!offer.Contains("m=audio ") || !offer.Contains("pcg-qa-separate-audio")))
                 throw new InvalidOperationException("The direct audio offer lacks its media stream ID.");
+            if (offerPlayout && !HasPlayout(offer))
+                throw new InvalidOperationException("Direct SDP lacks the configured playout extension.");
             string answer = ExchangeDirectOffer(offer);
+            if (offerPlayout && !HasPlayout(answer))
+                throw new InvalidOperationException("Browser did not negotiate the playout extension.");
             // Chrome may reuse the offered extmap while omitting unsupported feedback formats.
             if (!answer.Contains(TwccUri) || !answer.Contains("transport-cc"))
                 throw new InvalidOperationException("Browser did not negotiate congestion feedback.");
@@ -460,6 +550,11 @@ public sealed class PilotGst : IDisposable
             }
             try { ApplyDescription(peer, "set-remote-description", desc); }
             finally { gst_webrtc_session_description_free(desc); }
+            if (offerPlayout)
+            {
+                Volatile.Write(ref playoutNegotiated, 1);
+                Console.WriteLine("QA direct RTP playout-delay negotiated: 0–20 ms");
+            }
             Console.WriteLine("QA direct webrtcbin SDP accepted with TWCC");
         }
         finally { g_object_unref(peer); }

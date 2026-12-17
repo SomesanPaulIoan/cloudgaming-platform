@@ -42,7 +42,7 @@ def permit(namespace, port, peer=PEER, seconds=90, lan=False, lan_mac=None):
     if namespace != "pcg-staging-" + str(session) or not 1024 <= port <= 65535:
         raise ValueError("Invalid Windows QA peer endpoint")
     address = IPv4Address(peer)
-    if port < 32768 or not 90 <= seconds <= 750 or address.is_multicast:
+    if port < 32768 or not 90 <= seconds <= (1080 if lan else 750) or address.is_multicast:
         raise ValueError("Invalid UDP peer or allowance duration")
     if lan:
         verify_lan_peer(address, lan_mac)

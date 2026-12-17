@@ -111,7 +111,7 @@ def main():
     trace = profiled or args.lan or os.environ.get("PCG_V2_WINDOWS_PILOT_TRACE") == "1"
     if trace:
         controller.startup_since = started
-    media_seconds = 750 if trace else 600
+    media_seconds = 1080 if direct_audio_qa else 750 if trace else 600
     seat_probe = str(ROOT / "scripts/windows-seat-probe.py")
     status = subprocess.check_output(["/usr/bin/python3", seat_probe, "gta-running"],
                                      text=True, cwd=ROOT, timeout=45).strip()

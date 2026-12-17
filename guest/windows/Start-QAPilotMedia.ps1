@@ -60,7 +60,7 @@ try {
         if (!$reachable) { throw "The local media lease endpoint is unavailable ($leaseStatus)." }
         $env:NO_PROXY = (@($env:NO_PROXY, '10.0.2.2') | Where-Object { $_ }) -join ','
     }
-    $duration = if ($PilotTrace) { 750 } else { 600 }
+    $duration = if ($PilotLan -and $PilotDirectSender -and $PilotTrace) { 1080 } elseif ($PilotTrace) { 750 } else { 600 }
     & (Join-Path $PSScriptRoot 'Test-QAWebRtc.ps1') -Endpoint $Endpoint -GtaEnhanced -DurationSeconds $duration -PilotStun:$PilotStun -PilotLan:$PilotLan -PilotDirectSender:$PilotDirectSender -PilotGcc1ms:$PilotGcc1ms -PilotLowDelay -PilotDataChannel:$PilotDataChannel -PilotDxgi:$PilotDxgi -PilotTrace:$PilotTrace -PilotVideoOnly:$PilotVideoOnly -PilotVideoKbps $PilotVideoKbps -PilotGccFollow:$PilotGccFollow -PilotFecPercent $PilotFecPercent -PilotOpus10ms:$PilotOpus10ms -PilotWhipVideoUnsynced:$PilotWhipVideoUnsynced
     exit $LASTEXITCODE
 } catch {

@@ -350,7 +350,7 @@ $principal = New-ScheduledTaskPrincipal -UserId $identity -LogonType Interactive
 $isGameLaunch = $agent.EndsWith('Start-QAGame.ps1')
 $isPilot = $agent.EndsWith('Start-QAPilotMedia.ps1')
 $extended = $isPilot -and $cmd -match '(?:^| )-PilotTrace(?: |$)'
-$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::FromMinutes($(if ($extended) { 14 } elseif ($isGameLaunch) { 4 } elseif ($isPilot) { 11 } else { 2 }))) -MultipleInstances IgnoreNew
+$settings = New-ScheduledTaskSettingsSet -ExecutionTimeLimit ([TimeSpan]::FromMinutes($(if ($extended -and $cmd -match ' -PilotLan(?: |$)') { 20 } elseif ($extended) { 14 } elseif ($isGameLaunch) { 4 } elseif ($isPilot) { 11 } else { 2 }))) -MultipleInstances IgnoreNew
 Register-ScheduledTask -TaskName $name -TaskPath $path -Action $action -Principal $principal -Settings $settings | Out-Null
 try {
     if ($isGameLaunch) {
@@ -365,7 +365,7 @@ try {
     }
     Start-ScheduledTask -TaskName $name -TaskPath $path
     Start-Sleep -Seconds 3
-    $waitSeconds = if ($extended) { 785 } elseif ($isGameLaunch) { 205 } elseif ($isPilot) { 635 } else { 105 }
+    $waitSeconds = if ($extended -and $cmd -match ' -PilotLan(?: |$)') { 1120 } elseif ($extended) { 785 } elseif ($isGameLaunch) { 205 } elseif ($isPilot) { 635 } else { 105 }
     for ($i=0; $i -lt $waitSeconds; $i++) {
         $owned = Get-ScheduledTask -TaskName $name -TaskPath $path -ErrorAction SilentlyContinue
         if (!$owned -and $isPilot) { exit 0 }
@@ -439,7 +439,7 @@ try {
                            .replace("__TASK__", task_name)
                            .replace("__ARGS__", launch_args.replace("'", "''")))
                 code, output = run(io, POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
-                                   command, timeout=810 if args.pilot_trace else 660 if args.pilot_input else 230 if args.action == "gta-launch" else 130,
+                                   command, timeout=1150 if args.pilot_lan else 810 if args.pilot_trace else 660 if args.pilot_input else 230 if args.action == "gta-launch" else 130,
                                    capture_errors=True)
             if code:
                 if args.action == "gta" and args.pilot_trace:
