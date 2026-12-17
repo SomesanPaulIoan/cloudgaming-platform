@@ -6,19 +6,15 @@
 <meta name="robots" content="noindex, nofollow">
 <title>{{ {'verify':'Verifică-ți adresa de email','waiting':'În așteptarea aprobării','confirm':'Confirmare email'}[page] }} · CloudGaming.ro</title>
 <link rel="icon" href="/static/art/cloudgaming-2027.png" type="image/png">
-<link rel="stylesheet" href="/static/storefront.css?v=2027-12-07-1">
-<script defer src="/static/storefront.js?v=2027-12-07-1"></script>
+<link rel="stylesheet" href="/static/cg-core-2027.min.css?v=2027-12-09-3">
+<script defer src="/static/storefront.min.js?v=shared-menu-1"></script>
+{% include 'site-navigation-assets.html' %}
 </head>
 <body class="storefront lifecycle-page" data-lifecycle-page="{{ page }}" data-token="{{ token | default('') }}">
 <a class="cg-skip" href="#content">Sari la conținut</a>
+{% from 'site-navigation.html' import site_header %}
+{{ site_header() }}
 <div class="lifecycle-shell">
-  <header class="auth-header">
-    <a class="cg-brand" href="/" aria-label="CloudGaming.ro – pagina principală">
-      <span class="cg-logo" aria-hidden="true"><i></i></span>
-      <span>CloudGaming<span>.ro</span></span>
-    </a>
-    <a class="auth-back" href="/"><span aria-hidden="true">←</span> Pagina principală</a>
-  </header>
   <main id="content" class="lifecycle-main">
     <article class="lifecycle-card">
       <div class="lifecycle-art" aria-hidden="true"><span></span><i></i><b></b></div>

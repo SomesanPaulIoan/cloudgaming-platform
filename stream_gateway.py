@@ -319,7 +319,10 @@ class Gateway:
             raise web.HTTPNotFound()
         if request.host != self.site.netloc:
             raise web.HTTPNotFound()
-        if self.public and (request.path == "/api/admin" or request.path.startswith("/api/admin/")):
+        developer_admin = (request.path == "/api/admin/developer"
+                           or request.path.startswith("/api/admin/developer/"))
+        if self.public and (request.path == "/api/admin" or request.path.startswith("/api/admin/")) \
+                and not developer_admin:
             raise web.HTTPNotFound()
         url = URL(f"http://127.0.0.1:{self.dashboard_port}" + request.rel_url.raw_path_qs, encoded=True)
         headers = {k: v for k, v in request.headers.items()
@@ -329,7 +332,9 @@ class Gateway:
                 if name in request.headers:
                     headers[name] = request.headers[name]
             request = request.clone(client_max_size=16384)
-        if ((request.path in ("/api/commerce/otp/send", "/api/sessions") and request.method == "POST")
+        if ((request.path in ("/api/commerce/otp/send", "/api/sessions",
+                              "/api/admin/developer/prepare")
+             and request.method == "POST")
                 or (request.path == "/api/windows-ipv4/prove" and request.method == "GET")):
             peer = request.remote or ""
             forwarded = request.headers.get("X-PCG-Client-IP")

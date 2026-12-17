@@ -1,9 +1,9 @@
 .platform-footer {
-  --footer-link: #b7c0ce;
-  --footer-accent: #b8fd56;
-  --footer-line: #2a3241;
-  color: #f5f7fb;
-  background: #12151a;
+  --footer-link: #a3a3a3;
+  --footer-accent: #a3ff12;
+  --footer-line: #2a2a2a;
+  color: #f8fafc;
+  background: #080808;
   border-top: 1px solid var(--footer-line);
   font-size: .875rem;
   line-height: 1.55;
@@ -21,8 +21,8 @@
 }
 .platform-footer .brand { align-self: start; gap: .45rem; }
 .platform-footer .brand > span:last-child { color: var(--footer-accent); margin-inline-start: -.43rem; }
-.platform-footer .brand-mark { background: #d1e9b9; }
-.platform-footer .brand-mark::after { background: #1b2029; }
+.platform-footer .brand-mark { background: #a3ff12; }
+.platform-footer .brand-mark::after { background: #111111; }
 .footer-brand p { margin-top: .75rem; max-width: 27ch; color: var(--footer-link); }
 .footer-columns :is(nav, section) { display: grid; align-content: start; justify-items: start; gap: .125rem; }
 .platform-footer .footer-columns h2 {
@@ -30,7 +30,7 @@
   line-height: 1.4;
   letter-spacing: 0;
   font-weight: 700;
-  color: #f5f7fb;
+  color: #f8fafc;
   margin: .1rem 0 .45rem;
 }
 .footer-columns :is(nav, section) a {
@@ -66,7 +66,7 @@
   color: var(--footer-link);
   font-size: .8rem;
 }
-.footer-company strong { color: #f5f7fb; }
+.footer-company strong { color: #f8fafc; }
 .footer-company p { display: flex; flex-wrap: wrap; gap: .1rem .8rem; }
 .footer-company img { display: block; max-width: 100%; height: auto; }
 .premium .footer-cta {

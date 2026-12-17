@@ -1,39 +1,39 @@
 .package-pricing .pricing-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 1rem; }
-.package-pricing .pricing-plan { display: flex; flex-direction: column; gap: .65rem; padding: clamp(1.2rem, 3vw, 2rem); background: #181c23; }
+.package-pricing .pricing-plan { display: flex; flex-direction: column; gap: .65rem; padding: clamp(1.2rem, 3vw, 2rem); background: #141414; }
 .package-pricing .pricing-plan header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: .55rem; }
 .package-pricing .pricing-plan h3 { margin: 0; font-size: 1.18rem; }
-.package-pricing .pricing-featured { border-color: #74994a; background: linear-gradient(145deg,#2c3442,#191d25 82%); box-shadow: 0 0 32px #acd78118; }
-.package-pricing .pricing-tag { background: #404b60; color: #edeff3; border-radius: 999px; padding: .24rem .6rem; font-size: .75rem; font-weight: 700; }
-.package-pricing .pricing-tag-savings { background: #313845; color: #d3d8e2; }
+.package-pricing .pricing-featured { border-color: #a3ff12; background: linear-gradient(145deg,#262626,#151515 82%); box-shadow: 0 0 32px #8a8a8a18; }
+.package-pricing .pricing-tag { background: #484848; color: #f5f5f5; border-radius: 999px; padding: .24rem .6rem; font-size: .75rem; font-weight: 700; }
+.package-pricing .pricing-tag-savings { background: #2c2c2c; color: #e7e7e7; }
 .package-pricing .pricing-plan p { margin: 0; }
-.package-pricing .pricing-plan .pricing-amount { color: #f5f7fb; font-size: clamp(2.8rem, 5vw, 4.25rem); font-weight: 800; line-height: 1.05; letter-spacing: -.065em; }
+.package-pricing .pricing-plan .pricing-amount { color: #f8fafc; font-size: clamp(2.8rem, 5vw, 4.25rem); font-weight: 800; line-height: 1.05; letter-spacing: -.065em; }
 .package-pricing .pricing-amount small { color: var(--muted); font-size: .4em; letter-spacing: 0; }
-.package-pricing .pricing-plan .pricing-includes { color: #dfe2e9; }
+.package-pricing .pricing-plan .pricing-includes { color: #dce8fa; }
 .package-pricing .pricing-basis, .package-pricing .pricing-terms { color: var(--muted); font-size: .86rem; }
 .package-pricing .pricing-plan .button { margin-top: auto; }
 .package-pricing .pricing-includes:last-of-type, .package-pricing .pricing-basis { padding-bottom: .6rem; }
 .package-pricing .pricing-terms { margin: 1rem 0 1.5rem; }
-.package-pricing .pricing-trial { padding: clamp(1.1rem, 3vw, 2rem); background: #191d25; }
-.package-pricing .pricing-trial { border-left: 3px solid #b8fd56; margin-bottom: 1rem; }
+.package-pricing .pricing-trial { padding: clamp(1.1rem, 3vw, 2rem); background: #080808; }
+.package-pricing .pricing-trial { border-left: 3px solid #a3ff12; margin-bottom: 1rem; }
 .package-pricing .pricing-trial h3 { margin: 0 0 .3rem; }
 @media (min-width: 760px) {
   .package-pricing .pricing-grid { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 }
 @media (hover: hover) and (prefers-reduced-motion: no-preference) {
   .package-pricing .pricing-plan { transition: transform .18s ease, border-color .18s ease; }
-  .package-pricing .pricing-plan:hover { transform: translateY(-3px); border-color: #9ab475; }
+  .package-pricing .pricing-plan:hover { transform: translateY(-3px); border-color: #b9b9b9; }
 }
 
 .package-pricing .pricing-trial { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .8rem; margin-top: 1rem; }
 .package-pricing .pricing-trial h3 { margin: 0; }
-.package-pricing .pricing-trial .action-outline:disabled { opacity: .72; color: #c4c9d2; background: #21252d; border-color: #4a505b; }
+.package-pricing .pricing-trial .action-outline:disabled { opacity: .72; color: #c2cee0; background: #1d1d1d; border-color: #515151; }
 
 .workspace .package-pricing { margin-bottom: 1.25rem; }
-.workspace .package-pricing .panel { border: 1px solid #373d49; border-radius: 14px; }
-.workspace .package-pricing .pricing-featured { border-color: #74994a; }
-.workspace .package-pricing .pricing-trial { border-left: 3px solid #b8fd56; }
-.workspace .package-pricing .action-primary { color: #111419; background: #b8fd56; border: 1px solid #bac2d1; }
-.workspace .package-pricing .action-outline { color: #f5f7fb; background: #141922; border: 1px solid #3f444f; }
+.workspace .package-pricing .panel { border: 1px solid #3c3c3c; border-radius: 14px; }
+.workspace .package-pricing .pricing-featured { border-color: #a3ff12; }
+.workspace .package-pricing .pricing-trial { border-left: 3px solid #a3ff12; }
+.workspace .package-pricing .action-primary { color: #080808; background: #d6d6d6; border: 1px solid #c8c8c8; }
+.workspace .package-pricing .action-outline { color: #f8fafc; background: #111111; border: 1px solid #303030; }
 .workspace .package-pricing .button { min-height: 44px; }
 .workspace .commerce-dialog { max-height: calc(100dvh - 2rem); overflow-y: auto; }
 .workspace .commerce-dialog .admin-form { padding: 0; }

@@ -17,11 +17,9 @@ let pendingCredit;
 let gpuInventory = [];
 let gameBuilds = [];
 let gameSaves = [];
-let compensationRules = [];
-let accessReviewOffset = 0;
-let accessFilter = '';
 let selectedGame;
 let selectedBooking;
+let accessFilter = '';
 const gameTitles = {
   730: 'Counter-Strike 2',
   271590: 'GTA V Legacy',
@@ -48,71 +46,13 @@ const gameFeatures = {
   236390: 'Vehicule · Multiplayer',
   230410: 'Action RPG · Multiplayer',
 };
-const gameCovers = {
-  271590: '/static/art/gta-v-legacy.jpg',
-  3240220: '/static/art/gta-v-enhanced.jpg',
-  1174180: '/static/art/library-1174180.jpg',
-  990080: '/static/art/library-990080.jpg',
-  1091500: '/static/art/library-1091500.jpg',
-  570: '/static/art/library-570.jpg',
-  2357570: '/static/art/library-2357570.jpg',
-  578080: '/static/art/library-578080.jpg',
-  236390: '/static/art/library-236390.jpg',
-  230410: '/static/art/library-230410.jpg',
-};
 const windowsCatalogGames = new Set(Object.keys(gameTitles).map(Number));
-const freeGames = new Set([570, 2357570, 578080, 236390, 230410]);
-const gameLoadingArt = {
-  730: '/static/art/library-730.jpg',
-  271590: '/static/art/library-271590.jpg',
-  3240220: '/static/art/library-3240220.jpg',
-  1174180: '/static/art/library-1174180.jpg',
-  990080: '/static/art/library-990080.jpg',
-  1091500: '/static/art/library-1091500.jpg',
-  570: '/static/art/library-570.jpg',
-  2357570: '/static/art/library-2357570.jpg',
-  578080: '/static/art/library-578080.jpg',
-  236390: '/static/art/library-236390.jpg',
-  230410: '/static/art/library-230410.jpg',
-};
-const catalogStateLabels = {
-  INSTALLED: 'Instalat',
-  AUTHENTICATION_REQUIRED: 'Autentificare necesară',
-  TESTING: 'În testare',
-  READY: 'Pregătit',
-  INCOMPATIBLE: 'Indisponibil',
-};
-const externalOnboarding = {
-  2357570: {
-    provider: 'Battle.net',
-    signup: 'https://account.battle.net/creation/flow/creation-full',
-    copy: 'Apasă Pornește autentificarea. Pornim Overwatch 2 și îți afișăm automat dialogul oficial Battle.net, unde te poți autentifica sau crea un cont.',
-    steps: [
-      'Apasă Pornește autentificarea; jocul și fereastra oficială sunt pregătite automat.',
-      'Alege Autentificare sau Creează cont în dialogul Battle.net.',
-      'Finalizează emailul, CAPTCHA și eventuala verificare 2FA direct la Blizzard.',
-      'După autentificare, CloudGaming.ro trece automat la captura jocului.',
-    ],
-  },
-  230410: {
-    provider: 'Warframe',
-    signup: 'https://www.warframe.com/signup',
-    copy: 'Apasă Pornește autentificarea. Pornim Warframe și îți afișăm automat fereastra oficială Digital Extremes pentru autentificare sau creare de cont.',
-    steps: [
-      'Apasă Pornește autentificarea; launcherul oficial este pregătit automat.',
-      'Alege Autentificare sau Creează cont în fereastra Digital Extremes.',
-      'Confirmă emailul și finalizează verificările Digital Extremes.',
-      'Autentifică-te în launcherul oficial; când clientul apare, captura comută automat.',
-    ],
-  },
-};
 let pendingBooking;
 const pendingPackages = new Map();
 
-async function api(path, data, method) {
-  const response = await fetch('/api/' + path, data === undefined && !method ? {} : {
-    method: method || 'POST', headers: data === undefined ? {} : {'Content-Type': 'application/json'},
-    body: data === undefined ? undefined : JSON.stringify(data),
+async function api(path, data) {
+  const response = await fetch('/api/' + path, data === undefined ? {} : {
+    method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(data),
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) throw Object.assign(new Error(result.error || 'Serviciul nu răspunde. Încearcă din nou.'), {status: response.status, ipv4Challenge: result.ipv4_challenge});
@@ -175,7 +115,8 @@ function updatePricing(account) {
     link.textContent = 'Cumpără';
     link.setAttribute('aria-label', 'Cumpără · ' + link.dataset.pricingPlan);
   }
-  byId('pricing-account-note').hidden = false;
+  const note = byId('pricing-account-note');
+  if (note) note.hidden = false;
 }
 
 function setAccount(account) {
@@ -364,7 +305,7 @@ if (bookingForm) {
   });
 }
 async function refreshWalkIn() {
-  if (!playDuration || !profile?.game_access || !selectedGame || selectedBooking) return;
+  if (!playDuration || !profile?.gta_pilot || !selectedGame || selectedBooking) return;
   const game = selectedGame;
   const generation = ++optionGeneration;
   try {
@@ -487,10 +428,7 @@ function renderSessions(sessions) {
   }
   updateGameControls();
   byId('sessions').replaceChildren(...(sessions.length ? sessions.map(session =>
-    row([gameTitles[session.game_app_id], sessionStages[session.state]?.[0] || 'În curs'].filter(Boolean).join(' · '),
-      [date.format(new Date(session.requested_at)),
-       session.refund_seconds ? 'Timp restituit: ' + formatTime(session.refund_seconds) : '',
-       session.bonus_seconds ? 'Bonus: ' + formatTime(session.bonus_seconds) : ''].filter(Boolean).join(' · '),
+    row([gameTitles[session.game_app_id], sessionStages[session.state]?.[0] || 'În curs'].filter(Boolean).join(' · '), date.format(new Date(session.requested_at)),
       terminalSession(session.state) ? formatTime(session.billed || 0) : 'În curs', '/gaming/session/' + session.id))
     : [row('Nicio sesiune încă', 'Prima sesiune va apărea aici.', '')]));
 }
@@ -499,19 +437,6 @@ async function refreshWallet() {
   byId('ledger').replaceChildren(...(entries.length ? entries.map(entry =>
     row(entry.reason, date.format(new Date(entry.created_at)), (entry.delta < 0 ? '−' : '+') + formatTime(Math.abs(entry.delta))))
     : [row('Nicio tranzacție încă', 'Orele acordate și sesiunile apar aici.', '')]));
-}
-async function refreshWaitlist() {
-  const status = byId('waitlist-status');
-  if (!status || !profile) return;
-  const entry = await api('waitlist');
-  const active = entry && ['WAITING', 'OFFERED'].includes(entry.status);
-  byId('waitlist-join').hidden = Boolean(active || hasActiveSession || !profile.game_access);
-  byId('waitlist-leave').hidden = !active;
-  status.textContent = !entry ? ''
-    : entry.status === 'OFFERED'
-      ? 'Un sistem este disponibil pentru tine. Pornește jocul în următoarele 10 minute.'
-      : 'Locul tău în listă: ' + entry.position + '. Timp estimativ: '
-        + formatTime(entry.estimated_wait_seconds) + '. Așteptarea nu este taxată.';
 }
 async function refresh() {
   if (refreshing) return;
@@ -526,28 +451,8 @@ async function refresh() {
     setAccount(account);
     renderSessions(sessions);
     renderInventory();
-    const compensation = sessions.find(session => session.compensation_claim_id
-      && ['POSTED', 'NOTIFIED'].includes(session.compensation_status)
-      && (session.refund_seconds > 0 || session.bonus_seconds > 0));
-    if (compensation) {
-      const acknowledged = 'cloudgaming-compensation-' + compensation.compensation_claim_id;
-      if (!localStorage.getItem(acknowledged)) {
-        const refund = compensation.refund_seconds > 0
-          ? ' Timpul afectat (' + formatTime(compensation.refund_seconds) + ') a fost restituit automat în contul tău.'
-          : ' Sesiunea nu a consumat timp.';
-        const bonus = compensation.bonus_seconds > 0
-          ? (compensation.bonus_seconds === 3600
-            ? ' În plus, pentru inconvenientul creat, ți-am oferit o oră suplimentară de gaming, din partea noastră.'
-            : ' În plus, ți-am oferit ' + formatTime(compensation.bonus_seconds) + ' suplimentare de gaming.')
-          : '';
-        notice('Ne pare rău pentru întreruperea sesiunii tale.' + refund + bonus
-          + ' Soldul actualizat este ' + formatTime(account.seconds)
-          + '. Poți relua jocul dacă există capacitate disponibilă sau poți face o nouă rezervare.');
-        localStorage.setItem(acknowledged, '1');
-      }
-    }
     const pilotPlay = byId('rig3-webrtc-play');
-    if (pilotPlay) pilotPlay.hidden = !account.webrtc_test_available || hasActiveSession;
+    if (pilotPlay) pilotPlay.hidden = !account.rig3_webrtc_pilot || hasActiveSession;
   } catch (error) {
     if (error.status !== 401) throw error;
     setAccount(null);
@@ -586,6 +491,7 @@ async function refreshAccessRequests() {
   };
   const emailLabels = {
     SENT: ['Email trimis', 'sent'], PENDING: ['Email în coadă', ''],
+    SENDING: ['Se trimite', ''], REVIEW: ['Email de verificat', 'review'],
   };
   const header = document.createElement('div');
   header.className = 'access-row access-row-head';
@@ -597,6 +503,7 @@ async function refreshAccessRequests() {
   const nodes = requests.map(request => {
     const item = document.createElement('div');
     item.className = 'access-row';
+
     const person = document.createElement('div');
     person.className = 'access-person';
     const email = document.createElement('strong');
@@ -604,15 +511,18 @@ async function refreshAccessRequests() {
     const phone = document.createElement('small');
     phone.textContent = request.phone_number || 'Telefon nespecificat';
     person.append(email, phone);
+
     const registered = document.createElement('div');
     registered.className = 'access-cell';
     registered.textContent = request.requested_at ? date.format(new Date(request.requested_at)) : '—';
+
     const confirmed = document.createElement('div');
     confirmed.className = 'access-cell';
     const stateEmail = document.createElement('span');
     stateEmail.className = 'state-pill state-' + request.access_state;
     stateEmail.textContent = stateLabels[request.access_state] || request.access_state;
     confirmed.append(stateEmail);
+
     const approval = document.createElement('div');
     approval.className = 'access-cell';
     const emailState = emailLabels[request.approval_email_state] || ['Nu este necesar', ''];
@@ -621,12 +531,14 @@ async function refreshAccessRequests() {
     emailStateNode.textContent = emailState[0];
     if (request.approval_email_attempts) emailStateNode.title = request.approval_email_attempts + ' încercări';
     approval.append(emailStateNode);
+
     const modified = document.createElement('div');
     modified.className = 'access-cell';
     modified.textContent = request.access_updated_at ? date.format(new Date(request.access_updated_at)) : '—';
+
     const actions = document.createElement('div');
     actions.className = 'access-actions';
-    const action = (label, endpoint, css, payload = {}, confirmText) => {
+    const action = async (label, endpoint, css, payload = {}, confirmText) => {
       const button = document.createElement('button');
       button.type = 'button';
       button.className = css;
@@ -677,105 +589,6 @@ async function refreshAccessRequests() {
     className: 'access-empty', textContent: 'Nu există conturi pentru filtrul selectat.',
   })]));
 }
-
-byId('access-review-search')?.addEventListener('input', () => {
-  accessReviewOffset = 0;
-  clearTimeout(byId('access-review-search').searchTimer);
-  byId('access-review-search').searchTimer = setTimeout(
-    () => refreshAccessRequests().catch(error => notice(error.message, 'access-review-message')), 250);
-});
-byId('access-review-prev')?.addEventListener('click', () => {
-  accessReviewOffset = Math.max(0, accessReviewOffset - 50);
-  refreshAccessRequests().catch(error => notice(error.message, 'access-review-message'));
-});
-byId('access-review-next')?.addEventListener('click', () => {
-  accessReviewOffset += 50;
-  refreshAccessRequests().catch(error => notice(error.message, 'access-review-message'));
-});
-byId('access-review-bulk')?.addEventListener('click', async event => {
-  const button = event.currentTarget;
-  const accounts = [...document.querySelectorAll('.access-review-select:checked')].map(input => +input.value);
-  if (!accounts.length) {
-    notice('Selectează cel puțin un cont confirmat.', 'access-review-message');
-    return;
-  }
-  button.disabled = true;
-  try {
-    const result = await api('access-review/approve', {accounts});
-    notice(result.count === 1 ? 'Contul a fost activat.' : result.count + ' conturi au fost activate.',
-      'access-review-message');
-    await refreshAccessRequests();
-  } catch (error) {
-    notice(error.message, 'access-review-message');
-  } finally {
-    button.disabled = false;
-  }
-});
-byId('compensation-rule-code')?.addEventListener('change', event => {
-  const rule = compensationRules.find(item => item.code === event.currentTarget.value);
-  byId('compensation-rule-minutes').value = rule ? rule.bonus_seconds / 60 : '';
-});
-bind('compensation-rule-form', 'submit', async form => {
-  const code = form.elements.code.value;
-  const minutes = Number(form.elements.minutes.value);
-  await api('admin/compensation-rules/' + encodeURIComponent(code), {bonus_seconds: minutes * 60});
-  notice('Politica de compensare a fost actualizată.', 'compensation-rule-message');
-  await refreshAdmin();
-}, 'compensation-rule-message');
-bind('alert-policy-form', 'submit', async form => {
-  const fields = ['heartbeat_timeout_seconds','failure_grace_seconds','failure_sweeps',
-    'recovery_grace_seconds','recovery_sweeps','reminder_seconds','flap_window_seconds',
-    'startup_grace_seconds'];
-  const policy = Object.fromEntries(fields.map(name => [name, Number(form.elements[name].value)]));
-  await api('admin/alert-policy', policy);
-  notice('Politica de alertare a fost actualizată.', 'alert-policy-message');
-  await refreshAdmin();
-}, 'alert-policy-message');
-
-for (const button of document.querySelectorAll('[data-access-filter]')) {
-  button.addEventListener('click', async () => {
-    accessFilter = button.dataset.accessFilter;
-    document.querySelectorAll('[data-access-filter]').forEach(item =>
-      item.setAttribute('aria-pressed', String(item === button)));
-    try { await refreshAccessRequests(); }
-    catch (error) { notice(error.message, 'access-review-message'); }
-  });
-}
-
-const accessSettings = byId('access-settings-form');
-accessSettings?.addEventListener('submit', async event => {
-  event.preventDefault();
-  const button = event.submitter || accessSettings.querySelector('button[type=submit]');
-  button.disabled = true;
-  notice('', 'access-settings-message');
-  try {
-    const data = {};
-    for (const key of ['beta_registration_mode', 'require_phone_number',
-      'require_manual_approval', 'enable_feedback_contact']) {
-      data[key] = accessSettings.elements[key].checked;
-    }
-    await api('admin/access-settings', data);
-    notice('Setările au fost salvate și înregistrate în audit.', 'access-settings-message');
-  } catch (error) {
-    notice(error.message, 'access-settings-message');
-  } finally {
-    button.disabled = false;
-  }
-});
-
-byId('founder-enabled')?.addEventListener('change', async event => {
-  event.currentTarget.disabled = true;
-  try {
-    await api('admin/founder', {enabled: event.currentTarget.checked});
-    await refreshFounderAdmin();
-    notice('Founder Pack a fost actualizat în audit.', 'access-review-message');
-  } catch (error) {
-    event.currentTarget.checked = !event.currentTarget.checked;
-    notice(error.message, 'access-review-message');
-  } finally {
-    event.currentTarget.disabled = false;
-  }
-});
 
 async function refreshFounderAdmin() {
   const summary = byId('founder-admin-summary');
@@ -837,82 +650,6 @@ async function refreshAdmin() {
       preparing:'Sesiuni în pregătire', cleaning:'Sesiuni în curățare', offline:'Plăci fără semnal recent',
     }).map(([key,label]) => row(label,'',metrics[key])));
   }
-  const capacityList = byId('capacity-metrics');
-  if (capacityList) {
-    const {summary, by_game, asset_states, licensing} = await api('admin/capacity');
-    capacityList.replaceChildren(...Object.entries({
-      physical: 'GPU-uri fizice', healthy: 'GPU-uri sănătoase',
-      commercial: 'Capacitate comercială', available: 'Disponibile acum',
-      reserved: 'Rezervări viitoare', reserved_soon: 'Rezervate în următoarele 40 min',
-      in_use: 'În utilizare', idle: 'Sloturi libere',
-      licensed: 'Windows activate', activation_required: 'Windows fără activare',
-      waiting: 'Utilizatori în așteptare', offered: 'Oferte active',
-      unavailable: 'Indisponibile',
-    }).map(([key, label]) => row(label, '', summary[key])));
-    byId('capacity-games').replaceChildren(...by_game.map(game =>
-      row('Joc ' + game.app_id, game.idle + ' libere', game.gpus + ' GPU pregătite')));
-    byId('capacity-games').append(...asset_states.map(item =>
-      row(item.asset_kind + ' · ' + item.state, '', item.count)));
-    byId('capacity-games').append(...(licensing || []).map(item =>
-      row((item.license_edition || 'Windows indisponibil') + ' · '
-        + (item.windows_licensed ? 'activat' : item.license_code || 'necunoscut'),
-        '', item.slots)));
-  }
-  const incidentList = byId('admin-incidents');
-  if (incidentList) {
-    const {incidents, compensation_rules: rules} = await api('admin/incidents');
-    compensationRules = rules;
-    incidentList.replaceChildren(...(incidents.length ? incidents.map(incident => {
-      const item = row(incident.title,
-        date.format(new Date(incident.opened_at)) + ' · ' + incident.affected_users
-          + ' utilizatori · bonus ' + formatTime(incident.bonus_seconds),
-        incident.severity + ' · ' + incident.status);
-      if (incident.status !== 'RESOLVED' && profile.admin) {
-        const resolve = document.createElement('button');
-        resolve.type = 'button';
-        resolve.className = 'button button-quiet';
-        resolve.textContent = 'Marchează rezolvat';
-        resolve.addEventListener('click', async () => {
-          const resolution = prompt('Descrie rezolvarea incidentului:');
-          if (!resolution) return;
-          await api('admin/incidents/' + incident.id + '/resolve', {resolution});
-          notice('Incidentul a fost marcat ca rezolvat.', 'notice');
-          await refreshAdmin();
-        });
-        item.append(resolve);
-      }
-      return item;
-    }) : [row('Niciun incident înregistrat', '', '')]));
-    const ruleSelect = byId('compensation-rule-code');
-    if (ruleSelect) {
-      ruleSelect.replaceChildren(...rules.map(rule =>
-        new Option(rule.description + ' · ' + (rule.bonus_seconds / 60) + ' min', rule.code)));
-      ruleSelect.dispatchEvent(new Event('change'));
-    }
-  }
-  const alertPolicyForm = byId('alert-policy-form');
-  if (alertPolicyForm) {
-    const policy = await api('admin/alert-policy');
-    for (const name of ['heartbeat_timeout_seconds','failure_grace_seconds','failure_sweeps',
-      'recovery_grace_seconds','recovery_sweeps','reminder_seconds','flap_window_seconds',
-      'startup_grace_seconds']) {
-      alertPolicyForm.elements[name].value = policy[name];
-    }
-  }
-  const startupList = byId('startup-metrics');
-  if (startupList) {
-    const metrics = await api('admin/startup-metrics');
-    const totals = metrics.totals;
-    startupList.replaceChildren(
-      row('Request → READY', totals.ready_samples + ' sesiuni',
-        'P50 ' + (totals.request_to_ready_p50 ?? '—') + ' s · P95 '
-        + (totals.request_to_ready_p95 ?? '—') + ' s'),
-      row('Cleanup', totals.cleanup_samples + ' sesiuni',
-        'P50 ' + (totals.cleanup_p50 ?? '—') + ' s · P95 '
-        + (totals.cleanup_p95 ?? '—') + ' s'),
-      ...metrics.transitions.map(item => row(item.state, item.samples + ' mostre',
-        'P50 ' + (item.p50 ?? '—') + ' s · P95 ' + (item.p95 ?? '—') + ' s')));
-  }
   if (!profile.admin || !byId('credit')) return;
   const [{accounts, devices, sessions, builds}, messages] = await Promise.all([api('admin/overview'), api('admin/contact')]);
   byId('contact-inbox').replaceChildren(...(messages.length ? messages.map(message =>
@@ -938,6 +675,51 @@ async function refreshAdmin() {
     return row(gpuLabel(gpu), [gpu.pci_bdf, gpu.gpu, ...extra].filter(Boolean).join(' · '), gpuLabels[gpu.status]);
   }));
 }
+
+for (const button of document.querySelectorAll('[data-access-filter]')) {
+  button.addEventListener('click', async () => {
+    accessFilter = button.dataset.accessFilter;
+    document.querySelectorAll('[data-access-filter]').forEach(item =>
+      item.setAttribute('aria-pressed', String(item === button)));
+    try { await refreshAccessRequests(); }
+    catch (error) { notice(error.message, 'access-review-message'); }
+  });
+}
+
+const accessSettings = byId('access-settings-form');
+accessSettings?.addEventListener('submit', async event => {
+  event.preventDefault();
+  const button = event.submitter || accessSettings.querySelector('button[type=submit]');
+  button.disabled = true;
+  notice('', 'access-settings-message');
+  try {
+    const data = Object.fromEntries(new FormData(accessSettings));
+    for (const key of ['beta_registration_mode', 'require_phone_number',
+      'require_manual_approval', 'enable_feedback_contact']) {
+      data[key] = accessSettings.elements[key].checked;
+    }
+    await api('admin/access-settings', data);
+    notice('Setările au fost salvate și înregistrate în audit.', 'access-settings-message');
+  } catch (error) {
+    notice(error.message, 'access-settings-message');
+  } finally {
+    button.disabled = false;
+  }
+});
+
+byId('founder-enabled')?.addEventListener('change', async event => {
+  event.currentTarget.disabled = true;
+  try {
+    await api('admin/founder', {enabled: event.currentTarget.checked});
+    await refreshFounderAdmin();
+    notice('Founder Pack a fost actualizat în audit.', 'access-review-message');
+  } catch (error) {
+    event.currentTarget.checked = !event.currentTarget.checked;
+    notice(error.message, 'access-review-message');
+  } finally {
+    event.currentTarget.disabled = false;
+  }
+});
 function renderGameCards() {
   const list = byId('game-library');
   if (!list) return;
@@ -945,33 +727,29 @@ function renderGameCards() {
   if (!ids.includes(selectedGame)) selectedGame = ids.find(id => id === 271590)
     || ids.find(id => id === 3240220) || ids[0];
   list.replaceChildren(...ids.map(id => {
-    const buildsForGame = gameBuilds.filter(build => build.app_id === id);
     const card = document.createElement('button');
     card.type = 'button';
     card.className = 'game-card';
     card.dataset.appId = id;
     card.setAttribute('aria-pressed', String(id === selectedGame));
-    if (gameCovers[id] && !document.body.classList.contains('workspace')) {
-      const cover = document.createElement('img');
-      cover.src = gameCovers[id];
-      cover.alt = '';
-      cover.loading = 'lazy';
-      card.append(cover);
-    }
+    const cover = document.createElement('img');
+    const art = '/static/art/library-hd/' + id + '-';
+    cover.alt = '';
+    cover.width = 640;
+    cover.height = 360;
+    cover.decoding = 'async';
+    cover.loading = 'lazy';
+    cover.sizes = '(max-width: 700px) 46vw, (max-width: 900px) 44vw, (max-width: 1260px) 32vw, 25vw';
+    cover.srcset = [640, 1280, 3840].map(width => art + width + '.webp ' + width + 'w').join(', ');
+    cover.src = art + '640.webp';
+    card.append(cover);
     const title = document.createElement('strong');
     title.textContent = gameTitles[id];
     const edition = document.createElement('span');
     edition.className = 'game-card-caption';
     edition.append(title);
     const feature = document.createElement('small');
-    const onboarding = externalOnboarding[id];
-    feature.textContent = (onboarding
-      ? (buildsForGame[0]?.state === 'AUTHENTICATION_REQUIRED'
-        ? 'Cont ' + onboarding.provider + ' necesar'
-        : 'Cont ' + onboarding.provider)
-      : (gameFeatures[id] || 'Joc Steam'))
-      + (freeGames.has(id) ? ' · Gratuit' : '')
-      + ' · ' + (catalogStateLabels[buildsForGame[0]?.state] || 'Instalat');
+    feature.textContent = gameFeatures[id] || 'Joc Steam';
     edition.append(feature);
     card.append(edition);
     card.addEventListener('click', () => {
@@ -991,7 +769,9 @@ function renderGameCards() {
     });
     return card;
   }));
-  if (!ids.length) list.textContent = 'Biblioteca este în pregătire.';
+  list.classList.toggle('is-loading', false);
+  list.classList.toggle('is-empty', !ids.length);
+  if (!ids.length) list.textContent = 'Momentan nu există configurații disponibile pentru contul tău.';
 }
 
 function updateGameControls() {
@@ -1000,31 +780,8 @@ function updateGameControls() {
   const builds = gameBuilds.filter(build => build.app_id === selectedGame);
   details.hidden = !profile || !builds.length;
   if (details.hidden) return;
-  const onboardingConfig = externalOnboarding[selectedGame];
-  const onboarding = byId('game-onboarding');
-  if (onboarding) {
-    onboarding.hidden = !onboardingConfig;
-    if (onboardingConfig) {
-      byId('game-onboarding-title').textContent =
-        'Începe cu un cont ' + onboardingConfig.provider;
-      byId('game-onboarding-copy').textContent = onboardingConfig.copy;
-      byId('game-onboarding-steps').replaceChildren(...onboardingConfig.steps.map(step => {
-        const item = document.createElement('li');
-        item.textContent = step;
-        return item;
-      }));
-      const signup = byId('game-create-account');
-      signup.href = onboardingConfig.signup;
-      signup.textContent = 'Deschide site-ul oficial ' + onboardingConfig.provider;
-    }
-  }
   const controls = byId('game-launch-controls');
-  if (controls) controls.hidden = !profile.game_access;
-  const startGame = byId('start-game');
-  if (startGame) {
-    startGame.firstChild.textContent = onboardingConfig
-      ? 'Pornește autentificarea ' : 'Joacă ';
-  }
+  if (controls) controls.hidden = !profile.gta_pilot;
   const saveLine = byId('game-save-status');
   const saved = gameSaves.find(save => save.app_id === selectedGame);
   if (saveLine) {
@@ -1071,13 +828,13 @@ function updateGameControls() {
   }
   byId('game-booking').hidden = !booking;
   if (booking) byId('game-booking-label').textContent = 'Rezervare · ' + (gpuModel(booking.model) || rigLabel(booking.rig));
-  select.disabled = !profile.game_access || insufficientTime || !offered.length || hasActiveSession || starting;
+  select.disabled = !profile.gta_pilot || insufficientTime || !offered.length || hasActiveSession || starting;
   byId('game-title').textContent = gameTitles[selectedGame];
-  byId('game-add-time').hidden = !profile.game_access || !insufficientTime;
-  byId('start-game').disabled = !profile.game_access || !offered.length || insufficientTime
+  byId('game-add-time').hidden = !profile.gta_pilot || !insufficientTime;
+  byId('start-game').disabled = !profile.gta_pilot || !offered.length || insufficientTime
     || hasActiveSession || starting;
   byId('game-availability').textContent = starting ? 'Rezervăm placa video…'
-    : !profile.game_access ? 'Sesiunile nu sunt disponibile momentan.'
+    : !profile.gta_pilot ? 'Contul tău are nevoie de acces la sesiuni.'
     : hasActiveSession ? 'Încheie sesiunea curentă ca să pornești un joc.'
     : insufficientTime ? 'Adaugă timp în cont ca să pornești. Poți activa ora gratuită prin SMS sau cumpăra timp.'
     : checking ? 'Verificăm plăcile disponibile pentru joc…'
@@ -1116,8 +873,6 @@ async function refreshView() {
     renderGameCards();
     updateGameControls();
     await refreshWalkIn();
-    await refreshWaitlist();
-    updateGameControls();
   }
   if (profile && location.hash === '#salvari') {
     const saves = await api('game-saves');
@@ -1234,18 +989,6 @@ bind('booking-form', 'submit', async form => {
   await refreshBookings();
 }, 'booking-message');
 if (byId('start-game')) {
-  bind('waitlist-join', 'click', async () => {
-    if (!selectedGame) return;
-    await api('waitlist', {game_app_id: selectedGame});
-    await refreshWaitlist();
-    notice('Ai fost adăugat în lista de așteptare. Te vom anunța când un sistem devine disponibil.',
-      'game-start-message');
-  }, 'game-start-message');
-  bind('waitlist-leave', 'click', async () => {
-    await api('waitlist', undefined, 'DELETE');
-    await refreshWaitlist();
-    notice('Ai renunțat la locul din lista de așteptare.', 'game-start-message');
-  }, 'game-start-message');
   if (byId('steam-setup')) {
     bind('steam-setup', 'click', async () => {
       if (!profile?.steam_setup) return;
@@ -1272,19 +1015,12 @@ if (byId('start-game')) {
     let sessionShell;
     let sessionFrame;
     let sessionLoading;
-    if (gameTitles[selectedGame] && profile?.game_access) {
+    if (windowsCatalogGames.has(selectedGame) && profile?.gta_pilot) {
       sessionShell = document.createElement('div');
       sessionShell.className = 'catalog-session-shell';
-      const loadingArt = gameLoadingArt[selectedGame];
-      if (loadingArt) {
-        sessionShell.style.setProperty('--loading-art', `url("${loadingArt}")`);
-        const preload = new Image();
-        preload.src = loadingArt;
-      }
       sessionLoading = document.createElement('p');
       sessionLoading.setAttribute('role', 'status');
-      sessionLoading.textContent = 'Îți pregătim ' + gameTitles[selectedGame]
-        + '. Sistemul pornește, apoi conectăm jocul la browser.';
+      sessionLoading.textContent = 'Pregătim sesiunea de gaming…';
       sessionFrame = document.createElement('iframe');
       sessionFrame.title = 'Sesiune ' + gameTitles[selectedGame];
       sessionFrame.allow = 'fullscreen; autoplay; gamepad';
@@ -1431,7 +1167,7 @@ byId('rig3-webrtc-play')?.addEventListener('click', async event => {
   const feedback = byId('rig3-webrtc-feedback');
   button.disabled = true;
   try {
-    const {id} = await api('webrtc-test/play', {});
+    const {id} = await api('pilot/rig3/play', {});
     feedback.textContent = 'Rezervăm RTX 5080 și pornim VM-ul…';
     for (let attempt = 0; attempt < 20; attempt++) {
       const sessions = await api('sessions');

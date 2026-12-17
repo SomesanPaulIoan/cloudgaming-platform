@@ -8,7 +8,7 @@
 <link rel="stylesheet" href="/static/main.css?v=legal-2026-11-24-3">
 <link rel="icon" href="/static/art/cloudgaming-2027.png" type="image/png">
 <link rel="stylesheet" href="/static/landing.css?v=2">
-<link rel="stylesheet" href="/static/storefront.css?v=2027-12-07-1">
+<link rel="stylesheet" href="/static/cg-core-2027.min.css?v=2027-12-09-3">
 {% set descriptions = {
   'contact':'Contactează CloudGaming.ro pentru întrebări despre cont, ore sau sesiuni.',
   'termeni':'Consultă regulile de acces, utilizarea orelor și condițiile sesiunilor CloudGaming.ro.',
@@ -27,10 +27,11 @@
 <script defer src="/static/public.js?v=password-reset-1"></script>
 {% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
 <link rel="stylesheet" href="/static/footer.css?v=2">
+{% include 'site-navigation-assets.html' %}
 </head>
 <body class="premium storefront public-page">
 {% from 'site-navigation.html' import site_header %}
-{{ site_header('public') }}
+{{ site_header() }}
 <main class="public-shell">
 <article class="surface legal-card">
 {% if page == "contact" %}

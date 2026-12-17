@@ -1,26 +1,30 @@
-{% macro site_header(entry='') %}
-<header class="cg-header" data-menu-state="closed">
-  <div class="cg-container cg-header-inner">
-    <a class="cg-brand" href="/" aria-label="CloudGaming.ro – pagina principală">
-      <span class="cg-logo" aria-hidden="true"><i></i></span>
+{% macro site_header(entry='', cinematic=false, dashboard=false) %}
+<header class="site-masthead" data-menu-state="closed">
+  <div class="masthead-inner">
+    <a class="masthead-brand" href="/" aria-label="CloudGaming.ro – pagina principală">
+      <svg aria-hidden="true" viewBox="0 0 44 32" fill="none">
+        <path d="M12 27.5h24a7.5 7.5 0 0 0 .6-14.98A11.5 11.5 0 0 0 13.4 15.7A6.2 6.2 0 0 0 12 27.5Z" stroke="currentColor" stroke-width="2.4" stroke-linejoin="round"/>
+        <path d="m19 11.9 10 6.1-10 6.1V11.9Z" fill="#f7f7f7"/>
+      </svg>
       <span>CloudGaming<span>.ro</span></span>
     </a>
-    <button class="cg-menu-button" type="button" aria-expanded="false" aria-controls="cg-primary-nav">
-      <span class="menu-label">Meniu</span>
-      <span class="menu-lines" aria-hidden="true"><i></i><i></i></span>
+    <button class="masthead-toggle" type="button" aria-expanded="false" aria-controls="cg-primary-nav">Meniu
+      <svg aria-hidden="true" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7"><path d="M2 6h14M2 12h14"/></svg>
     </button>
-    <nav id="cg-primary-nav" class="cg-primary-nav" aria-label="Navigație principală">
-      <div class="cg-nav-links">
-        <a href="/#cum-functioneaza">{{ 'Pagina principală' if entry else 'Cum funcționează' }}</a>
-        {% if not entry %}<a href="/#jocuri">Jocuri</a>{% endif %}
+    <nav id="cg-primary-nav" class="masthead-nav" aria-label="Navigație principală">
+      <div class="masthead-links">
+        <a href="/#jocuri">Jocuri</a>
+        <a href="/#cum-functioneaza">Cum funcționează</a>
         <a href="/#performanta">Performanță</a>
         <a href="/#preturi">Prețuri</a>
       </div>
-      <div class="cg-nav-actions">
-        <a class="cg-login-link" href="/conectare" data-account-link
-           data-signed-out-label="Intră în cont" data-signed-in-label="Deschide biblioteca">Intră în cont</a>
-        <a class="cg-button cg-button-primary cg-button-compact" href="/creeaza-cont" data-access-link
-           data-signed-out-label="Începe gratuit" data-signed-in-label="Deschide biblioteca">Începe gratuit</a>
+      <div class="masthead-actions">
+        {% if dashboard %}
+        <a class="masthead-cta" href="/cont#jocuri">Deschide biblioteca</a>
+        {% else %}
+        <a class="masthead-login" href="/conectare" data-account-link>Intră în cont</a>
+        <a class="masthead-cta" href="/creeaza-cont" data-access-link>Începe gratuit</a>
+        {% endif %}
       </div>
     </nav>
   </div>

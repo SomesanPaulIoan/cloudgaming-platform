@@ -1,35 +1,20 @@
 (() => {
   const $ = (selector, root = document) => root.querySelector(selector);
   const $$ = (selector, root = document) => [...root.querySelectorAll(selector)];
-  const header = $('.cg-header');
-  const menu = $('.cg-menu-button');
-  const nav = $('#cg-primary-nav');
-
-  function closeMenu() {
-    if (!header || !menu || !nav) return;
-    header.dataset.menuState = 'closed';
-    menu.setAttribute('aria-expanded', 'false');
-    nav.removeAttribute('data-open');
+  document.documentElement.classList.add('js');
+  const revealItems = $$('[data-reveal]');
+  if ('IntersectionObserver' in window && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    const revealObserver = new IntersectionObserver(entries => {
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        entry.target.classList.add('is-revealed');
+        revealObserver.unobserve(entry.target);
+      }
+    }, {rootMargin: '0px 0px -8% 0px', threshold: 0.05});
+    revealItems.forEach(item => revealObserver.observe(item));
+  } else {
+    revealItems.forEach(item => item.classList.add('is-revealed'));
   }
-
-  menu?.addEventListener('click', () => {
-    const open = header.dataset.menuState !== 'open';
-    header.dataset.menuState = open ? 'open' : 'closed';
-    menu.setAttribute('aria-expanded', String(open));
-    nav.toggleAttribute('data-open', open);
-  });
-  nav?.addEventListener('click', event => {
-    if (event.target.closest('a')) closeMenu();
-  });
-  document.addEventListener('keydown', event => {
-    if (event.key === 'Escape' && header?.dataset.menuState === 'open') {
-      closeMenu();
-      menu.focus();
-    }
-  });
-  window.addEventListener('resize', () => {
-    if (window.innerWidth > 880) closeMenu();
-  });
 
   function message(text, error = true) {
     const node = $('#auth-message') || $('#lifecycle-message');
@@ -272,7 +257,7 @@
   }
   refreshFounder();
 
-  fetch('/api/account-summary', {credentials: 'same-origin'}).then(response => {
+  if ($('[data-founder-account]')) fetch('/api/account-summary', {credentials: 'same-origin'}).then(response => {
     if (!response.ok) return;
     return response.json();
   }).then(result => {

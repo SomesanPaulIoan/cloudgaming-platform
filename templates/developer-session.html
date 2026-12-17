@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="ro">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Developer Full Access · CloudGaming.ro</title>
+<link rel="icon" href="/static/art/cloudgaming-2027.png" type="image/png">
+<link rel="stylesheet" href="/static/developer-session.css?v=2">
+<script defer src="/static/windows-player.js?v={{ windows_player_js_version }}"></script>
+<script defer src="/static/developer-session.js?v={{ developer_session_js_version }}"></script>
+</head>
+<body>
+<main class="developer-shell">
+  <header class="developer-toolbar">
+    <div class="developer-brand">
+      <span class="developer-mark" aria-hidden="true">D</span>
+      <span><strong>Developer Full Access</strong><small>VM Windows dedicată · stream 1920×1080 · WebRTC UDP</small></span>
+    </div>
+    <span class="developer-status" id="developer-status" data-state="STARTING" role="status">Se pregătește desktopul…</span>
+    <button id="developer-audio" type="button">Activează sunetul</button>
+    <button id="developer-mouse" type="button">Pointer lock (raw mouse)</button>
+    <button id="developer-fullscreen" type="button">Fullscreen</button>
+    <button id="developer-overlay-toggle" type="button" aria-pressed="false">Performanță</button>
+    <button id="developer-reconnect" type="button">Reconectează</button>
+    <button id="developer-restart" type="button">Repornește VM</button>
+    <button id="developer-stop" class="is-primary" type="button">Oprește VM</button>
+    <a href="/cont#administrare">Înapoi la administrare</a>
+  </header>
+  <section class="developer-stage" aria-label="Desktop Windows">
+    <div class="developer-waiting" id="developer-waiting">
+      <div class="developer-waiting-card">
+        <p class="developer-brand" style="justify-content:center;margin:0 0 12px;color:var(--dev-accent);letter-spacing:.12em;font-size:10px">DEVELOPER FULL ACCESS</p>
+        <h1 id="developer-waiting-title">Pregătim desktopul Windows</h1>
+        <p id="developer-waiting-copy">Pornim captura 1080p, encoderul NVIDIA și transportul WebRTC. Sesiunea rămâne activă dacă închizi browserul.</p>
+        <div class="developer-waiting-actions">
+          <button id="developer-waiting-start" type="button">Pornește VM-ul</button>
+          <a href="/cont#administrare">Administrare</a>
+        </div>
+      </div>
+    </div>
+    <div class="developer-viewport" id="developer-viewport" hidden>
+      <video id="developer-video" autoplay playsinline muted tabindex="-1" aria-label="Desktop Windows Developer Full Access"></video>
+    </div>
+    <aside class="developer-overlay" id="developer-overlay" aria-label="Statistici de performanță" hidden>
+      <header><h2>Performanță în timp real</h2><small id="developer-overlay-age">—</small></header>
+      <div id="developer-metrics"></div>
+      <p class="developer-overlay-note"><strong>Măsurat</strong> = raportat direct de browser, WebRTC sau procesul din Windows. <strong>Estimat</strong> = sumă de componente, nu măsurătoare optică. RTT reprezintă doar perechea ICE, nu latența totală de gaming.</p>
+    </aside>
+    <p class="developer-error" id="developer-error" role="alert" hidden></p>
+  </section>
+</main>
+</body>
+</html>

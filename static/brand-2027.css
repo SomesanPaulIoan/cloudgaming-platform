@@ -1,0 +1,264 @@
+:root{
+  --cg-bg:#080808;
+  --cg-bg-soft:#0b0b0b;
+  --cg-surface:#111111;
+  --cg-surface-raised:#171717;
+  --cg-text:#f5f5f5;
+  --cg-muted:#a3a3a3;
+  --cg-dim:#747474;
+  --cg-accent:#76b900;
+  --cg-accent-soft:#a3ff12;
+  --cg-accent-deep:#527f00;
+  --cg-green:#76b900;
+  --cg-line:rgba(255,255,255,.09);
+  --cg-line-strong:rgba(255,255,255,.16);
+  --cg-radius:14px;
+}
+body{background:var(--cg-bg);color:var(--cg-text)}
+::selection{background:var(--cg-accent-soft);color:#080808}
+:focus-visible{outline-color:var(--cg-accent-soft)}
+.cg-container{width:min(1440px,calc(100% - 96px))}
+.cg-button{border-radius:4px;letter-spacing:-.015em}
+.cg-button-primary{background:var(--cg-accent);border-color:var(--cg-accent);color:#071000;box-shadow:0 12px 40px rgba(118,185,0,.16)}
+.cg-button-primary:hover{background:var(--cg-accent-soft);border-color:var(--cg-accent-soft);box-shadow:0 16px 46px rgba(163,255,18,.18)}
+.cg-button-secondary,.cg-button-glass{background:rgba(8,8,8,.22);border-color:rgba(255,255,255,.22)}
+.cg-button-secondary:hover,.cg-button-glass:hover{background:rgba(255,255,255,.08);border-color:rgba(255,255,255,.36)}
+.cg-eyebrow{color:var(--cg-accent-soft)}
+.cg-notice{border-color:rgba(118,185,0,.35);background:#111507}
+.cg-header{height:68px;border-color:rgba(255,255,255,.08);background:rgba(8,8,8,.78)}
+.cg-header-inner{height:68px}
+.cg-brand>span:last-child>span{color:var(--cg-accent-soft)}
+.cg-logo{background:var(--cg-accent);box-shadow:inset 0 1px rgba(255,255,255,.24),0 0 26px rgba(118,185,0,.22)}
+.cg-logo::before,.cg-logo::after,.cg-logo i{background:#071000}
+.cg-nav-links a,.cg-login-link{color:#b4b4b4}
+.cg-nav-links a::after{background:var(--cg-accent-soft)}
+.cg-nav-links a:hover,.cg-login-link:hover{color:#f5f5f5}
+.cg-menu-button{background:#111;border-color:rgba(255,255,255,.14)}
+.cg-skip{background:var(--cg-accent);color:#080808}
+
+/* Shared platform accents */
+.auth-page,.lifecycle-page,.public-page{background:#080808}
+.auth-page .cg-brand>span:last-child>span,.lifecycle-page .cg-brand>span:last-child>span,.public-page .cg-brand>span:last-child>span{color:var(--cg-accent-soft)}
+.auth-visual-image img{filter:contrast(1.035) saturate(.92)}
+.field-group input:focus,.phone-field select:focus{border-color:rgba(118,185,0,.65)!important;box-shadow:0 0 0 3px rgba(118,185,0,.13)!important}
+.label-row a,.auth-switch a,.terms-check a,.lifecycle-text-link{color:var(--cg-accent-soft)}
+.password-rules .is-valid,.verification-steps .done,.access-actions .approve{color:var(--cg-accent-soft)}
+.password-rules .is-valid i{border-color:var(--cg-accent);background:var(--cg-accent);box-shadow:inset 0 0 0 1px #101706}
+.beta-note{border-color:rgba(118,185,0,.2);background:rgba(118,185,0,.05)}
+.beta-note-icon{border-color:rgba(163,255,18,.28)}
+.beta-note-icon::before{color:var(--cg-accent-soft)}
+.terms-check input,.switch-inline input{accent-color:var(--cg-accent)}
+.auth-trust i{border-color:var(--cg-accent)}
+.auth-trust i::before{border-color:var(--cg-accent)}
+.auth-footer{color:#8a8a8a}
+.public-page .legal-card{background:#111;border-color:var(--cg-line)}
+
+/* Account, library, bookings and time purchase */
+.workspace-account{
+  --bg:#080808;--surface:#111111;--line:rgba(255,255,255,.09);--text:#f5f5f5;
+  --muted:#a3a3a3;--accent:#a3ff12;--cyan:#76b900;
+  --cg-accent:#76b900;--cg-accent-hover:#a3ff12;--cg-on-accent:#071000;
+  --cg-background:#080808;--cg-surface:#111111;--cg-line:#272727;
+  --cg-text:#f5f5f5;--cg-muted:#a3a3a3;--cg-selected:#151b0b;--cg-selected-border:#76b900;
+  background:radial-gradient(ellipse 38% 28% at 15% 0,rgba(118,185,0,.08),transparent 68%),#080808;
+}
+.workspace-account :focus-visible{outline-color:#a3ff12}
+.workspace-account .cg-app-header{border-color:rgba(255,255,255,.09);background:rgba(8,8,8,.9)}
+.workspace-account #app-nav{color:#acacac}
+.workspace-account .workspace-nav-primary a{color:#acacac}
+.workspace-account .workspace-nav-primary a:hover{color:#fff;background:rgba(255,255,255,.045)}
+.workspace-account .workspace-nav-primary a[aria-current=page]{color:#ecffd1;background:rgba(118,185,0,.12);box-shadow:inset 0 0 0 1px rgba(163,255,18,.2)}
+.workspace-account .founding-badge{border-color:rgba(163,255,18,.28);background:rgba(118,185,0,.09);color:#e2ffc1}
+.workspace-account .account-menu-items{background:#111;border-color:rgba(255,255,255,.1)}
+.workspace-account .account-menu-items a:hover{background:rgba(118,185,0,.08);color:#efffe0}
+.workspace-account .surface{background:#111;border-color:rgba(255,255,255,.09)}
+.workspace-account .eyebrow{color:#a3ff12}
+.workspace-account .button-primary,.workspace-account .action-primary{background:#76b900;border-color:#76b900;color:#071000;box-shadow:0 10px 25px rgba(118,185,0,.13)}
+.workspace-account .button-primary:hover:not(:disabled),.workspace-account .action-primary:hover{background:#a3ff12;border-color:#a3ff12}
+.workspace-account .button-quiet:hover:not(:disabled),.workspace-account .action-outline:hover{background:rgba(255,255,255,.07);border-color:rgba(163,255,18,.28)}
+.workspace-account input:not([type=checkbox]),.workspace-account select,.workspace-account textarea{background:#090909;border-color:rgba(255,255,255,.11);border-radius:4px}
+.workspace-account input:focus,.workspace-account select:focus,.workspace-account textarea:focus{border-color:rgba(118,185,0,.62);box-shadow:0 0 0 3px rgba(118,185,0,.11)}
+.workspace-account .library-hero{background:linear-gradient(90deg,#080808 8%,rgba(8,8,8,.94) 36%,rgba(8,8,8,.25) 82%),linear-gradient(0deg,rgba(8,8,8,.72),transparent 72%),url('/static/art/cloudgaming-hero-2027.webp') center 55% / cover}
+.workspace-account .game-card[aria-pressed=true]{border-color:rgba(163,255,18,.72);box-shadow:0 0 0 3px rgba(118,185,0,.15)}
+.workspace-account .game-details{background:#111;border-color:rgba(255,255,255,.09)}
+.workspace-account .package-pricing .pricing-plan{background:#111;border-color:rgba(255,255,255,.09)}
+.workspace-account .package-pricing .pricing-featured{border-color:rgba(163,255,18,.34);background:radial-gradient(circle at 100% 0,rgba(118,185,0,.12),transparent 48%),#111}
+.workspace-account .package-pricing .pricing-trial{border-color:rgba(255,255,255,.09);background:rgba(118,185,0,.06)}
+.workspace-account .data-list li>span:last-child{color:#dfffb4}
+.workspace-account .badge{background:rgba(118,185,0,.1);border-color:rgba(163,255,18,.2);color:#e3ffc2}
+.workspace-account .notice{background:rgba(118,185,0,.07);border-color:rgba(163,255,18,.18)}
+.workspace-account .session-banner{border-color:rgba(163,255,18,.24);background:linear-gradient(110deg,rgba(118,185,0,.1),#111)}
+.workspace-account .access-counts .pending{border-color:rgba(163,255,18,.25);background:rgba(118,185,0,.08);color:#e3ffc2}
+.workspace-account .access-filter button:hover,.workspace-account .access-filter button[aria-pressed=true]{border-color:rgba(163,255,18,.32);color:#e6ffca}
+.workspace-account .access-filter button[aria-pressed=true]{background:rgba(118,185,0,.13)}
+.workspace-account .state-PENDING_APPROVAL{color:#d9ffa7;background:rgba(118,185,0,.1)}
+.workspace-account .switch-row input:checked{background:rgba(118,185,0,.38);border-color:rgba(163,255,18,.6)}
+.workspace-account .cg-footer{background:#080808;border-color:rgba(255,255,255,.09);color:#aaa}
+.workspace-account .cg-footer nav a:hover{color:#a3ff12}
+
+@media(max-width:1180px){
+  .cg-container{width:calc(100% - 64px)}
+}
+@media(max-width:760px){
+  .cg-container{width:calc(100% - 36px)}
+  .cg-header,.cg-header-inner{height:64px}
+  .cg-header .cg-primary-nav{background:#0e0e0e;backdrop-filter:none}
+}
+@media(max-width:390px){
+  .cg-container{width:calc(100% - 28px)}
+}
+
+/* Refined shared system */
+.cg-header{
+  height:64px;
+  background:rgba(8,8,8,.9);
+  transition:height 180ms ease,background 180ms ease,border-color 180ms ease;
+}
+.cg-header-inner{height:64px;width:min(1440px,calc(100% - 72px));gap:28px}
+.cg-header.is-scrolled{height:56px;background:rgba(8,8,8,.97);border-color:rgba(255,255,255,.12)}
+.cg-header.is-scrolled .cg-header-inner{height:56px}
+.cg-brand{font-size:18px;font-weight:780;letter-spacing:-.06em;gap:9px}
+.cg-logo{width:28px;height:28px;border-radius:7px 3px 7px 3px;background:#8bd000;box-shadow:none}
+.cg-primary-nav{gap:26px}
+.cg-nav-links{gap:clamp(15px,2vw,27px)}
+.cg-nav-links a,.cg-login-link{font-size:12px}
+.cg-nav-links a::after{bottom:-20px}
+.cg-nav-actions{gap:19px}
+.cg-header .cg-button-compact{min-height:38px;padding:9px 15px;font-size:12px}
+.cg-button{transition:transform 150ms ease,background 150ms ease,border-color 150ms ease,color 150ms ease}
+.cg-button:hover{transform:translateY(-1px)}
+.cg-button:active{transform:translateY(0)}
+.cg-container{width:min(1360px,calc(100% - clamp(32px,6vw,96px)))}
+
+.auth-main{border-radius:0}
+.auth-visual-image,.auth-panel,.surface,.field-group input,.phone-field select{border-radius:4px}
+.auth-panel{background:#0d0d0d}
+.field-group input,.phone-field select{min-height:48px}
+.workspace-account .surface{border-radius:6px}
+.workspace-account .library-hero{border-radius:6px;min-height:200px}
+.workspace-account .game-card{border-radius:4px}
+.workspace-account .game-details{border-radius:4px}
+.workspace-account .package-pricing .pricing-plan{border-radius:3px}
+.workspace-account .button,
+.workspace-account .account-menu-items{border-radius:4px}
+.workspace-account .history-card{padding:20px}
+.workspace-account .cg-app-header{height:64px}
+.workspace-account .cg-app-header-inner{height:64px;width:min(1360px,calc(100% - 64px))}
+.workspace-account #app-nav{font-size:11px}
+.workspace-account .founding-badge{border-radius:3px;font-size:7px;letter-spacing:.08em}
+
+/* Authentication: form first, cinematic artwork second. */
+.auth-main{
+  width:min(1360px,calc(100% - 72px));
+  grid-template-columns:minmax(0,.92fr) minmax(0,1.08fr);
+  margin-block:18px 28px;
+  border-radius:6px;
+  background:#0b0b0b;
+  box-shadow:0 24px 70px rgba(0,0,0,.3);
+}
+.auth-panel{
+  order:1;
+  padding:clamp(30px,4.6vw,62px);
+  background:#0c0c0c;
+}
+.auth-visual{order:2;padding:15px;background:#080808}
+.auth-visual-image{min-height:420px;border-radius:3px}
+.auth-visual-image picture{display:block;width:100%;height:100%}
+.auth-visual-image img{filter:none}
+.auth-visual-shade{background:linear-gradient(0deg,rgba(5,5,5,.94),rgba(5,5,5,.05) 60%),linear-gradient(90deg,rgba(5,5,5,.35),transparent 54%)}
+.auth-player{border-radius:2px;background:rgba(7,7,7,.76)}
+.auth-quote{padding:22px 8px 5px}
+.auth-quote>p{font-size:clamp(24px,2.35vw,34px)}
+.auth-quote ul{color:#a8a8a8}
+.auth-heading h1{font-size:clamp(38px,3.7vw,52px)}
+.auth-form{gap:15px;padding-top:20px}
+.field-group>label,.label-row>label{font-size:10px}
+.field-group input,.phone-field select{height:46px;border-radius:4px;background:#080808}
+.password-rules span{color:#969696}
+.phone-field select{border-radius:4px}
+.password-toggle{border-radius:2px}
+.beta-note{border-radius:3px;background:#0b0d06}
+.beta-note h2{font-size:11px}
+.beta-note p{font-size:9px;color:#9c9c9c}
+.auth-submit{min-height:48px;border-radius:4px}
+.auth-switch{font-size:9px}
+.auth-trust span{color:#888}
+.auth-footer{width:min(1360px,calc(100% - 72px));padding-bottom:18px}
+
+.workspace-account .library-hero{
+  min-height:196px;
+  padding:clamp(24px,3.5vw,44px);
+  background:
+    linear-gradient(90deg,#080808 3%,rgba(8,8,8,.94) 31%,rgba(8,8,8,.18) 82%),
+    linear-gradient(0deg,rgba(8,8,8,.86),transparent 70%),
+    url('/static/art/cloudgaming-hero-natural.webp') center 52% / cover;
+}
+.workspace-account .library-hero h1{font-size:clamp(38px,5vw,62px)}
+.workspace-account .library-hero p{max-width:35ch;font-size:12px}
+.workspace-account .game-library-layout{grid-template-columns:minmax(0,1fr) minmax(300px,340px);gap:18px}
+.workspace-account .game-card{aspect-ratio:1.42;min-height:0;border-radius:3px;transition:transform 170ms ease,border-color 170ms ease,box-shadow 170ms ease}
+.workspace-account .game-card[data-app-id="2357570"]{--game-art:url('/static/art/library-2357570.jpg')}
+.workspace-account .game-card[data-app-id="578080"]{--game-art:url('/static/art/library-578080.jpg')}
+.workspace-account .game-card:hover{transform:translateY(-2px);border-color:rgba(255,255,255,.36)}
+.workspace-account .game-card strong{font-size:clamp(15px,1.7vw,23px)}
+.workspace-account .game-card-caption{inset:auto 14px 13px}
+.workspace-account .game-card-caption small{font-size:7px;color:#c5c5c5}
+.workspace-account .game-cards.is-loading,
+.workspace-account .game-cards.is-empty{display:grid;place-items:center;min-height:250px;border:1px solid rgba(255,255,255,.09);background:#0d0d0d;color:#a0a0a0;text-align:center}
+.workspace-account .game-cards.is-loading>p,
+.workspace-account .game-cards.is-empty>p{margin:0;max-width:38ch;font-size:12px;line-height:1.6}
+.workspace-account .game-cards.is-loading::before{content:"";position:absolute;width:90px;height:3px;margin-top:-54px;background:linear-gradient(90deg,#232323,#76b900,#232323);background-size:220% 100%;animation:library-loading 1.2s ease-in-out infinite}
+@keyframes library-loading{0%{background-position:100% 0}100%{background-position:-100% 0}}
+.workspace-account .game-details{position:sticky;top:82px;padding:22px;border-radius:4px;background:#111}
+.workspace-account .game-details h2{font-size:clamp(25px,2.6vw,34px)}
+.workspace-account .game-details .muted{font-size:10px}
+.workspace-account .game-primary-actions .button{min-height:44px}
+.workspace-account .account-loading{position:relative;overflow:hidden;min-height:150px;border-radius:4px;background:#111}
+.workspace-account .account-loading::before{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 15%,rgba(255,255,255,.045) 42%,transparent 68%);animation:skeleton-sweep 1.3s linear infinite}
+@keyframes skeleton-sweep{from{transform:translateX(-70%)}to{transform:translateX(70%)}}
+.workspace-account .package-pricing .founder-pack{border-radius:3px}
+.workspace-account .package-pricing .pricing-grid{gap:8px}
+.workspace-account .package-pricing .pricing-plan{min-height:230px;padding:18px;border-radius:2px}
+.workspace-account .package-pricing .pricing-amount{font-size:48px}
+.workspace-account .section-heading h1{font-size:clamp(32px,3.8vw,46px)}
+
+@media(max-width:1100px){
+  .cg-header{height:60px}
+  .cg-header-inner{height:60px;width:calc(100% - 48px)}
+  .cg-header.is-scrolled{height:56px}
+  .cg-header.is-scrolled .cg-header-inner{height:56px}
+  .cg-header .cg-primary-nav{top:calc(100% - 1px);left:20px;right:20px;background:#0e0e0e;backdrop-filter:none;box-shadow:0 20px 44px rgba(0,0,0,.5)}
+  .auth-main{grid-template-columns:1fr 1fr}
+  .workspace-account .game-library-layout{grid-template-columns:minmax(0,1fr) 300px}
+}
+
+@media(max-width:760px){
+  .cg-header,.cg-header-inner{height:58px}
+  .cg-header.is-scrolled,.cg-header.is-scrolled .cg-header-inner{height:52px}
+  .cg-header-inner{width:calc(100% - 32px)}
+  .cg-brand{font-size:16px}
+  .cg-logo{width:26px;height:26px}
+  .cg-menu-button{min-height:38px}
+  .auth-main{width:calc(100% - 24px);grid-template-columns:1fr;margin-block:8px 20px;border-radius:4px}
+  .auth-panel{order:1;padding:31px 18px 28px}
+  .auth-visual{display:none}
+  .auth-heading h1{font-size:36px}
+  .auth-header,.auth-footer{width:calc(100% - 28px)}
+  .auth-footer{padding-bottom:14px}
+  .workspace-account .cg-app-header{min-height:92px}
+  .workspace-account .cg-app-header-inner{min-height:92px;width:calc(100% - 28px)}
+  .workspace-account .shell{width:calc(100% - 28px);margin-top:16px}
+  .workspace-account .library-hero{min-height:168px;padding:22px}
+  .workspace-account .library-hero h1{font-size:38px}
+  .workspace-account .game-library-layout{grid-template-columns:1fr}
+  .workspace-account .game-details{position:static}
+  .workspace-account .game-card{aspect-ratio:1.5}
+  .workspace-account .package-pricing .pricing-grid{grid-template-columns:1fr 1fr;gap:6px!important}
+  .workspace-account .package-pricing .pricing-plan{min-height:215px;padding:13px}
+  .workspace-account .package-pricing .pricing-amount{font-size:40px}
+}
+
+@media(prefers-reduced-motion:reduce){
+  .workspace-account .account-loading::before{animation:none}
+  .workspace-account .game-cards.is-loading::before{animation:none}
+}

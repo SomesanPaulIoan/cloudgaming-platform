@@ -7,35 +7,28 @@
 <title>{{ 'Creează-ți contul' if signup else 'Bine ai revenit' }} · CloudGaming.ro</title>
 <meta name="description" content="{{ 'Creează un cont CloudGaming.ro pentru gaming direct din browser.' if signup else 'Intră în contul CloudGaming.ro.' }}">
 <link rel="icon" href="/static/art/cloudgaming-2027.png" type="image/png">
-<link rel="stylesheet" href="/static/storefront.css?v=2027-12-07-1">
-<script defer src="/static/storefront.js?v=2027-12-07-1"></script>
+<link rel="stylesheet" href="/static/cg-core-2027.min.css?v=2027-12-09-3">
+<link rel="stylesheet" href="/static/volcanic-auth.css?v=1">
+<script defer src="/static/storefront.min.js?v=shared-menu-1"></script>
 {% if turnstile_site_key %}<script src="https://challenges.cloudflare.com/turnstile/v0/api.js" async defer></script>{% endif %}
+{% include 'site-navigation-assets.html' %}
 </head>
 <body class="storefront auth-page" data-auth-page="{{ 'signup' if signup else 'login' }}">
 <a class="cg-skip" href="#content">Sari la conținut</a>
+{% from 'site-navigation.html' import site_header %}
+{{ site_header() }}
 <div class="auth-shell">
-  <header class="auth-header">
-    <a class="cg-brand" href="/" aria-label="CloudGaming.ro – pagina principală">
-      <span class="cg-logo" aria-hidden="true"><i></i></span>
-      <span>CloudGaming<span>.ro</span></span>
-    </a>
-    <a class="auth-back" href="/"><span aria-hidden="true">←</span> Pagina principală</a>
-  </header>
 
   <main id="content" class="auth-main">
     <section class="auth-visual" aria-label="CloudGaming.ro direct în browser">
       <div class="auth-visual-image">
-        <img src="/static/art/cloudgaming-hero.webp" alt="Scenă de joc redată pe CloudGaming.ro" width="1440" height="810">
-        <div class="auth-visual-shade"></div>
-        <div class="auth-player"><span><i></i>CloudGaming.ro</span><b>Player</b></div>
+        <picture>
+          <source media="(max-width: 760px)" srcset="/static/art/volcanic/browser-small.webp?v=2">
+          <img src="/static/art/volcanic/browser.webp?v=2" alt="Fereastră de browser cu o mașină sport la apus" width="807" height="432" loading="lazy">
+        </picture>
       </div>
       <div class="auth-quote">
-        <p>Jocurile tale preferate.<br>Pe laptopul pe care îl ai deja.</p>
-        <ul>
-          <li><span aria-hidden="true"></span>NVIDIA GeForce RTX</li>
-          <li><span aria-hidden="true"></span>Direct în browser</li>
-          <li><span aria-hidden="true"></span>Fără instalarea jocurilor</li>
-        </ul>
+        <p>Gaming ultra-performant.<br><strong>Direct în browser.</strong></p>
       </div>
     </section>
 
@@ -110,7 +103,7 @@
           <div>
             <h2>Acces anticipat la CloudGaming.ro</h2>
             <p>În această perioadă, oferim acces unui număr limitat de utilizatori pentru a testa experiența de gaming și a îmbunătăți platforma înainte de lansarea oficială.</p>
-            <p>După confirmarea adresei de email, contul tău va fi verificat și aprobat de un administrator.</p>
+            <p>După confirmarea adresei de email, contul tău va fi verificat și aprobat de un administrator. Vei primi un email când accesul este aprobat.</p>
             <p>Solicităm numărul de telefon pentru a te putea contacta în legătură cu experiența ta pe platformă și pentru a colecta feedback. Numărul nu va fi utilizat pentru comunicări de marketing fără acordul tău separat.</p>
             <p>Îți mulțumim că ne ajuți să construim o experiență de gaming cât mai bună!</p>
           </div>
