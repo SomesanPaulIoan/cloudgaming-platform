@@ -218,7 +218,7 @@ def run(workspace, media, virtio, virtio_hash, tpm, resume=False, qa_egress=Fals
             qemu = subprocess.Popen([*enter, *launcher, "qemu-system-x86_64",
                 "-name","pcg-v2-windows-installer","-machine","q35,accel=kvm,smm=on",
                 "-global","driver=cfi.pflash01,property=secure,value=on","-cpu",
-                "host" + (",hv-time=on,hv-vpindex=on,hv-synic=on,hv-stimer=on" if hyperv_clock else ""),
+                "host" + (",hv-time=on,hv-vpindex=on,hv-synic=on,hv-stimer=on,hv-ipi=on" if hyperv_clock else ""),
                 "-m","16384","-smp","8,sockets=1,cores=8,threads=1","-no-user-config","-nodefaults",
                 "-drive","if=pflash,format=raw,unit=0,readonly=on,file=/usr/share/OVMF/OVMF_CODE_4M.secboot.fd",
                 "-drive",f"if=pflash,format=raw,unit=1,file={vars_file}",
