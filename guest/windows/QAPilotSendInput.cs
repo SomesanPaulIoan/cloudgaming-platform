@@ -36,6 +36,7 @@ public static class QAPilotInput {
     [DllImport("user32.dll")] static extern bool ClientToScreen(IntPtr window, ref Point point);
     [DllImport("user32.dll")] static extern bool GetCursorPos(out Point point);
     [DllImport("user32.dll")] static extern bool SetCursorPos(int x, int y);
+    [DllImport("user32.dll")] static extern int GetSystemMetrics(int index);
     public static IntPtr[] VisibleWindows(int pid) {
         var result = new List<IntPtr>();
         EnumWindows((window, state) => { if (WindowVisible(window, pid)) result.Add(window); return true; }, IntPtr.Zero);
@@ -182,6 +183,18 @@ public static class QAPilotInput {
             || !ClientToScreen(window, ref origin)) return false;
         return SetCursorPos(origin.X + (int)((long)(rect.Right - 1) * x / 10000),
                             origin.Y + (int)((long)(rect.Bottom - 1) * y / 10000));
+    }
+    public static bool PointerAtDesktopPosition(int x, int y) {
+        int width = GetSystemMetrics(0);
+        int height = GetSystemMetrics(1);
+        if (x < 0 || x > 10000 || y < 0 || y > 10000 || width <= 0 || height <= 0)
+            return false;
+        return SetCursorPos((int)((long)(width - 1) * x / 10000),
+                            (int)((long)(height - 1) * y / 10000));
+    }
+    public static bool DesktopPointer(int dx, int dy) {
+        if (Math.Abs((long)dx) > 2400 || Math.Abs((long)dy) > 2400) return false;
+        return Pointer(dx, dy, 1); // MOUSEEVENTF_MOVE, raw relative delta
     }
     public static bool Wheel(int delta) {
         var input = PointerInput(0, 0, 0x0800);

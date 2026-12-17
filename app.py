@@ -26,7 +26,9 @@ import google_accounts
 import platform_config
 import turnstile
 import windows_customer_stream
+import windows_developer
 import windows_ipv4_proof
+import windows_turn
 import windows_games
 from staging_topology import RIG_SLOTS
 from inventory import sample
@@ -44,7 +46,7 @@ ACCOUNT_STATES = {"EMAIL_UNVERIFIED", "PENDING_APPROVAL", "APPROVED", "REJECTED"
 @app.context_processor
 def static_asset_versions():
     versions = {}
-    for name in ("gaming.js", "windows-player.js"):
+    for name in ("gaming.js", "windows-player.js", "developer-session.js", "developer-access.js"):
         path = Path(app.static_folder) / name
         key = name.replace(".", "_").replace("-", "_") + "_version"
         try:
@@ -81,6 +83,41 @@ def db():
 
 def digest(token):
     return hashlib.sha256(token.encode()).hexdigest()
+
+
+def developer_target():
+    """Return the configured developer GPU only for explicitly allowed admins."""
+    raw_accounts = os.environ.get("PCG_DEVELOPER_ACCOUNTS", "")
+    try:
+        accounts = {int(part) for part in raw_accounts.split(",") if part}
+    except ValueError:
+        accounts = set()
+    rig = os.environ.get("PCG_DEVELOPER_RIG", "")
+    gpu = os.environ.get("PCG_DEVELOPER_GPU", "")
+    if (not g.account or not g.account.get("admin")
+            or g.account.get("id") not in accounts
+            or not re.fullmatch(r"rig[1-4]", rig)
+            or not re.fullmatch(r"GPU-[0-9a-f-]{36}", gpu)):
+        abort(403, "Developer Full Access este disponibil doar administratorilor autorizați.")
+    return rig, gpu
+
+
+def developer_slot_heartbeat(conn, rig, gpu, busy):
+    # Developer slots never enter either commercial admission plane.
+    conn.execute("""INSERT INTO windows_catalog_slots(
+          rig,gpu,state,apps,detail,last_seen,policy)
+        VALUES (%s,%s,%s,'{}','Developer Full Access',clock_timestamp(),'DEVELOPER')
+        ON CONFLICT (rig,gpu) DO UPDATE SET state=excluded.state,
+          detail=excluded.detail,last_seen=excluded.last_seen,policy='DEVELOPER'""",
+        (rig, gpu, "busy" if busy else "idle"))
+    conn.execute("""INSERT INTO browser_rigs(rig,gpu,available,heartbeat,windows_catalog)
+        VALUES (%s,%s,false,clock_timestamp(),true)
+        ON CONFLICT (rig,gpu) DO UPDATE SET available=excluded.available,
+          heartbeat=excluded.heartbeat,windows_catalog=true""",
+        (rig, gpu))
+    conn.execute("""UPDATE browser_rigs
+        SET available=false,heartbeat=clock_timestamp(),windows_catalog=true
+        WHERE rig=%s AND gpu=%s""", (rig, gpu))
 
 
 def balance(conn, account):
@@ -1135,6 +1172,7 @@ def scheduling_options():
             row = conn.execute("SELECT model FROM gpu_inventory WHERE rig=%s AND gpu=%s", (rig, gpu)).fetchone()
             heartbeat = conn.execute("""SELECT 1 FROM windows_catalog_slots
                 WHERE rig=%s AND gpu=%s AND %s = ANY(apps) AND state='idle'
+                  AND policy='GAMING_AND_MINING'
                   AND last_seen>clock_timestamp()-interval '30 seconds'""",
                 (rig, gpu, game_id)).fetchone()
             if (not row or not heartbeat
@@ -1269,6 +1307,7 @@ def game_library():
                 (rig, gpu) for rig, gpu in windows_customer_stream.private_slots(g.account["id"], app_id)
                 if conn.execute("""SELECT 1 FROM windows_catalog_slots
                     WHERE rig=%s AND gpu=%s AND %s = ANY(apps) AND state='idle'
+                      AND policy='GAMING_AND_MINING'
                       AND last_seen>clock_timestamp()-interval '30 seconds'""",
                     (rig, gpu, app_id)).fetchone()
             ]
@@ -1396,6 +1435,7 @@ def rig_worker(rig):
         "advertise", "claim", "machine", "restore-seed", "startup-failure",
         "advance", "webrtc-ready", "websocket-ready", "state", "stop", "finalize", "seed", "commit-save",
         "pearl-window", "windows-save-grant", "windows-media", "windows-pending",
+        "developer-pending", "developer-media",
     }:
         abort(400, "Unknown worker operation")
     if action == "advance" and args[-1:] == ["READY"]:
@@ -1403,6 +1443,7 @@ def rig_worker(rig):
     windows_control = os.environ.get("PCG_WINDOWS_CONTROL_ORIGIN") == "1"
     if windows_control and action not in {
         "windows-pending", "windows-media", "windows-save-grant", "advance", "state", "stop", "finalize",
+        "developer-pending", "developer-media",
     }:
         abort(404)
     from scripts.browser_worker_db import perform_on_device
@@ -1417,7 +1458,8 @@ def rig_worker(rig):
             if not conn.execute("SELECT 1 FROM gpu_inventory WHERE rig=%s AND gpu=%s",
                                 (rig, gpu)).fetchone():
                 abort(404)
-            if windows_control and action not in {"windows-pending", "windows-media"} and (
+            if windows_control and action not in {
+                    "windows-pending", "windows-media", "developer-pending", "developer-media"} and (
                     not args or not conn.execute("""SELECT 1 FROM windows_customer_streams w
                         JOIN sessions s ON s.id=w.session_id
                         WHERE s.id=%s AND s.rig=%s AND s.gpu=%s""", (UUID(args[0]), rig, gpu)).fetchone()):
@@ -1454,6 +1496,26 @@ def rig_worker(rig):
                 result = windows_customer_stream.worker(conn, rig, gpu, args[0], media_request)
                 if result is None:
                     abort(409, "Windows lease is inactive or changed")
+                response = jsonify(result)
+                response.headers["Cache-Control"] = "no-store"
+                return response
+            elif action == "developer-pending":
+                if args:
+                    abort(400, "Invalid developer discovery request")
+                result = windows_developer.pending(conn, rig=rig, gpu=gpu)
+                developer_slot_heartbeat(conn, rig, gpu, busy=result is not None)
+                response = jsonify(result)
+                response.headers["Cache-Control"] = "no-store"
+                return response
+            elif action == "developer-media":
+                developer_request = payload.get("developer")
+                if len(args) != 1 or not isinstance(developer_request, dict):
+                    abort(400, "Invalid developer media request")
+                result = windows_developer.worker(
+                    conn, rig=rig, gpu=gpu, lease=args[0], payload=developer_request)
+                developer_slot_heartbeat(conn, rig, gpu, busy=True)
+                if result is None:
+                    abort(409, "Developer machine lease is inactive or changed")
                 response = jsonify(result)
                 response.headers["Cache-Control"] = "no-store"
                 return response
@@ -1742,6 +1804,7 @@ def start_private_windows(data, slots, requested_rig, requested_gpu, model):
             if (inventory and (not model or scheduling.gpu_family(inventory["model"]) == model)
                     and conn.execute("""SELECT 1 FROM windows_catalog_slots
                         WHERE rig=%s AND gpu=%s AND %s = ANY(apps) AND state='idle'
+                          AND policy='GAMING_AND_MINING'
                           AND last_seen>clock_timestamp()-interval '30 seconds'""",
                         (candidate_rig, candidate, app_id)).fetchone()
                     and scheduling.session_slot_free(conn, account, candidate_rig,
@@ -2059,6 +2122,163 @@ def stop(session_id):
             settle(conn,session_id,"COMPLETED",cleanup_confirmed=True)
         conn.execute("DELETE FROM browser_grants WHERE session_id=%s", (session_id,))
     return {"ok": True}
+
+
+@app.get("/api/admin/developer")
+def developer_status():
+    rig, gpu = developer_target()
+    with db() as conn:
+        machine = windows_developer.public(
+            conn, rig=rig, gpu=gpu, account=g.account["id"])
+    response = jsonify(configured=True, rig=rig, gpu=gpu, machine=machine)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.post("/api/admin/developer/start")
+def developer_start():
+    rig, gpu = developer_target()
+    with db() as conn:
+        if scheduling.enabled():
+            scheduling.lock(conn)
+        try:
+            row = windows_developer.start(
+                conn, rig=rig, gpu=gpu, account=g.account["id"])
+        except LookupError as error:
+            abort(403, str(error))
+        except RuntimeError as error:
+            abort(409, str(error))
+    response = jsonify(machine=windows_developer.serialize(row))
+    response.headers["Cache-Control"] = "no-store"
+    return response, 202
+
+
+@app.post("/api/admin/developer/stop")
+def developer_stop():
+    rig, gpu = developer_target()
+    with db() as conn:
+        row = windows_developer.stop(
+            conn, rig=rig, gpu=gpu, account=g.account["id"])
+    response = jsonify(machine=windows_developer.serialize(row))
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.post("/api/admin/developer/restart")
+def developer_restart():
+    rig, gpu = developer_target()
+    with db() as conn:
+        try:
+            row = windows_developer.restart(
+                conn, rig=rig, gpu=gpu, account=g.account["id"])
+        except LookupError as error:
+            abort(404, str(error))
+        except RuntimeError as error:
+            abort(409, str(error))
+    response = jsonify(machine=windows_developer.serialize(row))
+    response.headers["Cache-Control"] = "no-store"
+    return response, 202
+
+
+@app.post("/api/admin/developer/prepare")
+def developer_prepare():
+    rig, gpu = developer_target()
+    data = body()
+    try:
+        request_id = UUID(data.get("request_id", ""))
+    except (ValueError, TypeError, AttributeError):
+        abort(400, "Identificatorul de conectare este invalid.")
+    peer = None
+    if request.remote_addr in ("127.0.0.1", "::1"):
+        peer = windows_customer_stream.public_peer(
+            request.headers.get("X-PCG-Gateway-Peer"))
+    proof = data.get("windows_ipv4_proof")
+    if peer is None and proof is not None:
+        login = request.cookies.get(login_cookie(), "")
+        peer = windows_ipv4_proof.verify(proof, login, request_id)
+    if peer is None:
+        login = request.cookies.get(login_cookie(), "")
+        challenge = windows_ipv4_proof.challenge(login, request_id) if (
+            login and os.environ.get("APP_ORIGIN") == windows_ipv4_proof.ORIGIN) else None
+        response = jsonify(
+            error="Nu am putut confirma adresa IPv4 publică pentru conexiunea UDP directă.",
+            ipv4_challenge=challenge,
+        )
+        response.headers["Cache-Control"] = "no-store"
+        return response, 409
+    with db() as conn:
+        row = windows_developer.read(
+            conn, rig=rig, gpu=gpu, account=g.account["id"])
+        if row is None:
+            abort(404, "Mașina virtuală nu a fost pornită.")
+        try:
+            updated = windows_developer.prepare_browser(
+                conn, machine_id=row["id"], account=g.account["id"], peer=peer)
+        except RuntimeError as error:
+            abort(409, str(error))
+    response = jsonify(machine=windows_developer.serialize(updated), peer=peer)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.route("/api/admin/developer/signal", methods=["GET", "POST"])
+def developer_signal():
+    rig, gpu = developer_target()
+    request.max_content_length = 72 * 1024
+    submit = body() if request.method == "POST" else None
+    try:
+        with db() as conn:
+            row = windows_developer.read(
+                conn, rig=rig, gpu=gpu, account=g.account["id"])
+            if row is None:
+                abort(404, "Mașina virtuală nu a fost pornită.")
+            result = windows_developer.browser(
+                conn, machine_id=row["id"], account=g.account["id"], submit=submit)
+            machine_id = row["id"]
+    except LookupError:
+        abort(404)
+    except ValueError:
+        abort(400, "Semnalizare media invalidă.")
+    if result is None:
+        abort(409, "Desktopul Windows nu este încă pregătit.")
+    if request.method == "POST":
+        return "", 204
+    result["ice_servers"] = windows_turn.ice_servers(
+        machine_id, lan=result["lan"], turn=False)
+    response = jsonify(result)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.post("/api/admin/developer/metrics")
+def developer_metrics():
+    rig, gpu = developer_target()
+    data = body()
+    with db() as conn:
+        row = windows_developer.read(
+            conn, rig=rig, gpu=gpu, account=g.account["id"])
+        if row is None:
+            abort(404, "Mașina virtuală nu există.")
+        try:
+            result = windows_developer.store_metrics(
+                conn, machine_id=row["id"], account=g.account["id"],
+                metrics=data.get("metrics"))
+        except ValueError as error:
+            abort(400, str(error))
+    response = jsonify(result)
+    response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@app.get("/admin/developer/desktop")
+def developer_desktop():
+    developer_target()
+    response = app.make_response(render_template(
+        "developer-session.html",
+        developer_desktop=True,
+    ))
+    response.headers["Cache-Control"] = "no-store"
+    return response
 
 
 

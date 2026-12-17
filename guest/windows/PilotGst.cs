@@ -17,6 +17,7 @@ public sealed class PilotGst : IDisposable
     const string GstApp = "gstapp-1.0-0.dll";
     const string MotionLabel = "cg-pilot-motion";
     const string ControlLabel = "cg-pilot-control";
+    const string TelemetryLabel = "cg-pilot-telemetry";
     const CallingConvention C = CallingConvention.Cdecl;
     const double ProofLifetimeMs = 300;
     const double ProofIntervalMs = 65;
@@ -106,6 +107,19 @@ public sealed class PilotGst : IDisposable
     [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_element_factory_make(string name, string instance);
     [DllImport("kernel32.dll")] static extern bool GetProcessTimes(
         IntPtr process, out long created, out long exited, out long kernel, out long user);
+    [DllImport("kernel32.dll")] static extern bool GetSystemTimes(
+        out long idle, out long kernel, out long user);
+    [StructLayout(LayoutKind.Sequential)]
+    struct NvmlUtilization { public uint Gpu; public uint Memory; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct NvmlMemory { public ulong Total; public ulong Free; public ulong Used; }
+    [DllImport("nvml.dll")] static extern int nvmlInit_v2();
+    [DllImport("nvml.dll")] static extern int nvmlDeviceGetHandleByIndex_v2(
+        uint index, out IntPtr device);
+    [DllImport("nvml.dll")] static extern int nvmlDeviceGetUtilizationRates(
+        IntPtr device, out NvmlUtilization utilization);
+    [DllImport("nvml.dll")] static extern int nvmlDeviceGetMemoryInfo(
+        IntPtr device, out NvmlMemory memory);
     [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_pad_get_current_caps(IntPtr pad);
     [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_caps_from_string(string caps);
     [DllImport(Gst, CallingConvention=C)] static extern IntPtr gst_event_new_stream_start(string streamId);
@@ -200,8 +214,10 @@ public sealed class PilotGst : IDisposable
     IntPtr encodedQueue;
     IntPtr videoEncoder, gccEstimator;
     uint directVideoSsrc;
+    uint directAudioSsrc;
     bool followGcc;
     int requestedVideoKbps;
+    int minimumAdaptiveKbps = 1000;
     long lastRateSample;
     long packetizerBytes, pacerBytes, pacerInputBytes;
     readonly long[] pacerPayloadTypeBytes = new long[128];
@@ -213,6 +229,25 @@ public sealed class PilotGst : IDisposable
     readonly object mailbox = new object();
     readonly AutoResetEvent inputReady = new AutoResetEvent(false);
     bool disposing;
+    volatile bool telemetryRequested;
+    volatile bool telemetryOpen;
+    IntPtr telemetryChannel;
+    readonly object metricsLock = new object();
+    readonly Dictionary<long, double> captureTimesByPts = new Dictionary<long, double>();
+    readonly Queue<KeyValuePair<long, double>> captureOrder =
+        new Queue<KeyValuePair<long, double>>();
+    readonly Queue<double> encodeStarts = new Queue<double>();
+    readonly Queue<double> encodeEnds = new Queue<double>();
+    readonly List<double> captureLatencies = new List<double>();
+    readonly List<double> encodeLatencies = new List<double>();
+    readonly List<double> packetizeLatencies = new List<double>();
+    long captureCount, encodeCount, lastMetricCapture, lastMetricEncode;
+    long lastMetricsAt, lastMetricPacketBytes;
+    double captureFps, encodeFps, videoBitrateKbps;
+    long lastCpuIdle, lastCpuKernel, lastCpuUser;
+    bool cpuSampleReady;
+    bool nvmlTried, nvmlReady;
+    IntPtr nvmlDevice;
     readonly Queue<KeyValuePair<string, long>> proofs = new Queue<KeyValuePair<string, long>>();
     readonly Queue<Packet> controlUpdates = new Queue<Packet>();
     long lastProof;
@@ -319,11 +354,20 @@ public sealed class PilotGst : IDisposable
                       int requestedFecPercent, int videoKbps, int playoutDelayMs,
                       bool separateAudio)
     {
+        Start(description, privateEndpoint, unsyncedVideo, lan, requestedFecPercent,
+              videoKbps, playoutDelayMs, separateAudio, false);
+    }
+
+    public void Start(string description, string privateEndpoint, bool unsyncedVideo, bool lan,
+                      int requestedFecPercent, int videoKbps, int playoutDelayMs,
+                      bool separateAudio, bool telemetry)
+    {
         if (playoutDelayMs != 0 && playoutDelayMs != 10 &&
                 playoutDelayMs != 20 && playoutDelayMs != 30)
             throw new InvalidOperationException("Unsupported RTP playout-delay limit.");
         playoutMaxMs = playoutDelayMs;
         separateAudioSync = separateAudio;
+        telemetryRequested = telemetry;
         endpoint = privateEndpoint;
         fecPercent = requestedFecPercent;
         gst_init(IntPtr.Zero, IntPtr.Zero);
@@ -407,8 +451,20 @@ public sealed class PilotGst : IDisposable
             directPacer = gst_element_factory_make("rtpgccbwe", "rtpgccbwe_direct");
             if (directPacer == IntPtr.Zero)
                 throw new InvalidOperationException("GCC is required for the direct sender.");
-            SetIntProperty(directPacer, "min-bitrate", 1000, IntPtr.Zero);
             int pacedKbps = requestedVideoKbps > 0 ? requestedVideoKbps : 5000;
+            // A sparse static desktop gives GCC too little traffic to measure
+            // the path and previously collapsed the 1440p encoder to a few
+            // Mbps. Keep a quality floor, while leaving headroom up to the
+            // requested rate for adaptation. The pacer ceiling includes RTP
+            // and recovery overhead.
+            minimumAdaptiveKbps = Math.Max(
+                requestedVideoKbps >= 8000 ? 8000 : 1000,
+                requestedVideoKbps > 0 ? requestedVideoKbps / 2 : 1000);
+            if (requestedVideoKbps > 0)
+                minimumAdaptiveKbps = Math.Min(requestedVideoKbps, minimumAdaptiveKbps);
+            SetIntProperty(
+                directPacer, "min-bitrate",
+                Math.Max(1000000, minimumAdaptiveKbps * 1250), IntPtr.Zero);
             // Start at the nominal CBR rate: pacing below the encode rate
             // forces a standing backlog in front of webrtcbin until GCC ramps.
             SetIntProperty(directPacer, "estimated-bitrate", Math.Max(1000000, pacedKbps * 1000), IntPtr.Zero);
@@ -450,6 +506,9 @@ public sealed class PilotGst : IDisposable
             {
                 try
                 {
+                    directAudioSsrc = (uint)(Guid.NewGuid().GetHashCode() & 0x7fffffff);
+                    if (directAudioSsrc == 0) directAudioSsrc = 1;
+                    SetUIntProperty(audioPay, "ssrc", directAudioSsrc, IntPtr.Zero);
                     if (separateAudioSync)
                     {
                         IntPtr audioPad = gst_element_get_static_pad(peer, "sink_1");
@@ -643,7 +702,8 @@ public sealed class PilotGst : IDisposable
 
     string DirectAudioCaps()
     {
-        string caps = "application/x-rtp,media=audio,encoding-name=OPUS,clock-rate=48000,payload=111";
+        string caps = "application/x-rtp,media=audio,encoding-name=OPUS,clock-rate=48000,payload=111," +
+            "ssrc=(uint)" + directAudioSsrc;
         caps += ",extmap-1=(string)" + TwccUri;
         if (playoutMaxMs > 0)
             caps += ",extmap-3=(string)" + PlayoutUri;
@@ -813,6 +873,8 @@ public sealed class PilotGst : IDisposable
             }
             channel = CreateChannel(webrtc, MotionLabel, "options, ordered=(boolean)false, max-packet-lifetime=(int)75");
             controlChannel = CreateChannel(webrtc, ControlLabel, "options, ordered=(boolean)true");
+            if (telemetryRequested)
+                telemetryChannel = CreateChannel(webrtc, TelemetryLabel, "options, ordered=(boolean)true");
         }
         catch (Exception) { Console.Error.WriteLine("Pilot data channel could not be initialized."); }
     }
@@ -988,6 +1050,11 @@ public sealed class PilotGst : IDisposable
 
     void CloseChannel(IntPtr sender, IntPtr user)
     {
+        if (sender == telemetryChannel)
+        {
+            telemetryOpen = false;
+            return;
+        }
         lock (mailbox)
         {
             channelOpen = false;
@@ -1004,7 +1071,8 @@ public sealed class PilotGst : IDisposable
     {
         if (sender == channel) channelOpen = true;
         if (sender == controlChannel) controlOpen = true;
-        channelOpened = true;
+        if (sender == telemetryChannel) telemetryOpen = true;
+        if (sender == channel || sender == controlChannel) channelOpened = true;
     }
 
     public bool ControlOpen { get { return controlOpen; } }
@@ -1084,10 +1152,18 @@ public sealed class PilotGst : IDisposable
         GetUIntProperty(videoEncoder, "bitrate", out current, IntPtr.Zero);
         if (followGcc && estimate > 0 && limit > 0)
         {
-            int target = Math.Max(1, (int)(Math.Min(estimate, limit) / 1250));
-            if (target < current * 0.95 || target > current * 1.1)
+            int target = (int)(Math.Min(estimate, limit) / 1250);
+            target = Math.Max(minimumAdaptiveKbps, target);
+            if (requestedVideoKbps > 0)
+                target = Math.Min(requestedVideoKbps, target);
+            int next = (int)current;
+            if (target < current * 0.95)
+                next = Math.Max(target, (int)(current * 0.85));
+            else if (target > current * 1.10)
+                next = Math.Min(target, (int)(current * 1.15));
+            if (next != current)
             {
-                SetIntProperty(videoEncoder, "bitrate", target, IntPtr.Zero);
+                SetIntProperty(videoEncoder, "bitrate", next, IntPtr.Zero);
                 GetUIntProperty(videoEncoder, "bitrate", out current, IntPtr.Zero);
             }
         }
@@ -1206,12 +1282,109 @@ public sealed class PilotGst : IDisposable
                     RecordFrame(string.Format(CultureInfo.InvariantCulture,
                         "PILOT_FRAME {0:F3} trace_encoded_queue_level {1}", at, level));
                 }
+                TrackTiming(stage, at, message);
                 string record = string.Format(CultureInfo.InvariantCulture, "PILOT_FRAME {0:F3} {1} {2}", at, stage, message);
                 RecordFrame(record);
             }
             finally { if (name != IntPtr.Zero) g_free(name); }
         }
         finally { g_free(value); }
+    }
+
+    static void AppendTiming(List<double> samples, double value)
+    {
+        if (double.IsNaN(value) || double.IsInfinity(value) || value < 0 || value > 2000) return;
+        samples.Add(value);
+        if (samples.Count > 600) samples.RemoveAt(0);
+    }
+
+    static bool TryTracePts(string message, out long pts)
+    {
+        pts = 0;
+        const string marker = "pts: ";
+        int start = message.IndexOf(marker, StringComparison.Ordinal);
+        if (start < 0) return false;
+        start += marker.Length;
+        int firstColon = message.IndexOf(':', start);
+        if (firstColon < 0) return false;
+        int secondColon = message.IndexOf(':', firstColon + 1);
+        if (secondColon < 0) return false;
+        int dot = message.IndexOf('.', secondColon + 1);
+        if (dot < 0) return false;
+        long hours, minutes;
+        if (!long.TryParse(message.Substring(start, firstColon - start),
+                NumberStyles.None, CultureInfo.InvariantCulture, out hours) ||
+            !long.TryParse(message.Substring(firstColon + 1, secondColon - firstColon - 1),
+                NumberStyles.None, CultureInfo.InvariantCulture, out minutes))
+            return false;
+        int wholeStart = secondColon + 1;
+        int wholeEnd = wholeStart;
+        while (wholeEnd < dot && message[wholeEnd] >= '0' && message[wholeEnd] <= '9')
+            wholeEnd++;
+        int fractionEnd = dot + 1;
+        while (fractionEnd < message.Length && message[fractionEnd] >= '0' && message[fractionEnd] <= '9')
+            fractionEnd++;
+        if (wholeEnd != dot || fractionEnd == dot + 1) return false;
+        long seconds = long.Parse(message.Substring(wholeStart, dot - wholeStart),
+            NumberStyles.None, CultureInfo.InvariantCulture);
+        string fraction = message.Substring(dot + 1, fractionEnd - dot - 1);
+        if (fraction.Length > 9) fraction = fraction.Substring(0, 9);
+        fraction = fraction.PadRight(9, '0');
+        long nanoseconds = long.Parse(fraction, NumberStyles.None, CultureInfo.InvariantCulture);
+        pts = checked(((hours * 60 + minutes) * 60 + seconds) * 1000000000L + nanoseconds);
+        return true;
+    }
+
+    void TrackTiming(string stage, double at, string message)
+    {
+        lock (metricsLock)
+        {
+            if (stage == "trace_selected")
+            {
+                captureCount++;
+                long pts;
+                if (TryTracePts(message, out pts))
+                {
+                    captureTimesByPts[pts] = at;
+                    captureOrder.Enqueue(new KeyValuePair<long, double>(pts, at));
+                    while (captureOrder.Count > 256)
+                    {
+                        KeyValuePair<long, double> old = captureOrder.Dequeue();
+                        double recorded;
+                        if (captureTimesByPts.TryGetValue(old.Key, out recorded) &&
+                                Math.Abs(recorded - old.Value) < 0.0001)
+                            captureTimesByPts.Remove(old.Key);
+                    }
+                }
+            }
+            else if (stage == "trace_encode_in")
+            {
+                long pts;
+                if (TryTracePts(message, out pts))
+                {
+                    double capturedAt;
+                    if (captureTimesByPts.TryGetValue(pts, out capturedAt))
+                    {
+                        AppendTiming(captureLatencies, at - capturedAt);
+                        captureTimesByPts.Remove(pts);
+                    }
+                }
+                encodeStarts.Enqueue(at);
+                while (encodeStarts.Count > 64) encodeStarts.Dequeue();
+            }
+            else if (stage == "trace_encode_out")
+            {
+                encodeCount++;
+                if (encodeStarts.Count > 0)
+                    AppendTiming(encodeLatencies, at - encodeStarts.Dequeue());
+                encodeEnds.Enqueue(at);
+                while (encodeEnds.Count > 64) encodeEnds.Dequeue();
+            }
+            else if (stage == "trace_parse_out" && encodeEnds.Count > 0)
+            {
+                AppendTiming(packetizeLatencies, at - encodeEnds.Dequeue());
+            }
+        }
     }
 
     void AttachWhipClock(IntPtr identity)
@@ -1489,6 +1662,153 @@ public sealed class PilotGst : IDisposable
         finally { gst_mini_object_unref(message); }
     }
 
+    static double Percentile(List<double> values, double quantile)
+    {
+        if (values.Count == 0) return 0;
+        double[] sorted = values.ToArray();
+        Array.Sort(sorted);
+        int index = (int)Math.Ceiling(sorted.Length * quantile) - 1;
+        if (index < 0) index = 0;
+        if (index >= sorted.Length) index = sorted.Length - 1;
+        return sorted[index];
+    }
+
+    static string PercentileJson(List<double> values)
+    {
+        if (values.Count == 0) return "null";
+        return string.Format(CultureInfo.InvariantCulture,
+            "{{\"p50\":{0:F3},\"p95\":{1:F3},\"p99\":{2:F3},\"samples\":{3}}}",
+            Percentile(values, 0.50), Percentile(values, 0.95),
+            Percentile(values, 0.99), values.Count);
+    }
+
+    void ReadGpuMetrics(out uint utilization, out ulong used, out ulong total)
+    {
+        utilization = 0;
+        used = 0;
+        total = 0;
+        if (!nvmlTried)
+        {
+            nvmlTried = true;
+            try
+            {
+                nvmlReady = nvmlInit_v2() == 0 &&
+                    nvmlDeviceGetHandleByIndex_v2(0, out nvmlDevice) == 0;
+            }
+            catch (DllNotFoundException) { nvmlReady = false; }
+            catch (EntryPointNotFoundException) { nvmlReady = false; }
+        }
+        if (!nvmlReady) return;
+        try
+        {
+            NvmlUtilization rates;
+            if (nvmlDeviceGetUtilizationRates(nvmlDevice, out rates) == 0)
+                utilization = rates.Gpu;
+            NvmlMemory memory;
+            if (nvmlDeviceGetMemoryInfo(nvmlDevice, out memory) == 0)
+            {
+                used = memory.Used;
+                total = memory.Total;
+            }
+        }
+        catch (DllNotFoundException) { nvmlReady = false; }
+        catch (EntryPointNotFoundException) { nvmlReady = false; }
+    }
+
+    double ReadCpuUtilization()
+    {
+        long idle, kernel, user;
+        if (!GetSystemTimes(out idle, out kernel, out user)) return 0;
+        double result = 0;
+        if (cpuSampleReady)
+        {
+            long idleDelta = idle - lastCpuIdle;
+            long kernelDelta = kernel - lastCpuKernel;
+            long userDelta = user - lastCpuUser;
+            long total = kernelDelta + userDelta;
+            if (total > 0)
+                result = Math.Max(0, Math.Min(100, 100.0 * (total - idleDelta) / total));
+        }
+        lastCpuIdle = idle;
+        lastCpuKernel = kernel;
+        lastCpuUser = user;
+        cpuSampleReady = true;
+        return result;
+    }
+
+    public void PublishTelemetry()
+    {
+        if (!telemetryRequested || !telemetryOpen || telemetryChannel == IntPtr.Zero) return;
+        long now = Stopwatch.GetTimestamp();
+        string capture;
+        string encoding;
+        string packetize;
+        double captureValue, encodeValue, bitrateValue;
+        lock (metricsLock)
+        {
+            if (lastMetricsAt > 0)
+            {
+                double elapsed = Milliseconds(now - lastMetricsAt);
+                if (elapsed >= 250)
+                {
+                    double seconds = elapsed / 1000.0;
+                    captureFps = (captureCount - lastMetricCapture) / seconds;
+                    encodeFps = (encodeCount - lastMetricEncode) / seconds;
+                    long bytes = Interlocked.Read(ref packetizerBytes);
+                    videoBitrateKbps = Math.Max(0, (bytes - lastMetricPacketBytes) * 8.0 / seconds / 1000.0);
+                    lastMetricCapture = captureCount;
+                    lastMetricEncode = encodeCount;
+                    lastMetricPacketBytes = bytes;
+                    lastMetricsAt = now;
+                }
+            }
+            else
+            {
+                lastMetricCapture = captureCount;
+                lastMetricEncode = encodeCount;
+                lastMetricPacketBytes = Interlocked.Read(ref packetizerBytes);
+                lastMetricsAt = now;
+            }
+            capture = PercentileJson(captureLatencies);
+            encoding = PercentileJson(encodeLatencies);
+            packetize = PercentileJson(packetizeLatencies);
+            captureValue = captureFps;
+            encodeValue = encodeFps;
+            bitrateValue = videoBitrateKbps;
+        }
+        uint gpuUtil, encoderTarget = 0, gccEstimate = 0, gccMax = 0;
+        ulong vramUsed, vramTotal;
+        ReadGpuMetrics(out gpuUtil, out vramUsed, out vramTotal);
+        IntPtr estimator = Volatile.Read(ref gccEstimator);
+        if (estimator != IntPtr.Zero)
+        {
+            GetUIntProperty(estimator, "estimated-bitrate", out gccEstimate, IntPtr.Zero);
+            GetUIntProperty(estimator, "max-bitrate", out gccMax, IntPtr.Zero);
+        }
+        IntPtr encoder = Volatile.Read(ref videoEncoder);
+        if (encoder != IntPtr.Zero)
+            GetUIntProperty(encoder, "bitrate", out encoderTarget, IntPtr.Zero);
+        double cpu = ReadCpuUtilization();
+        var json = new StringBuilder(512);
+        json.Append("{\"source\":\"windows_guest_measured\"");
+        json.AppendFormat(CultureInfo.InvariantCulture, ",\"at_ms\":{0:F3}", Milliseconds(now));
+        json.AppendFormat(CultureInfo.InvariantCulture, ",\"capture_fps\":{0:F2}", captureValue);
+        json.AppendFormat(CultureInfo.InvariantCulture, ",\"encode_fps\":{0:F2}", encodeValue);
+        json.Append(",\"capture_pipeline_ms\":").Append(capture);
+        json.Append(",\"encoding_ms\":").Append(encoding);
+        json.Append(",\"packetize_ms\":").Append(packetize);
+        json.AppendFormat(CultureInfo.InvariantCulture, ",\"video_bitrate_kbps\":{0:F2}", bitrateValue);
+        json.AppendFormat(CultureInfo.InvariantCulture, ",\"gcc_estimate_kbps\":{0:F1}", gccEstimate / 1000.0);
+        json.AppendFormat(CultureInfo.InvariantCulture, ",\"gcc_max_kbps\":{0:F1}", gccMax / 1000.0);
+        json.AppendFormat(CultureInfo.InvariantCulture, ",\"encoder_target_kbps\":{0}", encoderTarget);
+        json.AppendFormat(CultureInfo.InvariantCulture, ",\"gpu_util_pct\":{0}", gpuUtil);
+        json.AppendFormat(CultureInfo.InvariantCulture, ",\"vram_used_mb\":{0:F0}", vramUsed / 1048576.0);
+        json.AppendFormat(CultureInfo.InvariantCulture, ",\"vram_total_mb\":{0:F0}", vramTotal / 1048576.0);
+        json.AppendFormat(CultureInfo.InvariantCulture, ",\"cpu_util_pct\":{0:F1}", cpu);
+        json.Append('}');
+        gst_webrtc_data_channel_send_string(telemetryChannel, json.ToString());
+    }
+
     public void Dispose()
     {
         lock (mailbox)
@@ -1501,6 +1821,7 @@ public sealed class PilotGst : IDisposable
         gst_element_set_state(pipeline, 1); // GST_STATE_NULL
         if (channel != IntPtr.Zero) g_object_unref(channel);
         if (controlChannel != IntPtr.Zero) g_object_unref(controlChannel);
+        if (telemetryChannel != IntPtr.Zero) g_object_unref(telemetryChannel);
         if (bus != IntPtr.Zero) g_object_unref(bus);
         if (encodedQueue != IntPtr.Zero) g_object_unref(encodedQueue);
         if (gccEstimator != IntPtr.Zero) g_object_unref(gccEstimator);

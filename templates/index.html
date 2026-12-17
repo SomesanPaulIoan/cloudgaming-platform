@@ -12,8 +12,10 @@
 <link rel="stylesheet" href="/static/pricing.css?v=1">
 <link rel="stylesheet" href="/static/storefront.css?v=2027-12-07-1">
 <link rel="stylesheet" href="/static/dashboard-2027.css?v=2027-12-07-1">
+<link rel="stylesheet" href="/static/developer-admin.css?v=1">
 <script defer src="/static/session-state.js"></script>
 <script defer src="/static/main.js?v=all-rigs-1"></script>
+<script defer src="/static/developer-access.js?v=1"></script>
 {% if commercial_payments or commercial_sms or commercial_admin %}<script defer src="/static/commerce.js?v=invoice-tab-1"></script>{% endif %}
 <link rel="stylesheet" href="/static/footer.css?v=2">
 </head>
@@ -232,6 +234,26 @@
     </section>
     <section id="administrare" data-panel hidden>
       <div class="section-heading"><div><p class="eyebrow">Controlul platformei</p><h1>Administrare</h1></div></div>
+      <section class="surface developer-admin" id="developer-access" aria-labelledby="developer-admin-title" hidden>
+        <header class="developer-admin-header">
+          <div><p class="eyebrow">Validare infrastructură</p><h2 id="developer-admin-title">Developer Full Access</h2><p class="muted">Pornește o mașină virtuală Windows dedicată, cu desktop complet și drepturi de administrator, folosind același pipeline WebRTC, NVENC și UDP direct ca platforma comercială. Fără rezervare, fără debit și fără așteptare după Steam, Rockstar sau joc.</p></div>
+          <span class="developer-admin-state" id="developer-admin-state" data-state="STOPPED" role="status">Verificăm…</span>
+        </header>
+        <div class="developer-admin-device">
+          <div><strong>Windows 11 Pro · RTX 4090 · Rig 2</strong><small id="developer-admin-gpu">VM dedicată pe slotul Developer; nu este oferită sesiunilor comerciale.</small></div>
+          <code>1920×1080 · 60 Hz · H.264 NVENC · WebRTC UDP</code>
+        </div>
+        <div class="developer-admin-actions" role="group" aria-label="Control Developer Full Access">
+          <button class="button button-primary" id="developer-admin-start" type="button">Start Virtual Machine</button>
+          <a class="button button-primary" id="developer-admin-connect" href="/admin/developer/desktop" aria-disabled="true">Connect to Desktop</a>
+          <button class="button button-quiet" id="developer-admin-reconnect" type="button" disabled>Reconnect</button>
+          <button class="button button-quiet" id="developer-admin-restart" type="button" disabled>Restart Virtual Machine</button>
+          <button class="button button-quiet developer-stop" id="developer-admin-stop" type="button" disabled>Stop Virtual Machine</button>
+          <a class="button button-quiet" id="developer-admin-stats" href="/admin/developer/desktop?overlay=1" aria-disabled="true">Performance Statistics</a>
+        </div>
+        <p class="developer-admin-message" id="developer-admin-message" role="status"></p>
+        <div class="developer-admin-summary" id="developer-admin-summary" aria-label="Ultimele statistici de performanță"></div>
+      </section>
       <div class="workspace-admin-pilot">
         <button class="button button-quiet" id="rig3-webrtc-play" type="button" hidden>Testează WebRTC · RTX 5080</button>
         <span class="muted" id="rig3-webrtc-feedback" role="status"></span>

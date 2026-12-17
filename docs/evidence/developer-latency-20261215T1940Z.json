@@ -1,0 +1,93 @@
+{
+  "at": "2026-12-15T19:40:03Z",
+  "profile": {
+    "capture": "WGC 2560x1440@60, D3D11 downscale",
+    "video": "1920x1080 H.264, Media Foundation hardware MFT on NVENC",
+    "encoder": "low-latency=true, CBR 12000 kbps, GOP 60",
+    "audio": "Opus 128 kbps, 10 ms frames",
+    "transport": "WebRTC direct UDP",
+    "playout_max_ms": 20
+  },
+  "hardware_encoder": {
+    "source": "nvidia-smi in Windows guest",
+    "session_count": 1,
+    "average_fps": 60,
+    "average_latency_us": 2874,
+    "utilization_percent": 10
+  },
+  "measured": {
+    "capture_fps": {"p50": 59.88, "p95": 63.88},
+    "decode_fps": {"p50": 59.8, "p95": 61.33},
+    "capture_pipeline_ms": {"p50": 0.24, "p95": 0.25},
+    "encoding_ms": {"p50": 4.97, "p95": 5.02},
+    "decode_ms": {"p50": 1.79, "p95": 2.43},
+    "rtt_ms": {"p50": 16, "p95": 29},
+    "jitter_buffer_ms": {"p50": 8.88, "p95": 15.5},
+    "presentation_ms": {"p50": 20.5, "p95": 33.33},
+    "display_fps_legacy_callback_time": {"p50": 29.08, "p95": 32.79},
+    "packet_loss_percent": 0,
+    "dropped_frames": 0
+  },
+  "estimated_end_to_end_ms": {
+    "samples": 17,
+    "p50": 53.42,
+    "p95": 71.16,
+    "p99": 71.16,
+    "includes": [
+      "input network half-RTT",
+      "2 ms assumed input injection",
+      "capture pipeline",
+      "encoding",
+      "video network half-RTT",
+      "video jitter buffer",
+      "decoding",
+      "presentation cadence"
+    ],
+    "excludes": [
+      "Windows application render time",
+      "physical input device latency",
+      "optical display latency"
+    ]
+  },
+  "verification_window": {
+    "duration_seconds": 38,
+    "samples": 18,
+    "estimated_end_to_end_ms": {
+      "p50": 49.47,
+      "p95": 87.74,
+      "p99": 87.74,
+      "max": 87.74
+    },
+    "rtt_ms": {
+      "p50": 14,
+      "p95": 52
+    },
+    "jitter_buffer_ms": {
+      "p50": 4.9,
+      "p95": 6.7
+    },
+    "capture_pipeline_ms": {
+      "p50": 0.24,
+      "p95": 0.24
+    },
+    "encoding_ms": {
+      "p50": 5.0,
+      "p95": 5.05
+    },
+    "decode_fps": {
+      "p50": 59.8,
+      "p95": 65.87
+    },
+    "display_fps_legacy_callback_time": {
+      "p50": 29.08,
+      "p95": 32.86
+    },
+    "packet_loss_percent": 0,
+    "dropped_frames": 0
+  },
+  "notes": [
+    "End-to-end values are estimates from measured components, not optical measurements.",
+    "ICE RTT is transport round-trip only and is not total gaming latency.",
+    "The initial display FPS series used callback execution time and undercounted presented frames when the main thread was busy; the corrected player uses requestVideoFrameCallback.metadata.expectedDisplayTime and exposes requestAnimationFrame refresh separately."
+  ]
+}

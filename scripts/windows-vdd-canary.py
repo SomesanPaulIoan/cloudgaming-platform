@@ -140,8 +140,10 @@ throw "VDD device $target did not initialize: status=$($device.Status) problem=$
 """, timeout=180)
 
 
-def force_native_1440p_settings(settings):
+def force_native_settings(settings, width=2560, height=1440):
     """Make the canary IDD expose one deterministic native mode."""
+    if (width, height) not in ((1920, 1080), (2560, 1440)):
+        raise RuntimeError("Unsupported VDD mode")
     root = ElementTree.fromstring(settings)
     global_modes = root.find("global")
     resolutions = root.find("resolutions")
@@ -153,15 +155,21 @@ def force_native_1440p_settings(settings):
     ElementTree.SubElement(global_modes, "g_refresh_rate").text = "60"
     resolutions.clear()
     resolution = ElementTree.SubElement(resolutions, "resolution")
-    for name, value in (("width", "2560"), ("height", "1440"), ("refresh_rate", "60")):
+    for name, value in (("width", str(width)), ("height", str(height)),
+                        ("refresh_rate", "60")):
         ElementTree.SubElement(resolution, name).text = value
-    for name, value in (("fallback_width", "2560"), ("fallback_height", "1440"),
+    for name, value in (("fallback_width", str(width)), ("fallback_height", str(height)),
                         ("fallback_refresh", "60")):
         node = preferred.find(name)
         if node is None:
             node = ElementTree.SubElement(preferred, name)
         node.text = value
     return ElementTree.tostring(root, encoding="utf-8", xml_declaration=True)
+
+
+def force_native_1440p_settings(settings):
+    """Backward-compatible helper for the historical 1440p VDD profile."""
+    return force_native_settings(settings, 2560, 1440)
 
 
 def stage_displayconfig(agent):
@@ -196,7 +204,7 @@ if ($LASTEXITCODE -ne 0) {{ throw 'Could not grant DisplayConfig module access' 
 """], timeout=45)
 
 
-def install(agent, archive):
+def install(agent, archive, width=2560, height=1440):
     raw = archive.read_bytes()
     if sha256(raw).hexdigest() != ZIP_SHA256:
         raise RuntimeError("VDD release archive digest mismatch")
@@ -213,8 +221,8 @@ def install(agent, archive):
                 b"<D3D12SwapChain>true</D3D12SwapChain>",
                 b"<D3D12SwapChain>false</D3D12SwapChain>",
             )
-            contents["vdd_settings.xml"] = force_native_1440p_settings(
-                contents["vdd_settings.xml"])
+            contents["vdd_settings.xml"] = force_native_settings(
+                contents["vdd_settings.xml"], width, height)
         except KeyError:
             raise RuntimeError("VDD settings are missing") from None
 
@@ -521,10 +529,15 @@ $modeScript = 'C:\ProgramData\CloudGamingV2\CloudGamingVddMode.ps1'
 & icacls.exe $consoleSource /grant '*S-1-5-32-545:RX' | Out-Null
 & icacls.exe $modeScript /grant '*S-1-5-32-545:RX' | Out-Null
 Add-Type -Path $consoleSource
-$seat = @('pcg-client', 'pcg-idle') | ForEach-Object {
+$seat = @('pcg-idle', 'pcg-client', 'pcg-dev') | ForEach-Object {
     $account = Get-LocalUser -Name $_ -ErrorAction SilentlyContinue
     if (!$account -or !$account.Enabled) { return }
-    if ([CustomerConsole]::DescribeConsole($account.SID.Value).EndsWith('-verified')) {
+    $active = if ($_ -eq 'pcg-dev') {
+        [CustomerConsole]::IsDeveloperOwnedBy($account.SID.Value)
+    } else {
+        [CustomerConsole]::DescribeConsole($account.SID.Value).EndsWith('-verified')
+    }
+    if ($active) {
         [pscustomobject]@{ Name = $_; Sid = $account.SID.Value }
     }
 } | Select-Object -First 1
@@ -549,9 +562,12 @@ $result = '__MODE_RESULT__'
 [IO.File]::Delete($result)
 $arguments = '-NoProfile -NonInteractive -ExecutionPolicy RemoteSigned -File ' +
     $modeScript
-$exit = [CustomerConsole]::Run($seat.Sid,
-    'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe',
-    $arguments, 45000)
+$powerShell = 'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe'
+$exit = if ($seat.Name -eq 'pcg-dev') {
+    [CustomerConsole]::RunDeveloper($seat.Sid, $powerShell, $arguments, 45000)
+} else {
+    [CustomerConsole]::Run($seat.Sid, $powerShell, $arguments, 45000)
+}
 if ($exit -ne 0) {
     throw "Interactive VDD mode process failed with exit code $exit"
 }
@@ -571,22 +587,27 @@ def main():
         "inspect", "install", "create-vdd", "remove-vdd", "mode", "mode-dormant",
         "enable-vdd", "disable-vdd", "disable-titan", "remove-active-titan", "remove"))
     parser.add_argument("archive", nargs="?", type=Path)
+    parser.add_argument("--width", type=int, default=2560, choices=(1920, 2560))
+    parser.add_argument("--height", type=int, default=1440, choices=(1080, 1440))
     args = parser.parse_args()
+    if (args.width, args.height) not in ((1920, 1080), (2560, 1440)):
+        parser.error("unsupported VDD mode")
     if args.action == "inspect":
         print(inspect(args.agent))
     elif args.action == "install":
         if args.archive is None:
             parser.error("install requires the reviewed driver archive")
-        print(json.dumps(install(args.agent, args.archive), indent=2))
+        print(json.dumps(
+            install(args.agent, args.archive, args.width, args.height), indent=2))
     elif args.action == "create-vdd":
         print(create_device(args.agent))
     elif args.action == "remove-vdd":
         print(remove_device(args.agent))
     elif args.action == "mode":
-        print(json.dumps({"mode": set_mode(args.agent, 2560, 1440),
+        print(json.dumps({"mode": set_mode(args.agent, args.width, args.height),
                           "inspect": inspect(args.agent)}, indent=2))
     elif args.action == "mode-dormant":
-        print(json.dumps({"mode": set_mode(args.agent, 2560, 1440, primary=False),
+        print(json.dumps({"mode": set_mode(args.agent, args.width, args.height, primary=False),
                           "inspect": inspect(args.agent)}, indent=2))
     elif args.action == "enable-vdd":
         print(set_vdd_enabled(args.agent, True))

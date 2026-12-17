@@ -27,7 +27,8 @@ class WindowsWarmLibrary:
 
     def __init__(self, qmp_path, agent_path, base, *, app_id, writable, workspace,
                  bus, qemu_uid, qemu_gid, verify_owner, backing_library=None,
-                 backing_sha256=None, qmp=QemuLauncher.qmp):
+                 backing_sha256=None, qmp=QemuLauncher.qmp, node=None, device=None,
+                 serial=None, persistent=False):
         if app_id not in CATALOG_APP_IDS:
             raise ValueError("Unsupported warm Windows title")
         base = Path(base)
@@ -73,27 +74,48 @@ class WindowsWarmLibrary:
         self.qemu_gid = qemu_gid
         self.verify_owner = verify_owner
         self.qmp = qmp
-        self.node = "pcg-warm-game"
-        self.device = "pcg-warm-game-ctrl" if self.nvme else "pcg-warm-game-usb"
-        self.serial = "pcg-games"
+        self.node = node or "pcg-warm-game"
+        self.device = device or ("pcg-warm-game-ctrl" if self.nvme else "pcg-warm-game-usb")
+        self.serial = serial or "pcg-games"
+        if (not re.fullmatch(r"[a-zA-Z0-9_-]{1,31}", self.node)
+                or not re.fullmatch(r"[a-zA-Z0-9_-]{1,31}", self.device)
+                or not re.fullmatch(r"[a-zA-Z0-9_-]{1,31}", self.serial)
+                or type(persistent) is not bool):
+            raise ValueError("Invalid warm Windows library device identity")
+        self.persistent = persistent
         self.overlay = None
         self.attached = False
         if writable:
-            directory = self.workspace / "warm-games"
+            directory = self.workspace / ("developer-games" if persistent else "warm-games")
             directory.mkdir(mode=0o700, exist_ok=True)
             directory.chmod(0o750)
-            os.chown(directory, 0, self.qemu_gid)
+            if os.geteuid() == 0:
+                os.chown(directory, 0, self.qemu_gid)
             metadata = directory.lstat()
             if (not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != os.geteuid()
                     or metadata.st_mode & 0o027):
                 raise RuntimeError("Unexpected warm game overlay directory")
-            self.overlay = directory / f"{base.name}.{id(self):x}.qcow2"
-            subprocess.run(
-                ["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2",
-                 "-b", str(self.base), str(self.overlay), str(details["virtual-size"])],
-                check=True, timeout=20)
-            os.chown(self.overlay, self.qemu_uid, self.qemu_gid)
-            self.overlay.chmod(0o600)
+            self.overlay = directory / (
+                f"{self.serial}-{base.name}.qcow2" if persistent else
+                f"{base.name}.{id(self):x}.qcow2")
+            if persistent and self.overlay.exists():
+                metadata = self.overlay.lstat()
+                if (not stat.S_ISREG(metadata.st_mode) or self.overlay.is_symlink()
+                        or metadata.st_uid != self.qemu_uid or metadata.st_mode & 0o077):
+                    raise RuntimeError("Unexpected persistent developer game overlay")
+                current = json.loads(subprocess.check_output(
+                    ["qemu-img", "info", "--output=json", str(self.overlay)], timeout=20))
+                if (current.get("format") != "qcow2"
+                        or current.get("full-backing-filename") != str(self.base)
+                        or current.get("virtual-size") != details["virtual-size"]):
+                    raise RuntimeError("Persistent developer game overlay changed backing")
+            else:
+                subprocess.run(
+                    ["qemu-img", "create", "-q", "-f", "qcow2", "-F", "qcow2",
+                     "-b", str(self.base), str(self.overlay), str(details["virtual-size"])],
+                    check=True, timeout=20)
+                os.chown(self.overlay, self.qemu_uid, self.qemu_gid)
+                self.overlay.chmod(0o600)
         self.image = self.overlay or self.base
 
     def attach(self):
@@ -127,7 +149,7 @@ class WindowsWarmLibrary:
         self.attached = True
 
     def _retire_overlay(self):
-        if self.overlay is not None:
+        if self.overlay is not None and not getattr(self, "persistent", False):
             self.overlay.unlink(missing_ok=True)
             try:
                 self.overlay.parent.rmdir()
@@ -248,7 +270,8 @@ class WindowsWarmRuntime:
                  profile_bus, library_bus, games, qemu_uid, qemu_gid, verify_owner,
                  idle_username, username, ice_port_range=None,
                  portable_login_reboot=False, repair_portable_profile=False,
-                 steam_local_vdf=None, native_steam=False):
+                 steam_local_vdf=None, native_steam=False, developer_libraries=None,
+                 developer_workspace=None, developer_profile_account=9999999):
         self.runtime = runtime
         self.seat = seat
         self.profiles = profiles
@@ -267,6 +290,11 @@ class WindowsWarmRuntime:
         self.games = games
         self.qemu_uid, self.qemu_gid = qemu_uid, qemu_gid
         self.verify_owner = verify_owner
+        self.developer_libraries = tuple(developer_libraries or ())
+        self.developer_workspace = (
+            Path(developer_workspace).resolve(strict=True)
+            if developer_workspace is not None else None)
+        self.developer_profile_account = developer_profile_account
         self.active_session = None
         self.prewarm_library = None
         self._license_health = None
@@ -399,9 +427,38 @@ $code = if ($product.Name -match 'Evaluation') {
         return WindowsWarmLease(self, session, account, username, volume, setup,
                                 app_id, library)
 
+    def lease_developer(self, session, username):
+        """Reserve the dedicated admin desktop without a commercial account."""
+        if (not isinstance(session, UUID) or self.active_session is not None
+                or username != "pcg-dev"):
+            raise RuntimeError("Expected one exclusive developer desktop lease")
+        self.verify_owner()
+        if not self.developer_libraries or self.developer_workspace is None:
+            raise RuntimeError("Developer game libraries are not configured")
+        volume = self.profiles.volume(
+            self.developer_profile_account,
+            self.runtime.sockets / "qmp.sock",
+            self.runtime.sockets / "agent.sock",
+            bus=self.profile_bus,
+            verify_owner=self.verify_owner)
+        libraries = []
+        for spec in self.developer_libraries:
+            libraries.append(WindowsWarmLibrary(
+                self.runtime.sockets / "qmp.sock",
+                self.runtime.sockets / "agent.sock",
+                spec["library"], app_id=spec["app_id"], writable=True,
+                workspace=self.developer_workspace, bus=spec["bus"],
+                qemu_uid=self.qemu_uid, qemu_gid=self.qemu_gid,
+                verify_owner=self.verify_owner, node=spec["node"],
+                device=spec["device"], serial=spec["serial"], persistent=True))
+        return WindowsWarmLease(
+            self, session, self.developer_profile_account, username, volume,
+            True, 3240220, None, developer=True, libraries=libraries)
+
 
 class WindowsWarmLease:
-    def __init__(self, host, session, account, username, volume, setup, app_id, library):
+    def __init__(self, host, session, account, username, volume, setup, app_id, library,
+                 *, developer=False, libraries=None):
         self.host = host
         self.session = session
         self.account = account
@@ -410,9 +467,12 @@ class WindowsWarmLease:
         self.setup = setup
         self.app_id = app_id
         self.library = library
+        self.developer = developer
+        self.libraries = list(libraries or ())
         self.scope = ExitStack()
         self.guest_started = False
         self.library_attached = False
+        self.libraries_attached = False
         self.profile_bound = False
         self.console_switch_started = False
         self.steam_selected = False
@@ -481,7 +541,7 @@ class WindowsWarmLease:
         self.volume.verify_user_profile(self.username, portable=True)
         console_ready = monotonic()
         self.steam_selected = True
-        if not self.host.native_steam:
+        if not getattr(self.host, "native_steam", False):
             self.volume.set_portable_steam(enabled=True, username=self.username)
         steam_selected = monotonic()
         # Treat partial guest activation as requiring cleanup.
@@ -540,10 +600,67 @@ class WindowsWarmLease:
             monotonic() - started)
         return self.pattern_sender, network
 
+    def prepare_developer(self):
+        """Bind the persistent admin profile and all verified game libraries."""
+        host = self.host
+        started = monotonic()
+        if not self.developer or self.library is not None or not self.libraries:
+            raise RuntimeError("Expected the dedicated developer desktop lease")
+        host.verify_owner()
+        if host.active_session is not None:
+            raise RuntimeError("The developer Windows seat already has an owner")
+        host.active_session = self.session
+        network = WindowsLeaseNetwork(
+            host.runtime, self.session, verify_warm_lease=self._owns_network)
+        network.prepare()
+        network_ready = monotonic()
+        # QEMU exposes one QMP command client at a time. Keep the profile
+        # mount concurrent on QGA, but attach the multiple developer NVMe
+        # libraries serially so two threads never race for the QMP socket.
+        with ThreadPoolExecutor(max_workers=2) as parallel:
+            profile_bind = parallel.submit(
+                self.volume.bind_user_profile, self.username, bind=True, admin=True)
+            for item in self.libraries:
+                if getattr(item, "attached", False) is not True:
+                    item.attach()
+            profile_bind.result()
+        self.libraries_attached = True
+        self.profile_bound = True
+        libraries_ready = monotonic()
+        self.console_switch_started = True
+        self.volume.switch_console(
+            host.idle_username, self.username, portable_target=True,
+            developer_target=True)
+        self.volume.verify_user_profile(self.username, portable=True)
+        console_ready = monotonic()
+        self.guest_started = True
+        try:
+            prepared = host.guest.prepare_developer(self.session, self.username, self)
+            if prepared is not True:
+                raise RuntimeError("Windows did not confirm the developer desktop")
+        finally:
+            LOG.info(
+                "Developer lease %s timings: network=%.2fs libraries=%.2fs "
+                "console=%.2fs guest=%.2fs total=%.2fs",
+                self.session, network_ready - started, libraries_ready - network_ready,
+                console_ready - libraries_ready, monotonic() - console_ready,
+                monotonic() - started)
+        self.volume.verify_user_profile(self.username, portable=True)
+        self.sender = WindowsSender(
+            host.runtime, self.username, host.subnet, app_id=self.app_id,
+            ice_port_range=getattr(host, "ice_port_range", None),
+            developer=True)
+        return self.sender, network
+
     def launch_game(self):
         if not self._owns_network(self.session):
             raise RuntimeError("The Windows lease is no longer active")
         return self.host.guest.launch_game(self.session, self.username, self.app_id)
+
+    def reboot(self):
+        if not self.developer or not self._owns_network(self.session):
+            raise RuntimeError("The Windows lease cannot be rebooted in this mode")
+        return self.host.guest.reboot_developer(self.session)
 
     def cleanup(self):
         host = self.host
@@ -551,6 +668,35 @@ class WindowsWarmLease:
         if host.active_session not in (None, self.session):
             raise RuntimeError("The warm Windows network has another owner")
         started = monotonic()
+        if self.developer:
+            if self.guest_started and host.guest.cleanup_developer(
+                    self.session, self.username) is not True:
+                return False
+            if self.console_switch_started:
+                self.volume.switch_console(
+                    self.username, host.idle_username, portable_target=False,
+                    developer_source=True)
+                self.console_switch_started = False
+            # As on attach, QMP commands for distinct NVMe devices must not
+            # overlap. The host-side profile unbind is independent and uses
+            # QGA, so it can complete alongside the serial library detaches.
+            with ThreadPoolExecutor(max_workers=2) as parallel:
+                profile_release = (
+                    parallel.submit(self.volume.bind_user_profile, self.username,
+                                    bind=False, admin=True)
+                    if self.profile_bound else None)
+                for item in self.libraries:
+                    item.detach()
+                if profile_release is not None:
+                    profile_release.result()
+                    self.profile_bound = False
+            self.libraries_attached = False
+            self.scope.close()
+            host.active_session = None
+            LOG.info(
+                "Developer cleanup %s completed in %.2fs",
+                self.session, monotonic() - started)
+            return True
         if self.pattern_sender is not None:
             if not self.pattern_sender.stop():
                 return False
@@ -567,7 +713,7 @@ class WindowsWarmLease:
 
             def switch_and_release():
                 if self.console_switch_started:
-                    if self.steam_selected and not host.native_steam:
+                    if self.steam_selected and not getattr(host, "native_steam", False):
                         self.volume.set_portable_steam(enabled=False, username=self.username)
                     self.volume.switch_console(
                         self.username, host.idle_username, portable_target=False,

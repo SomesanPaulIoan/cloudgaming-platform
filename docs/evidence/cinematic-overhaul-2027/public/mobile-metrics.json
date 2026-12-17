@@ -1,0 +1,44 @@
+{
+  "viewport": {
+    "name": "mobile",
+    "width": 390,
+    "height": 844
+  },
+  "metrics": {
+    "title": "CloudGaming.ro – Gaming ultra-performant, direct în browser",
+    "scrollWidth": 390,
+    "clientWidth": 390,
+    "hero": {
+      "l": 16,
+      "r": 374,
+      "w": 358
+    },
+    "pricing": {
+      "l": 18,
+      "r": 372,
+      "w": 354
+    },
+    "broken": [],
+    "h1": "Gaming ultra-performant. Direct în browser.",
+    "headings": [
+      "Ce jucăm astăzi?",
+      "Cum începi o sesiune",
+      "Performanță de top. NVIDIA GeForce RTX.",
+      "Gaming direct de pe laptop.",
+      "Alege pachetul potrivit.",
+      "Întrebări frecvente.",
+      "Începe experiența CloudGaming.ro."
+    ],
+    "prices": [
+      "10 lei",
+      "40 lei",
+      "150 lei",
+      "250 lei"
+    ],
+    "faq": 8,
+    "menuOpen": true,
+    "menuClosed": true
+  },
+  "errors": [],
+  "failed": []
+}

@@ -118,17 +118,21 @@ class WindowsProfileVolume:
                 raise RuntimeError("Profile attachment requires reconciliation") from cleanup
             raise
 
-    def activate(self, username):
+    def activate(self, username, *, admin=False):
         """Mount a prepared NTFS volume and grant its current limited seat access."""
         if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", username):
             raise ValueError("Expected a limited Windows profile account")
+        if admin and username != "pcg-dev":
+            raise ValueError("Only the dedicated developer account may use an admin profile")
+        expected_admin = "$true" if admin else "$false"
         self.verify_owner()
         with ready_agent(self.agent_path, timeout=60) as send:
             result = powershell(send, ["-NoProfile", "-NonInteractive", "-Command", rf"""
 $ErrorActionPreference='Stop'
 $user = Get-LocalUser -Name '{username}'
 $administrators = Get-LocalGroupMember -SID 'S-1-5-32-544'
-if (!$user.Enabled -or $user.SID -in @($administrators.SID)) {{
+$isAdministrator = $user.SID -in @($administrators.SID)
+if (!$user.Enabled -or ($isAdministrator -ne {expected_admin})) {{
     throw 'Expected an enabled limited profile account'
 }}
 for ($i = 0; $i -lt 12; ++$i) {{
@@ -217,10 +221,12 @@ Set-Acl -LiteralPath $path -AclObject $acl
             self.pending_init.unlink(missing_ok=True)
             self.pending_init = None
 
-    def bind_user_profile(self, username, *, bind):
+    def bind_user_profile(self, username, *, bind, admin=False):
         """Switch the local user's profile path while the Windows hive is unloaded."""
         if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", username) or type(bind) is not bool:
             raise ValueError("Invalid portable Windows profile operation")
+        if admin and username != "pcg-dev":
+            raise ValueError("Only the dedicated developer account may use an admin profile")
         self.verify_owner()
         action = "Bind" if bind else "Unbind"
         source = Path(__file__).with_name("guest") / "windows" / "Set-PortableSeatProfile.ps1"
@@ -228,7 +234,8 @@ Set-Acl -LiteralPath $path -AclObject $acl
         with ready_agent(self.agent_path, timeout=30) as send:
             WindowsSaveQga._write(send, target, source.read_bytes())
             result = powershell(send, ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
-                "-File", str(target), "-Action", action, "-SeatUser", username],
+                "-File", str(target), "-Action", action, "-SeatUser", username,
+                *(["-AllowDeveloperAdministrator"] if admin else [])],
                 timeout=300 if bind else 30)
         if result != ("PORTABLE_PROFILE_BOUND" if bind else "PORTABLE_PROFILE_UNBOUND"):
             raise RuntimeError("Windows did not confirm the requested profile binding")
@@ -272,13 +279,18 @@ if (!$profile.Loaded -or $profile.LocalPath -ne '{profile_path}' -or
         if result != "PORTABLE_PROFILE_LOADED":
             raise RuntimeError("The Windows profile is not active on the attached volume")
 
-    def switch_console(self, source_user, target_user, *, portable_target, reboot=False):
+    def switch_console(self, source_user, target_user, *, portable_target, reboot=False,
+                       developer_source=False, developer_target=False):
         """Switch between two pre-enrolled local accounts without exporting their passwords."""
         if (source_user == target_user or type(portable_target) is not bool
                 or type(reboot) is not bool
                 or any(not re.fullmatch(r"pcg-[a-z0-9]{1,16}", name)
                        for name in (source_user, target_user))):
             raise ValueError("Invalid Windows console switch")
+        if (developer_source and source_user != "pcg-dev") or (
+                developer_target and target_user != "pcg-dev") or (
+                developer_source and developer_target):
+            raise ValueError("Invalid developer Windows console switch")
         if reboot:
             return self._switch_console_reboot(
                 source_user, target_user, portable_target=portable_target)
@@ -297,12 +309,22 @@ $ErrorActionPreference='Stop'
 Add-Type -Path '{root / 'CustomerConsole.cs'}'
 $source = Get-LocalUser -Name '{source_user}'
 $target = Get-LocalUser -Name '{target_user}'
-if ([CustomerConsole]::IsOwnedBy($target.SID.Value) -and
+$targetActive = if ({'$true' if developer_target else '$false'}) {{
+    [CustomerConsole]::IsDeveloperOwnedBy($target.SID.Value)
+}} else {{
+    [CustomerConsole]::IsOwnedBy($target.SID.Value)
+}}
+$sourceActive = if ({'$true' if developer_source else '$false'}) {{
+    [CustomerConsole]::IsDeveloperOwnedBy($source.SID.Value)
+}} else {{
+    [CustomerConsole]::IsOwnedBy($source.SID.Value)
+}}
+if ($targetActive -and
         !(Test-Path "Registry::HKEY_USERS\$($source.SID.Value)")) {{
     'PORTABLE_CONSOLE_SWITCHED'
     return
 }}
-if (![CustomerConsole]::IsOwnedBy($source.SID.Value)) {{ throw 'Unexpected console owner' }}
+if (!$sourceActive) {{ throw 'Unexpected console owner' }}
 $winlogon = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
 $existing = Get-ItemProperty -LiteralPath $winlogon
 if ($existing.DefaultPassword -or
@@ -311,8 +333,8 @@ if ($existing.DefaultPassword -or
 }}
 try {{
     Set-ItemProperty -LiteralPath $winlogon -Name AutoAdminLogon -Value '0'
-    & '{enroll}' -SeatUser '{target_user}' -UseStoredSeatPassword | Out-Null
-    & '{switch}' -SourceUser '{source_user}' -TargetUser '{target_user}' {'-PortableTarget' if portable_target else ''}
+    & '{enroll}' -SeatUser '{target_user}' -UseStoredSeatPassword {'-AllowDeveloperAdministrator' if developer_target else ''} | Out-Null
+    & '{switch}' -SourceUser '{source_user}' -TargetUser '{target_user}' {'-PortableTarget' if portable_target else ''} {'-DeveloperTarget' if developer_target else ''} {'-DeveloperSource' if developer_source else ''}
 }} catch {{
     'PORTABLE_CONSOLE_ERROR: ' + $_.Exception.Message
 }} finally {{

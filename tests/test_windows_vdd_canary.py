@@ -80,9 +80,85 @@ class WindowsVirtualDisplayCanaryTests(unittest.TestCase):
         self.assertIn('media["PCG_CS2_WIDTH"] == 2560', sender)
         self.assertIn('args += " -UseWindowAdapter"', sender)
         self.assertIn("max-size-buffers=2", capture)
-        self.assertIn("'preset=p3'", capture)
+        self.assertIn("$encoderPreset = 'p3'", capture)
+        self.assertIn('"preset=$encoderPreset"', capture)
         self.assertIn("'vbv-buffer-size=150'", capture)
         self.assertNotIn("num-buffers=", capture)
+
+    def test_developer_desktop_keeps_quality_floor_and_continuous_capture(self):
+        capture = Path("guest/windows/Test-QAWebRtc.ps1").read_text()
+        controller = Path("guest/windows/PilotGst.cs").read_text()
+        self.assertIn("minimumAdaptiveKbps", controller)
+        self.assertIn('"min-bitrate"', controller)
+        self.assertIn("requestedVideoKbps / 2", controller)
+        self.assertIn("captureTimesByPts", controller)
+        self.assertIn("TryTracePts", controller)
+        self.assertIn("$pulseSource = @'", capture)
+        self.assertIn("$displayPulseProcess = Start-Process", capture)
+        self.assertIn("[System.Windows.Forms.Application]::Run", capture)
+        self.assertIn("$encodedWidth = 1920", capture)
+        self.assertIn("$encodedHeight = 1080", capture)
+        self.assertIn("$encoderElement = if ($DeveloperDesktop) { 'mfh264enc' }", capture)
+        self.assertIn("'low-latency=true'", capture)
+        self.assertIn('[Math]::Min($PilotVideoKbps, 12000)', capture)
+        self.assertIn("if ($DeveloperDesktop -and $PilotVideoKbps -gt 12000)", capture)
+
+    def test_developer_1080p_is_native_end_to_end(self):
+        import importlib.util
+        from zipfile import ZipFile
+
+        spec = importlib.util.spec_from_file_location(
+            "windows_vdd_canary", "scripts/windows-vdd-canary.py")
+        canary = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(canary)
+        with ZipFile("guest/windows/assets/vdd-26.12.3-driver.zip") as package:
+            settings = canary.force_native_settings(
+                package.read("vdd_settings.xml"), 1920, 1080)
+        self.assertIn(b"<width>1920</width>", settings)
+        self.assertIn(b"<height>1080</height>", settings)
+        self.assertIn(b"<fallback_width>1920</fallback_width>", settings)
+        self.assertIn(b"<fallback_height>1080</fallback_height>", settings)
+
+        helper = Path("scripts/windows-vdd-canary.py").read_text()
+        self.assertIn("def force_native_settings", helper)
+        self.assertIn("def force_native_1440p_settings", helper)
+        self.assertIn('"--width"', helper)
+        self.assertIn('"--height"', helper)
+        worker = Path("scripts/windows-catalog-worker.py").read_text()
+        self.assertIn('developer_raw.get("width", 1920)', worker)
+        self.assertIn('developer_raw.get("height", 1080)', worker)
+        self.assertIn("((1920, 1080), (2560, 1440))", worker)
+        self.assertIn('invoke("install", archive, "--width"', worker)
+        self.assertIn('runtime, "mode", "--width"', worker)
+        sender = Path("windows_sender.py").read_text()
+        self.assertIn("((1920, 1080), (2560, 1440))", sender)
+        lifecycle = Path("windows_catalog_worker.py").read_text()
+        self.assertIn('self.developer.get("width", 1920)', lifecycle)
+        self.assertIn('self.developer.get("height", 1080)', lifecycle)
+        capture = Path("guest/windows/Test-QAWebRtc.ps1").read_text()
+        self.assertIn("PrimaryScreen", capture)
+        self.assertIn("The developer primary desktop is not", capture)
+        session = Path("static/developer-session.js").read_text()
+        self.assertIn("stats.refreshFps ?? videoRow.refreshFps", session)
+        self.assertIn("display_cadence: stats.displayCadence", session)
+        player = Path("static/windows-player.js").read_text()
+        self.assertIn(
+            "displayFps,\n        refreshFps,\n        displayCadence,", player)
+
+    def test_developer_libraries_are_mounted_before_gta_and_compiler_source(self):
+        guest = Path("windows_warm_guest.py").read_text()
+        developer = guest[guest.index("class _DeveloperLease"):]
+        self.assertLess(
+            developer.index('script = SCRIPTS / "Prepare-DeveloperLibraries.ps1"'),
+            developer.index("self.sender.prepare_gta_prerequisites()"),
+        )
+        prerequisites = Path("guest/windows/Prepare-GtaPrerequisites.ps1").read_text()
+        self.assertIn("$developerLibraries = Join-Path $PSScriptRoot 'Prepare-DeveloperLibraries.ps1'", prerequisites)
+        worker = Path("scripts/windows-catalog-worker.py").read_text()
+        self.assertLess(
+            worker.index("install_game_only_capture(runtime, game_only_capture)"),
+            worker.index("installer.install_developer_scripts()"),
+        )
 
     def test_reviewed_wgc_4ms_plugin_has_exact_stock_rollback(self):
         plugin = Path(

@@ -9,6 +9,8 @@ param(
     [switch]$SyntheticPattern,
     [switch]$SyntheticDxgi,
     [switch]$SyntheticDirectSource,
+    [switch]$DeveloperDesktop,
+    [ValidateSet('wgc','dxgi')][string]$DeveloperCapture = 'wgc',
     [switch]$GtaEnhanced,
     [ValidateSet('auth','game')][string]$CustomerPhase,
     [ValidateSet(1091500,1174180,990080,271590,3240220,730,570,2357570,578080,236390,230410)][int]$CustomerAppId = 3240220,
@@ -102,11 +104,13 @@ if ($CustomerPhase -and (!$GtaEnhanced -or !$PilotGameOnly -or !$PilotDirectSend
 }
 $source = @('videotestsrc','is-live=true','pattern=ball','!',"video/x-raw,format=NV12,width=$PilotWidth,height=$PilotHeight,framerate=60/1",'!','d3d11upload')
 $conversion = @()
-if ($PilotDirectAudio -and (!$PilotDirectSender -or !$PilotGameOnly -or $PilotVideoOnly)) {
-    throw 'Direct audio requires the private Game-Only sender.'
+if ($PilotDirectAudio -and (!$PilotDirectSender -or
+        (!$PilotGameOnly -and !$DeveloperDesktop) -or $PilotVideoOnly)) {
+    throw 'Direct audio requires the private Game-Only or Developer sender.'
 }
 if (($PilotVideoKbps -or $PilotGccFollow) -and !$PilotVideoOnly -and !$PilotDirectAudio) { throw 'Rate trials require a fixed pilot profile.' }
-if ($PilotFecPercent -ge 0 -and ((!$PilotVideoOnly -and !$PilotDirectAudio) -or $PilotGccFollow)) {
+if ($PilotFecPercent -ge 0 -and ((!$PilotVideoOnly -and !$PilotDirectAudio) -or
+        ($PilotGccFollow -and !$DeveloperDesktop))) {
     throw 'FEC trials require a fixed direct video profile.'
 }
 if ($PilotVideoOnly -and !$PilotTrace) { throw 'Video-only requires the private diagnostic profile.' }
@@ -115,15 +119,21 @@ if ($PilotSeparateAudioSync -and
     (!$PilotDirectAudio -or !$PilotTrace -or !$PilotGameOnly)) {
     throw 'Separate audio sync requires the private direct-audio sender.'
 }
-if ($PilotTrace -and ((!$PilotDxgi -and !$PilotGameOnly -and !$SyntheticPattern) -or
+if ($PilotTrace -and ((!$PilotDxgi -and !$PilotGameOnly -and !$SyntheticPattern -and !$DeveloperDesktop) -or
         (!$PilotDataChannel -and !$SyntheticPattern))) {
     throw 'Tracing requires the GTA DataChannel pilot.'
 }
 if ($DurationSeconds -gt 600 -and !$PilotTrace) { throw 'Extended duration requires private pipeline tracing.' }
-if ($DurationSeconds -gt 750 -and $CustomerPhase -ne 'game') { throw 'Extended runtime requires a catalog game stream.' }
+if ($DurationSeconds -gt 750 -and $CustomerPhase -ne 'game' -and !$DeveloperDesktop) {
+    throw 'Extended runtime requires a catalog game or developer desktop stream.'
+}
 if ($PilotWhipVideoUnsynced -and !$PilotTrace) { throw 'The WHIP experiment requires private pipeline tracing.' }
 if ($PilotGcc1ms -and (!$PilotDirectSender -or !$PilotTrace -or !$PilotVideoOnly -or !$PilotDataChannel)) {
     throw 'GCC pacing QA requires the traced direct video-only sender.'
+}
+if ($DeveloperDesktop -and $PilotVideoKbps -gt 12000) {
+    # The latency profile encodes 1080p at a 12 Mbps CBR ceiling.
+    $PilotVideoKbps = 12000
 }
 $startup = [Diagnostics.Stopwatch]::StartNew()
 $startupReceipt = Join-Path $env:TEMP 'cloudgaming-gta-startup-timing.log'
@@ -144,7 +154,71 @@ $traceParseOut = @(Trace-Stage 'trace_parse_out')
 $traceWhip = @(Trace-Stage 'trace_whip')
 $traceAudio = @(Trace-Stage 'trace_audio_encode_out')
 $traceAudioSource = @(Trace-Stage 'trace_wasapi_out')
-if ($GtaEnhanced) {
+if ($DeveloperDesktop) {
+    if ($CustomerPhase -or $PilotGameOnly -or $PilotDxgi -or $PilotGcc1ms -or
+            !$PilotDirectSender -or !$PilotDataChannel) {
+        throw 'Developer desktop requires the isolated direct sender.'
+    }
+    & (Join-Path $PSScriptRoot 'Test-QAGraphics.ps1') -TopologyOnly
+    $inventory = Join-Path $env:TEMP 'cloudgaming-qa-graphics.json'
+    $adapterInventory = Get-Content -Raw -LiteralPath $inventory | ConvertFrom-Json
+    $renderAdapter = @($adapterInventory | Where-Object {
+        $_.Vendor -eq 4318 -and !$_.Software
+    } | Sort-Object Index | Select-Object -First 1)
+    if (!$renderAdapter) { throw 'No NVIDIA render adapter is available for WGC.' }
+    $AdapterIndex = [int]$renderAdapter.Index
+    $nativeIdd = Get-CimInstance Win32_VideoController | Where-Object {
+        $_.Status -eq 'OK' -and
+        $_.Name -match 'Virtual Display Driver|CloudGaming VDD' -and
+        $_.CurrentHorizontalResolution -eq $PilotWidth -and
+        $_.CurrentVerticalResolution -eq $PilotHeight -and
+        $_.CurrentRefreshRate -eq 60
+    } | Select-Object -First 1
+    if (!$nativeIdd) {
+        throw "No active ${PilotWidth}x${PilotHeight}@60 IDD output is verified."
+    }
+    Add-Type -AssemblyName System.Windows.Forms
+    $desktop = [Windows.Forms.Screen]::PrimaryScreen
+    if ($desktop.Bounds.Width -ne $PilotWidth -or
+            $desktop.Bounds.Height -ne $PilotHeight) {
+        $observed = @([Windows.Forms.Screen]::AllScreens | ForEach-Object {
+            "$($_.DeviceName)=$($_.Bounds.Width)x$($_.Bounds.Height)"
+        }) -join ','
+        throw "The developer primary desktop is not ${PilotWidth}x${PilotHeight} ($observed)."
+    }
+    Add-Type @'
+using System;
+using System.Runtime.InteropServices;
+public static class QADeveloperMonitor {
+    [DllImport("user32.dll")] static extern IntPtr GetDesktopWindow();
+    [DllImport("user32.dll")] static extern IntPtr MonitorFromWindow(IntPtr window, uint flags);
+    public static long Primary() { return MonitorFromWindow(GetDesktopWindow(), 0).ToInt64(); }
+}
+'@
+    $monitorHandle = [QADeveloperMonitor]::Primary()
+    if ($monitorHandle -eq 0) { throw 'The developer desktop monitor is unavailable.' }
+    if ($DeveloperCapture -eq 'dxgi') {
+        $capture = @('capture-api=dxgi',
+            "monitor-handle=$monitorHandle",'show-cursor=true')
+    } else {
+        $capture = @('capture-api=wgc',"adapter=$AdapterIndex",
+            "monitor-handle=$monitorHandle",'show-cursor=true')
+    }
+    $source = @('d3d11screencapturesrc') + $capture + @(
+        '!', "video/x-raw(memory:D3D11Memory),width=$PilotWidth,height=$PilotHeight,framerate=60/1")
+    # Low-latency stream: capture the verified virtual desktop at its native
+    # size and hand NVENC a 1080p NV12 surface. With a 1920x1080 desktop the
+    # whole path stays native 1080p, without a 1440p downscale step.
+    $encodedWidth = 1920
+    $encodedHeight = 1080
+    $conversion = @('!', 'd3d11convert', '!',
+        "video/x-raw(memory:D3D11Memory),format=NV12,width=$encodedWidth,height=$encodedHeight")
+    $PatternWindowPid = 0
+    Write-CatalogSenderLog (
+        'DEVELOPER_DESKTOP_READY capture=' + $DeveloperCapture + ' monitor=' +
+        $monitorHandle + ' ' + $PilotWidth + 'x' + $PilotHeight + '@60')
+    Trace-Startup 'developer-desktop-ready'
+} elseif ($GtaEnhanced) {
     . (Join-Path $PSScriptRoot 'Get-QAGameImage.ps1')
     & (Join-Path $PSScriptRoot 'Test-QAGraphics.ps1') -TopologyOnly
     Trace-Startup 'graphics-ready'
@@ -496,7 +570,9 @@ public static class QAGtaWindow {
     if ($CustomerPhase -eq 'game') { $outputCaps += ',pixel-aspect-ratio=1/1' }
     $conversion += @('!', $outputCaps)
 }
-$audio = if ($GtaEnhanced) {
+$audio = if ($DeveloperDesktop) {
+    @('wasapi2src','name=pilot_wasapi','loopback=true','low-latency=true')
+} elseif ($GtaEnhanced) {
     @('wasapi2src','name=pilot_wasapi','loopback=true','loopback-mode=include-process-tree',"loopback-target-pid=$PatternWindowPid",'low-latency=true')
 } else { @('audiotestsrc','is-live=true','volume=0.02') }
 $pipeline = @('-v','whipclientsink','name=sender',"signaller::whip-endpoint=$Endpoint",'video-caps=video/x-h264')
@@ -513,8 +589,9 @@ if ($PilotStun) { $pipeline += 'stun-server=stun://31.97.46.227:27049' }
 $transport = @('!','sender.video_0')
 if ($PilotDirectSender) {
     if ((!$PilotLan -and !$PilotStun) -or !$PilotTrace -or
-        (!$PilotDxgi -and !$PilotGameOnly -and !$SyntheticPattern) -or
-        (!$PilotVideoOnly -and !$PilotDirectAudio) -or $PilotGccFollow -or
+        (!$PilotDxgi -and !$PilotGameOnly -and !$SyntheticPattern -and !$DeveloperDesktop) -or
+        (!$PilotVideoOnly -and !$PilotDirectAudio) -or
+        ($PilotGccFollow -and !$DeveloperDesktop) -or
         $PilotVideoKbps -notin @(5000,8000,12000,15000,20000,25000) -or
         $PilotFecPercent -notin @(0,10,20)) {
         throw 'Direct sender requires a reviewed rate, traced GTA and an explicit ICE route.'
@@ -533,29 +610,67 @@ if ($PilotDirectSender) {
 }
 $rawQueue = @('queue')
 $encodedQueue = @('queue')
+$encoderTune = @()
+$encoderPreset = 'p3'
 if ($PilotTrace) { $encodedQueue += 'name=pilot_encoded_queue' }
 $rate = @('bitrate=15000')
 if ($PilotLowDelay) {
     $rawQueue += @('max-size-buffers=2','max-size-bytes=0','max-size-time=0','leaky=downstream')
+    $encoderTune = if ($DeveloperDesktop) {
+        @('tune=ultra-low-latency')
+    } else {
+        @('tune=low-latency')
+    }
     # Keep the encoded queue small but do NOT leak encoded H.264 (P-frame
     # dependencies). Backpressure instead propagates to the raw queue above,
     # which already uses leaky=downstream to drop old pre-encode frames safely.
     $encodedQueue += @('max-size-buffers=2','max-size-bytes=0','max-size-time=0')
     $targetKbps = if ($PilotVideoKbps) { $PilotVideoKbps } else { 10000 }
-    if ($PilotGccFollow) { $targetKbps = [Math]::Min($targetKbps, 5000) }
+    if ($PilotGccFollow -and !$DeveloperDesktop) {
+        $targetKbps = [Math]::Min($targetKbps, 5000)
+    }
     $rate = @("bitrate=$targetKbps",'rc-mode=cbr','vbv-buffer-size=150')
 }
+if ($DeveloperDesktop) { $encoderPreset = 'p1' }
 $handoff = if ($PilotDirectSender) {
     $traceWhip + $transport
 } else {
     @('!') + $encodedQueue + $traceWhip + $transport
 }
-$encoderName = if ($PilotGccFollow) { 'pilot_adaptive_nvenc' } else { 'pilot_nvenc' }
+$encoderName = if ($PilotGccFollow -and !$DeveloperDesktop) {
+    'pilot_adaptive_nvenc'
+} else {
+    'pilot_nvenc'
+}
+$encoderElement = if ($DeveloperDesktop) { 'mfh264enc' } else { 'nvd3d11h264enc' }
+$encoderOptions = if ($DeveloperDesktop) {
+    $developerBitrateKbps = if ($PilotVideoKbps) {
+        [Math]::Min($PilotVideoKbps, 12000)
+    } else {
+        12000
+    }
+    @(
+        "name=$encoderName",
+        'rc-mode=cbr',
+        'low-latency=true',
+        'gop-size=60',
+        "bitrate=$developerBitrateKbps"
+    )
+} else {
+    @(
+        "name=$encoderName",
+        "preset=$encoderPreset",
+        'bframes=0',
+        'rc-lookahead=0',
+        'gop-size=60',
+        'zerolatency=true'
+    ) + $encoderTune + $rate
+}
 $pipeline += $source + $traceSelected + @(
     '!','tee','name=captured',
     'captured.','!','queue','max-size-buffers=2','max-size-time=0','max-size-bytes=0','leaky=downstream','!',
     'fpsdisplaysink','name=capture_rate','video-sink=fakesink','text-overlay=false','sync=false','fps-update-interval=1000',
-    'captured.','!') + $rawQueue + $conversion + $traceEncodeIn + @('!','nvd3d11h264enc',"name=$encoderName",'preset=p3','bframes=0','rc-lookahead=0','gop-size=60','zerolatency=true') + $rate + $traceEncodeOut + @('!', 'h264parse', 'config-interval=-1',
+    'captured.','!') + $rawQueue + $conversion + $traceEncodeIn + @('!',$encoderElement) + $encoderOptions + $traceEncodeOut + @('!', 'h264parse', 'config-interval=-1',
     '!','video/x-h264,stream-format=byte-stream,alignment=au') + $traceParseOut + @('!','tee','name=encoded',
     'encoded.','!','queue','max-size-buffers=2','max-size-time=0','max-size-bytes=0','leaky=downstream','!',
     'fpsdisplaysink','name=encode_rate','video-sink=fakesink','text-overlay=false','sync=false','fps-update-interval=1000',
@@ -573,7 +688,7 @@ if (!$PilotVideoOnly) {
     } else { @('!','sender.audio_0') }
     $pipeline += $audio + $traceAudioSource + @('!','audioconvert','!','audioresample','!') + $opus + $traceAudio + $audioTransport
 }
-if ($PilotTrace -and $CustomerPhase -ne 'auth') {
+if ($PilotTrace -and $CustomerPhase -ne 'auth' -and !$DeveloperDesktop) {
     $pipeline += @('captured.','!','queue','max-size-buffers=2','max-size-time=0','max-size-bytes=0','leaky=downstream',
         '!','d3d11convert','!','video/x-raw(memory:D3D11Memory),format=BGRA,width=64,height=36',
         '!','d3d11download','!','appsink','name=pilot_pixels','emit-signals=true','sync=false','max-buffers=2','drop=true')
@@ -582,24 +697,30 @@ $env:GST_DEBUG = '3'
 $stdout = "$probeLog.stdout"
 $program = $launch
 if ($PilotDataChannel) {
-    if (!$GtaEnhanced -and !$SyntheticPattern) {
+    if (!$GtaEnhanced -and !$SyntheticPattern -and !$DeveloperDesktop) {
         throw 'The DataChannel requires the verified pilot game or synthetic renderer.'
     }
     $program = "$PSHOME\powershell.exe"
     $description = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes(($pipeline | Select-Object -Skip 1) -join ' '))
-    $receiver = Join-Path $PSScriptRoot 'Run-QAPilotInput.ps1'
+    $receiver = Join-Path $PSScriptRoot $(if ($DeveloperDesktop) {
+        'Run-DeveloperDesktop.ps1'
+    } else {
+        'Run-QAPilotInput.ps1'
+    })
     $pipeline = @('-NoProfile','-NonInteractive','-ExecutionPolicy','RemoteSigned','-File',('"' + $receiver + '"'),
         '-Pipeline',$description,'-WhipEndpoint',$Endpoint)
-    if ($CustomerPhase) { $pipeline += @('-CustomerPhase', $CustomerPhase, '-CustomerAppId', [string]$CustomerAppId) }
-    if ($PilotGameOnly) { $pipeline += @('-GameOnlyWindow', [string]$handle.ToInt64()) }
+    if ($CustomerPhase -and !$DeveloperDesktop) { $pipeline += @('-CustomerPhase', $CustomerPhase, '-CustomerAppId', [string]$CustomerAppId) }
+    if ($PilotGameOnly -and !$DeveloperDesktop) { $pipeline += @('-GameOnlyWindow', [string]$handle.ToInt64()) }
     if ($PilotFecPercent -ge 0) { $pipeline += @('-PilotFecPercent', [string]$PilotFecPercent) }
     if ($PilotVideoKbps) { $pipeline += @('-PilotVideoKbps', [string]$PilotVideoKbps) }
     if ($PilotPlayoutMaxMs -gt 0) { $pipeline += @('-PilotPlayoutMaxMs', [string]$PilotPlayoutMaxMs) }
-    if ($PilotSeparateAudioSync) { $pipeline += '-PilotSeparateAudioSync' }
+    if ($PilotSeparateAudioSync -and !$DeveloperDesktop) { $pipeline += '-PilotSeparateAudioSync' }
     if ($PilotLan) { $pipeline += '-PilotLan' }
     if ($PilotWhipVideoUnsynced) { $pipeline += '-PilotWhipVideoUnsynced' }
     if ($PilotTrace) { $pipeline += '-PilotStartupTrace' }
-    if ($SyntheticPattern) {
+    if ($DeveloperDesktop) {
+        $pipeline += '-PilotTelemetry'
+    } elseif ($SyntheticPattern) {
         $pipeline += @('-SyntheticPattern', '-PatternWindowPid', [string]$PatternWindowPid)
         if ($SyntheticDirectSource) { $pipeline += '-SyntheticDirectSource' }
     }
@@ -615,6 +736,8 @@ if ($PilotGcc1ms) {
     $env:PCG_QA_GCC_PACING_1MS = '1'
 }
 $stopRequested = $null
+$displayPulseProcess = $null
+$displayPulsePath = Join-Path $env:TEMP 'cloudgaming-developer-display-pulse.ps1'
 try {
     if ($PilotGcc1ms) {
         $inspect = & (Join-Path $root 'bin\gst-inspect-1.0.exe') rtpgccbwe
@@ -635,9 +758,80 @@ try {
     $proc = Start-Process -FilePath $program -ArgumentList $pipeline -NoNewWindow -PassThru -RedirectStandardError $probeLog -RedirectStandardOutput $stdout
     Write-CatalogSenderLog ('PIPELINE_STARTED pid=' + $proc.Id)
     Trace-Startup 'sender-started'
+    if ($DeveloperDesktop) {
+        # The IDD only presents damaged surfaces. A nearly invisible 2x2 window
+        # is driven by its own WinForms message loop so WGC delivers a stable
+        # 60 FPS on a static desktop without blocking the media supervisor.
+        Start-Sleep -Milliseconds 600
+        $pulseSource = @'
+$ErrorActionPreference = 'Stop'
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -AssemblyName System.Drawing
+$typeSource = @(
+    'using System;',
+    'using System.Runtime.InteropServices;',
+    'using System.Windows.Forms;',
+    'public sealed class QADisplayPulseForm : Form {',
+    '    [DllImport("winmm.dll")] static extern uint timeBeginPeriod(uint milliseconds);',
+    '    [DllImport("winmm.dll")] static extern uint timeEndPeriod(uint milliseconds);',
+    '    public static void BeginHighResolutionTimer() { timeBeginPeriod(1); }',
+    '    public static void EndHighResolutionTimer() { timeEndPeriod(1); }',
+    '    protected override bool ShowWithoutActivation { get { return true; } }',
+    '    protected override CreateParams CreateParams {',
+    '        get {',
+    '            CreateParams cp = base.CreateParams;',
+    '            cp.ExStyle |= 0x00000080 | 0x08000000;',
+    '            return cp;',
+    '        }',
+    '    }',
+    '}'
+) -join "`n"
+Add-Type -TypeDefinition $typeSource -ReferencedAssemblies System.Windows.Forms,System.Drawing
+[QADisplayPulseForm]::BeginHighResolutionTimer()
+$script:pulseForm = New-Object QADisplayPulseForm
+$bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+$script:pulseForm.FormBorderStyle = 'None'
+$script:pulseForm.StartPosition = 'Manual'
+$script:pulseForm.ShowInTaskbar = $false
+$script:pulseForm.TopMost = $true
+$script:pulseForm.Location = New-Object System.Drawing.Point(
+    ($bounds.Right - 2), ($bounds.Bottom - 2))
+$script:pulseForm.Size = New-Object System.Drawing.Size(2, 2)
+$script:pulseForm.BackColor = [System.Drawing.Color]::Black
+$script:pulseForm.Opacity = 0.05
+$script:pulseState = $false
+$script:pulseTimer = New-Object System.Windows.Forms.Timer
+$script:pulseTimer.Interval = 8
+$script:pulseTimer.add_Tick({
+    $script:pulseState = !$script:pulseState
+    $script:pulseForm.Opacity = if ($script:pulseState) { 0.10 } else { 0.05 }
+})
+$script:pulseForm.add_Shown({ $script:pulseTimer.Start() })
+$script:pulseForm.add_FormClosed({
+    $script:pulseTimer.Stop()
+    $script:pulseTimer.Dispose()
+    [QADisplayPulseForm]::EndHighResolutionTimer()
+})
+[System.Windows.Forms.Application]::Run($script:pulseForm)
+'@
+        [IO.File]::WriteAllText(
+            $displayPulsePath, $pulseSource, [Text.UTF8Encoding]::new($false))
+        $displayPulseProcess = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') `
+            -ArgumentList @('-NoProfile','-NonInteractive','-WindowStyle','Hidden',
+                '-ExecutionPolicy','RemoteSigned','-File',$displayPulsePath) `
+            -PassThru -WindowStyle Hidden
+        Start-Sleep -Milliseconds 250
+    }
 } finally {
     if (!$proc -and $stopRequested) { $stopRequested.Dispose() }
     if (!$proc -and $registry) { Remove-Item -LiteralPath $registry -ErrorAction SilentlyContinue }
+    if (!$proc -and $displayPulseProcess) {
+        if (!$displayPulseProcess.HasExited) {
+            Stop-Process -InputObject $displayPulseProcess -Force -ErrorAction SilentlyContinue
+        }
+        $displayPulseProcess.Dispose()
+        $displayPulseProcess = $null
+    }
 }
 $null = $proc.Handle
 try {
@@ -694,7 +888,9 @@ try {
         $proc.WaitForExit()
     }
     if ($PilotDataChannel -and $proc.ExitCode -ne 0) {
-        Add-Type -Path (Join-Path $PSScriptRoot 'QAPilotSendInput.cs')
+        if (!('QAPilotInput' -as [type])) {
+            Add-Type -Path (Join-Path $PSScriptRoot 'QAPilotSendInput.cs')
+        }
         foreach ($key in (48..57 + 65..90 + @(13,16,27,32,37,38,39,40))) {
             $null = [QAPilotInput]::Keyboard($key,$false)
         }
@@ -702,4 +898,14 @@ try {
         $null = [QAPilotInput]::Pointer(0,0,16)
     }
     if ($registry) { Remove-Item -LiteralPath $registry -ErrorAction SilentlyContinue }
+    if ($displayPulseProcess) {
+        if (!$displayPulseProcess.HasExited) {
+            Stop-Process -InputObject $displayPulseProcess -Force -ErrorAction SilentlyContinue
+        }
+        $displayPulseProcess.Dispose()
+        $displayPulseProcess = $null
+    }
+    if (Test-Path -LiteralPath $displayPulsePath -PathType Leaf) {
+        Remove-Item -LiteralPath $displayPulsePath -Force -ErrorAction SilentlyContinue
+    }
 }

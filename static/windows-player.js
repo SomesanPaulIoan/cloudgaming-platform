@@ -86,6 +86,12 @@ window.CloudGamingWindowsPlayer = (() => {
       && video.includes('transport-wide-cc'));
   }
 
+  function percentile(values, quantile) {
+    const sorted = values.filter(Number.isFinite).sort((left, right) => left - right);
+    if (!sorted.length) return null;
+    return sorted[Math.max(0, Math.min(sorted.length - 1, Math.ceil(sorted.length * quantile) - 1))];
+  }
+
   const commonKeys = Object.freeze({Backspace: 8, Tab: 9, Enter: 13, Space: 32,
     ArrowLeft: 37, ArrowUp: 38, ArrowRight: 39, ArrowDown: 40, Delete: 46,
     Semicolon: 186, Equal: 187, Comma: 188, Minus: 189, Period: 190, Slash: 191,
@@ -94,6 +100,11 @@ window.CloudGamingWindowsPlayer = (() => {
   const gameKeys = Object.freeze({Clear: 12, CapsLock: 20, PageUp: 33, PageDown: 34, End: 35, Home: 36,
     Insert: 45, NumpadMultiply: 106, NumpadAdd: 107, NumpadSubtract: 109, NumpadDecimal: 110,
     NumpadDivide: 111, NumLock: 144, ScrollLock: 145, AltLeft: 164, AltRight: 165, NumpadEnter: 256});
+  const desktopKeys = Object.freeze({...gameKeys, Pause: 19, PrintScreen: 44, MetaLeft: 91, MetaRight: 92,
+    ContextMenu: 93, Sleep: 95, BrowserBack: 166, BrowserForward: 167, BrowserRefresh: 168,
+    BrowserStop: 169, BrowserSearch: 170, BrowserFavorites: 171, BrowserHome: 172,
+    VolumeMute: 173, VolumeDown: 174, VolumeUp: 175, MediaNextTrack: 176,
+    MediaPrevTrack: 177, MediaStop: 178, MediaPlayPause: 179});
   const keypadNavigation = new Set(['Clear', 'PageUp', 'PageDown', 'End', 'Home',
     'ArrowLeft', 'ArrowUp', 'ArrowRight', 'ArrowDown', 'Insert', 'Delete']);
 
@@ -103,14 +114,16 @@ window.CloudGamingWindowsPlayer = (() => {
     if (/^Key[A-Z]$/.test(code)) return code.charCodeAt(3);
     if (/^Digit[0-9]$/.test(code)) return code.charCodeAt(5);
     if (Object.hasOwn(commonKeys, code)) return commonKeys[code];
-    if (phase !== 'game') return;
+    if (phase === 'auth') return;
     if (/^Numpad[0-9]$/.test(code)) return 96 + Number(code.slice(6));
     if (/^F(?:[1-9]|1[0-2])$/.test(code)) return 111 + Number(code.slice(1));
+    if (phase === 'desktop' && Object.hasOwn(desktopKeys, code)) return desktopKeys[code];
     if (Object.hasOwn(gameKeys, code)) return gameKeys[code];
   }
 
-  function inputControls(video, peer, signal, onChange, phase, handlesEscape) {
+  function inputControls(video, peer, signal, onChange, phase, handlesEscape, onTelemetry = () => {}) {
     const cs2 = phase === 'game' && video.dataset?.cs2Menu === '1';
+    const desktop = phase === 'desktop';
     const menuPointer = () => cs2 && document.pointerLockElement !== video;
     const directCs2Focus = () => cs2 && document.activeElement === video;
     const keys = new Set();
@@ -123,6 +136,15 @@ window.CloudGamingWindowsPlayer = (() => {
     let dx = 0;
     let dy = 0;
     let motionAt;
+    let pendingDesktopPointer;
+    let lastDesktopPointer;
+    let lastDesktopPointerAt = -Infinity;
+    let pointerEvents = 0;
+    let pointerPackets = 0;
+    let controlPackets = 0;
+    let motionPackets = 0;
+    let controlBackpressure = 0;
+    let maxControlBuffered = 0;
     let pointerLockedAt = -Infinity;
     let lastMotionSentAt = -Infinity;
     let inputChannel;
@@ -144,37 +166,58 @@ window.CloudGamingWindowsPlayer = (() => {
       return armed && transportReady();
     }
     function locked() {
-      const captured = phase === 'auth' || menuPointer() ? document.activeElement === video : document.pointerLockElement === video;
+      const captured = desktop
+        ? (document.pointerLockElement === video || document.activeElement === video)
+        : phase === 'auth' || menuPointer()
+          ? document.activeElement === video
+          : document.pointerLockElement === video;
       return ready() && captured && !document.hidden &&
         (document.hasFocus() || directCs2Focus());
     }
     function keyboardFocused() {
-      return ready() && (document.activeElement === video || (cs2 && document.pointerLockElement === video)) &&
+      return ready() && (document.activeElement === video ||
+        ((cs2 || desktop) && document.pointerLockElement === video)) &&
         !document.hidden && document.hasFocus();
     }
-    function position(event) {
-      if (phase !== 'auth' && !menuPointer()) return true;
-      if (event.target !== video || !transportReady() || document.hidden) return false;
+    function absoluteAt(clientX, clientY) {
+      if (!transportReady() || document.hidden) return;
       let bounds = video.getBoundingClientRect();
-      if (bounds.width <= 0 || bounds.height <= 0) return false;
-      if (menuPointer() && video.videoWidth > 0 && video.videoHeight > 0) {
+      if (bounds.width <= 0 || bounds.height <= 0) return;
+      if (video.videoWidth > 0 && video.videoHeight > 0) {
         const scale = Math.min(bounds.width / video.videoWidth, bounds.height / video.videoHeight);
         const width = video.videoWidth * scale, height = video.videoHeight * scale;
         bounds = {left: bounds.left + (bounds.width - width) / 2,
           top: bounds.top + (bounds.height - height) / 2, width, height};
-        if (event.clientX < bounds.left || event.clientX > bounds.left + width ||
-            event.clientY < bounds.top || event.clientY > bounds.top + height) return false;
+        if (clientX < bounds.left || clientX > bounds.left + width ||
+            clientY < bounds.top || clientY > bounds.top + height) return;
       }
-      absolute = {
-        x: Math.max(0, Math.min(10000, Math.round((event.clientX - bounds.left) * 10000 / bounds.width))),
-        y: Math.max(0, Math.min(10000, Math.round((event.clientY - bounds.top) * 10000 / bounds.height))),
+      return {
+        x: Math.max(0, Math.min(10000, Math.round((clientX - bounds.left) * 10000 / bounds.width))),
+        y: Math.max(0, Math.min(10000, Math.round((clientY - bounds.top) * 10000 / bounds.height))),
       };
+    }
+    function position(event) {
+      if (phase !== 'auth' && !desktop && !menuPointer()) return true;
+      if (event.target !== video || !transportReady() || document.hidden) return false;
+      const next = absoluteAt(event.clientX, event.clientY);
+      if (!next) return false;
+      absolute = next;
       return true;
     }
     function send(channel, state, maxBuffered = 0) {
-      if (!proof || channel?.readyState !== 'open' || channel.bufferedAmount > maxBuffered) return false;
+      if (!proof || channel?.readyState !== 'open') return false;
+      const buffered = Number(channel.bufferedAmount) || 0;
+      if (channel === controlChannel) {
+        maxControlBuffered = Math.max(maxControlBuffered, buffered);
+        if (buffered > maxBuffered) {
+          controlBackpressure++;
+          return false;
+        }
+      } else if (buffered > maxBuffered) return false;
       try { channel.send(`${proof}:${++sequence}:${JSON.stringify(state)}`); }
       catch { return false; }
+      if (channel === controlChannel) controlPackets++;
+      else if (channel === inputChannel) motionPackets++;
       return true;
     }
     function flush() {
@@ -194,10 +237,26 @@ window.CloudGamingWindowsPlayer = (() => {
         buttons = dx = dy = wheel = 0;
         buttonEdges.length = 0;
         absolute = undefined;
+        pendingDesktopPointer = undefined;
+        lastDesktopPointer = undefined;
         const authClickCanRestoreFocus = phase === 'auth' && transportReady() &&
           document.activeElement === video && !document.hidden && document.hasFocus();
         if (!authClickCanRestoreFocus) authClick = undefined;
         motionAt = undefined;
+      }
+      if (active && desktop && pendingDesktopPointer &&
+          now - lastDesktopPointerAt >= 8) {
+        const point = absoluteAt(pendingDesktopPointer.x, pendingDesktopPointer.y);
+        if (point) {
+          pendingDesktopPointer = undefined;
+          lastDesktopPointerAt = now;
+          if (!lastDesktopPointer || point.x !== lastDesktopPointer.x ||
+              point.y !== lastDesktopPointer.y) {
+            lastDesktopPointer = point;
+            absolute = point;
+            dirty = true;
+          }
+        }
       }
       while (buttonEdges.length && now - buttonEdges[0].at > 150) buttonEdges.shift();
       // Zero-state heartbeats arm the sender before pointer capture.
@@ -209,9 +268,10 @@ window.CloudGamingWindowsPlayer = (() => {
         // the stricter single-flight rule to avoid duplicate approvals.
         if (send(controlChannel, {keys: activeKeys, buttons: edge?.buttons ?? buttons, dx: 0, dy: 0, wheel,
           absolute: edge?.absolute || authClick || absolute, auth_click: Boolean(authClick)},
-          phase === 'game' ? 4096 : 0)) {
+          phase === 'game' || desktop ? 4096 : 0)) {
           if (edge) buttonEdges.shift();
           wheel = 0;
+          if (desktop && !edge && !authClick && absolute) pointerPackets++;
           absolute = undefined;
           authClick = undefined;
           lastControl = now;
@@ -237,6 +297,8 @@ window.CloudGamingWindowsPlayer = (() => {
       buttons = dx = dy = wheel = 0;
       buttonEdges.length = 0;
       absolute = undefined;
+      pendingDesktopPointer = undefined;
+      lastDesktopPointer = undefined;
       authClick = undefined;
       motionAt = undefined;
       functionKey = undefined;
@@ -247,7 +309,20 @@ window.CloudGamingWindowsPlayer = (() => {
       const motion = channel.label === 'cg-pilot-motion' && !channel.ordered && channel.maxPacketLifeTime === 75;
       const control = channel.label === 'cg-pilot-control' && channel.ordered &&
         channel.maxPacketLifeTime === null && channel.maxRetransmits === null;
-      if (motion && !inputChannel) {
+      const telemetry = channel.label === 'cg-pilot-telemetry' && channel.ordered &&
+        channel.maxPacketLifeTime === null;
+      if (telemetry) {
+        channel.addEventListener('message', ({data}) => {
+          if (typeof data !== 'string' || data.length > 16384) return;
+          try {
+            const value = JSON.parse(data);
+            if (value && typeof value === 'object' && !Array.isArray(value)) onTelemetry(value);
+          } catch {
+            // Telemetry must never interrupt input or media.
+          }
+        }, {signal});
+        return;
+      } else if (motion && !inputChannel) {
         inputChannel = channel;
         channel.addEventListener('message', ({data}) => {
           if (typeof data === 'string' && /^[a-f0-9]{32}$/.test(data)) {
@@ -273,15 +348,18 @@ window.CloudGamingWindowsPlayer = (() => {
         onChange();
       }, {signal});
     }, {signal});
+    const captureKeys = cs2 || desktop;
     for (const type of ['keydown', 'keyup']) {
       document.addEventListener(type, event => {
-        if (!keyboardFocused() || (event.code === 'Escape' && !handlesEscape() && !menuPointer())) return;
+        if (!keyboardFocused() ||
+            (event.code === 'Escape' && desktop && document.pointerLockElement === video)) return;
+        if (event.code === 'Escape' && !handlesEscape() && !menuPointer() && !desktop) return;
         event.preventDefault();
         if (type === 'keydown') {
-          if (pressedCodes.has(event.code) || event.metaKey ||
+          if (pressedCodes.has(event.code) || (!desktop && event.metaKey) ||
               (phase === 'auth' && (event.ctrlKey || event.altKey))) return;
           const code = event.code === 'Escape' ? 27 : keyCode(event, phase);
-          if (code === undefined || (keys.size >= 12 && !keys.has(code))) return;
+          if (code === undefined || (keys.size >= (desktop ? 24 : 12) && !keys.has(code))) return;
           pressedCodes.set(event.code, code);
           if (!keys.has(code)) {
             keys.add(code);
@@ -293,7 +371,7 @@ window.CloudGamingWindowsPlayer = (() => {
           if (![...pressedCodes.values()].includes(code) && keys.delete(code)) dirty = true;
         }
         flush();
-      }, {capture: cs2, signal});
+      }, {capture: captureKeys, signal});
     }
     if (phase === 'auth') {
       video.addEventListener('click', event => {
@@ -311,6 +389,24 @@ window.CloudGamingWindowsPlayer = (() => {
       document.addEventListener(type, event => {
         if (![0, 2].includes(event.button) && !(cs2 && event.button === 1)) return;
         if (phase === 'auth') return;
+        if (desktop) {
+          if (event.target !== video || !ready() || !document.hasFocus()) return;
+          if (document.pointerLockElement !== video) {
+            video.focus({preventScroll: true});
+            if (!position(event)) return;
+          }
+          event.preventDefault();
+          const bit = event.button === 0 ? 1 : 2;
+          const nextButtons = type === 'mousedown' ? buttons | bit : buttons & ~bit;
+          if (nextButtons === buttons) return;
+          buttons = nextButtons;
+          if (buttonEdges.length === 8) buttonEdges.length = 0;
+          buttonEdges.push({buttons, at: performance.now(),
+            absolute: document.pointerLockElement === video ? undefined : absolute});
+          dirty = true;
+          flush();
+          return;
+        }
         if (cs2 && type === 'mousedown') {
           if (event.target === video && (document.activeElement !== video || !document.hasFocus())) {
             window.focus?.();
@@ -328,12 +424,12 @@ window.CloudGamingWindowsPlayer = (() => {
         buttonEdges.push({buttons, at: performance.now(), absolute: menuPointer() ? absolute : undefined});
         dirty = true;
         flush();
-      }, {capture: cs2, signal});
+      }, {capture: cs2 || desktop, signal});
     }
     document.addEventListener('wheel', event => {
       if (!event.deltaY) return;
-      if ((phase === 'auth' || menuPointer()) && !position(event)) return;
-      if (phase === 'auth') video.focus({preventScroll: true});
+      if ((phase === 'auth' || desktop || menuPointer()) && !position(event)) return;
+      if (phase === 'auth' || desktop) video.focus({preventScroll: true});
       if (!locked()) return;
       event.preventDefault();
       wheel = Math.max(-480, Math.min(480, wheel - Math.sign(event.deltaY) * 120));
@@ -341,6 +437,16 @@ window.CloudGamingWindowsPlayer = (() => {
       flush();
     }, {signal, passive: false});
     document.addEventListener('mousemove', event => {
+      if (desktop && document.pointerLockElement !== video) {
+        if (event.target !== video) {
+          pendingDesktopPointer = undefined;
+          return;
+        }
+        if (document.activeElement !== video) video.focus({preventScroll: true});
+        pointerEvents++;
+        pendingDesktopPointer = {x: event.clientX, y: event.clientY};
+        return;
+      }
       if (phase === 'auth' || menuPointer()) {
         if (!position(event)) return;
         if (menuPointer() && document.activeElement !== video) video.focus({preventScroll: true});
@@ -360,12 +466,12 @@ window.CloudGamingWindowsPlayer = (() => {
       dx = Math.max(-2400, Math.min(2400, dx + Math.trunc(event.movementX)));
       dy = Math.max(-2400, Math.min(2400, dy + Math.trunc(event.movementY)));
       if ((dx || dy) && now - lastMotionSentAt >= 8) flush();
-    }, {signal});
+    }, {signal, passive: true});
     document.addEventListener('contextmenu', event => {
-      if (event.target === video || (phase === 'game' && locked())) event.preventDefault();
+      if (event.target === video || ((phase === 'game' || desktop) && locked())) event.preventDefault();
     }, {signal});
     document.addEventListener('pointerlockchange', () => {
-      if (phase === 'game' && document.pointerLockElement === video) {
+      if ((phase === 'game' || desktop) && document.pointerLockElement === video) {
         if (cs2) video.focus({preventScroll: true});
         pointerLockedAt = performance.now();
         dx = dy = 0;
@@ -402,7 +508,20 @@ window.CloudGamingWindowsPlayer = (() => {
       return true;
     }
 
-    return {ready, release, transportReady, tapFunctionKey};
+    function metrics() {
+      return {
+        controlPackets,
+        motionPackets,
+        pointerEvents,
+        pointerPackets,
+        controlBackpressure,
+        controlBufferedBytes: Number(controlChannel?.bufferedAmount) || 0,
+        maxControlBufferedBytes: Math.max(
+          maxControlBuffered, Number(controlChannel?.bufferedAmount) || 0),
+      };
+    }
+
+    return {ready, release, transportReady, tapFunctionKey, metrics};
   }
 
   return class WindowsPlayer {
@@ -412,11 +531,52 @@ window.CloudGamingWindowsPlayer = (() => {
       this.onChange = onChange;
       this.onLost = onLost;
       this.onPhase = onPhase;
+      this.serverMetrics = null;
+      this.serverMetricsAt = 0;
+      this.presentation = {samples: []};
+      this.refreshFrames = [];
+      this.rvfc = undefined;
+      this.raf = undefined;
       this.audio = typeof globalThis.Audio === 'function' ? new globalThis.Audio() : null;
       if (this.audio) {
         this.audio.autoplay = true;
         this.audio.playsInline = true;
       }
+      this.startPresentationMonitor();
+      this.startRefreshMonitor();
+    }
+
+    startRefreshMonitor() {
+      if (this.raf !== undefined || typeof requestAnimationFrame !== 'function') return;
+      const tick = now => {
+        this.raf = undefined;
+        if (document.visibilityState === 'visible') {
+          const frames = this.refreshFrames;
+          frames.push(now);
+          while (frames.length && now - frames[0] > 2000) frames.shift();
+        }
+        this.startRefreshMonitor();
+      };
+      try { this.raf = requestAnimationFrame(tick); }
+      catch { this.raf = undefined; }
+    }
+
+    startPresentationMonitor() {
+      if (this.rvfc !== undefined || typeof this.video.requestVideoFrameCallback !== 'function') return;
+      const tick = (now, metadata) => {
+        this.rvfc = undefined;
+        if (this.peer && this.video.srcObject) {
+          const samples = this.presentation.samples;
+          samples.push({now, mediaTime: metadata.mediaTime,
+            expectedDisplayTime: Number.isFinite(metadata.expectedDisplayTime) &&
+              metadata.expectedDisplayTime > 0 ? metadata.expectedDisplayTime : now,
+            width: metadata.width, height: metadata.height});
+          if (samples.length > 900) samples.splice(0, samples.length - 900);
+        }
+        this.startPresentationMonitor();
+      };
+      try { this.rvfc = this.video.requestVideoFrameCallback(tick); }
+      catch { this.rvfc = undefined; }
     }
 
     async signal(options) {
@@ -503,10 +663,15 @@ window.CloudGamingWindowsPlayer = (() => {
           iceTransportPolicy: reply.ice_transport_policy === 'relay' ? 'relay' : 'all',
         });
         this.peer = peer;
-        const phase = reply.phase === 'auth' ? 'auth' : 'game';
+        const phase = reply.phase === 'desktop' ? 'desktop' : reply.phase === 'auth' ? 'auth' : 'game';
         const relayTransport = /[?&]transport=relay(?:&|$)/.test(this.endpoint);
         this.input = inputControls(this.video, peer, signal, this.onChange, phase,
-          () => phase === 'game' && this.escapeToGame === true);
+          () => phase === 'game' && this.escapeToGame === true,
+          server => {
+            this.serverMetrics = server;
+            this.serverMetricsAt = performance.now();
+            this.onChange();
+          });
         const media = new MediaStream();
         peer.addEventListener('track', ({track, streams}) => {
           if (track.kind === 'audio' && this.audio &&
@@ -553,7 +718,7 @@ window.CloudGamingWindowsPlayer = (() => {
         waitingForFrame = false;
         this.phase = phase;
         this.onPhase(phase);
-        if (phase === 'game') {
+        if (phase === 'game' || phase === 'desktop') {
           if (this.audioEnabled) this.enableAudio();
           await this.exchangeSignal(signal, {method: 'POST', headers: {'Content-Type': 'application/json'},
             body: JSON.stringify({generation: reply.generation, operation: 'frame'})});
@@ -594,16 +759,16 @@ window.CloudGamingWindowsPlayer = (() => {
           const reply = await this.exchangeSignal(signal);
           if (reply.generation === generation) {
             const state = this.peer?.connectionState;
-            if (this.phase !== 'auth' && this.phase !== 'game') continue;
+            if (!['auth', 'game', 'desktop'].includes(this.phase)) continue;
             const now = performance.now();
             const disconnected = ['disconnected', 'failed'].includes(state);
             disconnectedAt = disconnected ? (disconnectedAt ?? now) : undefined;
             inputUnavailableAt = this.input?.transportReady() ? undefined : (inputUnavailableAt ?? now);
             const lostMedia = state === 'failed' || (disconnectedAt !== undefined && now - disconnectedAt >= 2500);
-            const inputTimeout = this.phase === 'game' ? 3500 : 10000;
+            const inputTimeout = this.phase === 'game' || this.phase === 'desktop' ? 3500 : 10000;
             const lostInput = inputUnavailableAt !== undefined && now - inputUnavailableAt >= inputTimeout;
             if (!lostMedia && !lostInput) continue;
-            if (this.phase === 'game') this.release();
+            if (this.phase === 'game' || this.phase === 'desktop') this.release();
             try {
               await this.retry(generation, signal);
             } catch (error) {
@@ -615,7 +780,7 @@ window.CloudGamingWindowsPlayer = (() => {
           }
           const waitMs = this.phase === 'auth'
             ? (this.isCs2 ? this.offerWaitMs : 240000)
-            : (this.isCs2 ? 210000 : 90000);
+            : this.phase === 'desktop' ? 300000 : (this.isCs2 ? 210000 : 90000);
           this.onPhase(null);
           await this.connect(generation, 2, waitMs);
           return;
@@ -637,7 +802,13 @@ window.CloudGamingWindowsPlayer = (() => {
     get isCs2() { return this.video.dataset?.cs2Menu === '1'; }
     get offerWaitMs() { return this.isCs2 ? 450000 : 255000; }
     get inputReady() { return Boolean(this.input?.ready()); }
-    get locked() { return this.phase === 'auth' ? this.inputReady : document.pointerLockElement === this.video; }
+    get locked() {
+      return this.phase === 'auth'
+        ? this.inputReady
+        : this.phase === 'desktop'
+          ? document.pointerLockElement === this.video
+          : document.pointerLockElement === this.video;
+    }
     tapFunctionKey(number) { return this.input?.tapFunctionKey(number) === true; }
 
     async stats() {
@@ -665,6 +836,27 @@ window.CloudGamingWindowsPlayer = (() => {
       const seconds = previous ? Math.max(0.001, (now - previous.at) / 1000) : 0;
       const change = (current, old) => Number.isFinite(current) && Number.isFinite(old)
         ? Math.max(0, current - old) : null;
+      const inputCounters = this.input?.metrics?.() ?? null;
+      const inputRate = key => {
+        const delta = change(inputCounters?.[key], previous?.input?.[key]);
+        return delta != null && seconds ? delta / seconds : null;
+      };
+      const input = inputCounters ? {
+        controlPacketsPerSecond: inputRate('controlPackets'),
+        motionPacketsPerSecond: inputRate('motionPackets'),
+        pointerEventsPerSecond: inputRate('pointerEvents'),
+        pointerPacketsPerSecond: inputRate('pointerPackets'),
+        pointerCoalescingRatio: (() => {
+          const events = inputRate('pointerEvents');
+          const packets = inputRate('pointerPackets');
+          return events && packets != null
+            ? Math.max(0, Math.min(1, 1 - packets / events)) : null;
+        })(),
+        backpressureSincePrevious: change(
+          inputCounters.controlBackpressure, previous?.input?.controlBackpressure),
+        controlBufferedBytes: inputCounters.controlBufferedBytes,
+        maxControlBufferedBytes: inputCounters.maxControlBufferedBytes,
+      } : null;
       const decoded = change(video.framesDecoded, previous?.video?.framesDecoded);
       const received = change(video.packetsReceived, previous?.video?.packetsReceived);
       const lost = change(video.packetsLost, previous?.video?.packetsLost);
@@ -677,6 +869,27 @@ window.CloudGamingWindowsPlayer = (() => {
       const jitterSamples = change(video.jitterBufferEmittedCount, previous?.video?.jitterBufferEmittedCount);
       const jitterDelay = change(video.jitterBufferDelay, previous?.video?.jitterBufferDelay);
       const quality = this.video.getVideoPlaybackQuality?.();
+      const displayTimestamp = sample => Number.isFinite(sample.expectedDisplayTime) &&
+        sample.expectedDisplayTime > 0 ? sample.expectedDisplayTime : sample.now;
+      const presented = this.presentation.samples.filter(sample =>
+        now - displayTimestamp(sample) <= 2000).sort((left, right) =>
+        displayTimestamp(left) - displayTimestamp(right));
+      const displayIntervals = presented.slice(1).map((sample, index) =>
+        displayTimestamp(sample) - displayTimestamp(presented[index])).filter(value => value > 0);
+      const displayFps = presented.length > 1
+        ? (presented.length - 1) * 1000 / Math.max(0.001,
+          displayTimestamp(presented[presented.length - 1]) - displayTimestamp(presented[0]))
+        : null;
+      const refresh = this.refreshFrames.filter(at => now - at <= 2000);
+      const refreshFps = refresh.length > 1
+        ? (refresh.length - 1) * 1000 / Math.max(0.001, refresh[refresh.length - 1] - refresh[0])
+        : null;
+      const displayCadence = displayIntervals.length ? {
+        p50Ms: percentile(displayIntervals, 0.50),
+        p95Ms: percentile(displayIntervals, 0.95),
+        p99Ms: percentile(displayIntervals, 0.99),
+        samples: displayIntervals.length,
+      } : null;
       const media = [{
         kind: 'video',
         codec: codec?.mimeType?.replace(/^video\//i, '').toUpperCase() ?? null,
@@ -689,7 +902,10 @@ window.CloudGamingWindowsPlayer = (() => {
         averageFrameDecodeMs: decodedInterval && decodeTime != null
           ? decodeTime / decodedInterval * 1000 : null,
         decodedFps: seconds && decoded != null ? decoded / seconds : null,
-        renderedFps: seconds && decoded != null ? decoded / seconds : null,
+        renderedFps: displayFps ?? (seconds && decoded != null ? decoded / seconds : null),
+        displayFps,
+        refreshFps,
+        displayCadence,
         bitrateKbps: seconds && bytes != null ? bytes * 8 / seconds / 1000 : null,
         intervalLossPercent: received && lost != null ? lost / (received + lost) * 100 : null,
         droppedSincePrevious: dropped,
@@ -736,9 +952,11 @@ window.CloudGamingWindowsPlayer = (() => {
           jitterBufferEmittedCount: audio.jitterBufferEmittedCount,
           jitterBufferDelay: audio.jitterBufferDelay,
         },
+        input: inputCounters,
       };
       return {
         media,
+        input,
         connections: pair ? [{
           id: pair.id,
           selectedPairRttMs: Number.isFinite(pair.currentRoundTripTime)
@@ -748,9 +966,14 @@ window.CloudGamingWindowsPlayer = (() => {
           localProtocol: local?.protocol,
           remoteProtocol: remote?.protocol,
           remoteAddressFamily: remote?.address?.includes(':') ? 'IPv6' : 'IPv4',
-          protocol: pair.protocol,
+          protocol: pair.protocol || local?.protocol || remote?.protocol || null,
         }] : [],
-        server: null,
+        server: this.serverMetrics,
+        serverMetricsAgeMs: this.serverMetricsAt
+          ? performance.now() - this.serverMetricsAt : null,
+        displayFps,
+        refreshFps,
+        displayCadence,
         statsReadMs: performance.now() - started,
       };
     }
@@ -873,6 +1096,9 @@ window.CloudGamingWindowsPlayer = (() => {
       this.controller = undefined;
       this.peer?.close();
       this.peer = this.input = undefined;
+      this.serverMetrics = null;
+      this.serverMetricsAt = 0;
+      this.presentation.samples.length = 0;
       this.phase = null;
       this.escapeToGame = false;
       this.video.srcObject = null;

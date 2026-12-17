@@ -23,6 +23,7 @@ CS2_AUDIO_KBPS = frozenset((64, 96, 128, 160, 192))
 CS2_AUDIO_FRAME_MS = frozenset((10, 20))
 CS2_PLAYOUT_MAX_MS = frozenset((0, 20, 30))
 GTA_VIDEO_KBPS = frozenset((10000, 12000, 15000, 18000, 20000, 22000, 25000, 28000, 30000, 35000))
+DEVELOPER_VIDEO_KBPS = frozenset((12000, 15000, 18000, 20000, 22000, 25000))
 WINDOWS_REDIST_ASSETS = {
     "vcredist_2010_x86.exe": "67313b3d1bc86e83091e8de22981f14968f1a7fb12eb7ad467754c40cd94cc3d",
     "vcredist_2010_x64.exe": "cc7ec044218c72a9a15fca2363baed8fc51095ee3b2a7593476771f9eba3d223",
@@ -82,9 +83,35 @@ def gta_media_profile():
     }
 
 
+def developer_media_profile():
+    """Low-latency 1080p60 developer desktop profile."""
+    values = {}
+    for name, default, allowed in (
+            ("PCG_DEVELOPER_VIDEO_KBPS", 20000, DEVELOPER_VIDEO_KBPS),
+            ("PCG_DEVELOPER_VIDEO_FEC_PERCENT", 10, (0, 10, 20)),
+            ("PCG_DEVELOPER_AUDIO_KBPS", 128, (64, 96, 128, 160, 192)),
+            ("PCG_DEVELOPER_AUDIO_FRAME_MS", 10, (10, 20)),
+            ("PCG_DEVELOPER_PLAYOUT_MAX_MS", 20, (0, 10, 20, 30))):
+        raw = os.environ.get(name, str(default))
+        if not raw.isdecimal() or int(raw) not in allowed:
+            raise ValueError(f"Invalid {name}")
+        values[name] = int(raw)
+    return {
+        "width": 1920,
+        "height": 1080,
+        "video_kbps": values["PCG_DEVELOPER_VIDEO_KBPS"],
+        "fec_percent": values["PCG_DEVELOPER_VIDEO_FEC_PERCENT"],
+        "audio_kbps": values["PCG_DEVELOPER_AUDIO_KBPS"],
+        "audio_frame_ms": values["PCG_DEVELOPER_AUDIO_FRAME_MS"],
+        "playout_max_ms": values["PCG_DEVELOPER_PLAYOUT_MAX_MS"],
+    }
+
+
 class WindowsSender:
-    def __init__(self, runtime, username, egress, *, app_id=3240220, ice_port_range=None):
-        if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", username):
+    def __init__(self, runtime, username, egress, *, app_id=3240220, ice_port_range=None,
+                 developer=False):
+        if not re.fullmatch(r"pcg-[a-z0-9]{1,16}", username) or (
+                developer and username != "pcg-dev"):
             raise ValueError("Expected the limited Windows username")
         if (not isinstance(egress, IPv4Network) or egress.prefixlen != 30
                 or not egress.subnet_of(IPv4Network("172.31.0.0/16"))):
@@ -100,6 +127,7 @@ class WindowsSender:
                     or not 1024 <= ice_port_range[0] <= ice_port_range[1] <= 65535):
                 raise ValueError("Invalid WebRTC UDP port range")
         self.app_id = app_id
+        self.developer = developer
         self.game = game(app_id)
         self.ice_port_range = ice_port_range
 
@@ -342,6 +370,30 @@ Set-SeatNic '{egress_mac.replace(':', '-')}' '{self.egress.network_address + 2}'
                 powershell(send, ["-NoProfile", "-NonInteractive", "-Command",
                                   f"[IO.File]::Delete('{mode}')"])
         self.runtime.capture_scripts_state = state
+
+    def install_developer_scripts(self):
+        names = (
+            "Test-QAWebRtc.ps1", "Run-DeveloperDesktop.ps1",
+            "QAPilotSendInput.cs", "PilotGst.cs", "CustomerConsole.cs",
+            "Test-QAGraphics.ps1", "Get-CustomerSteamRoot.ps1",
+            "Enable-QAPilotAutologon.ps1", "Provision-DeveloperAdmin.ps1",
+            "Prepare-DeveloperLibraries.ps1", "Switch-PortableSeatConsole.ps1",
+            "Set-PortableSeatProfile.ps1", "Initialize-DeveloperProfile.ps1",
+        )
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            powershell(send, [
+                "-NoProfile", "-NonInteractive", "-Command",
+                f"$null=[IO.Directory]::CreateDirectory('{SCRIPTS}')",
+            ], timeout=30)
+        identity = self._ensure_script_bundle(names)
+        state = (identity, "developer")
+        if getattr(self.runtime, "developer_scripts_state", None) == state:
+            return
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            mode = SCRIPTS / "story-mode"
+            powershell(send, ["-NoProfile", "-NonInteractive", "-Command",
+                              f"[IO.File]::Delete('{mode}')"])
+        self.runtime.developer_scripts_state = state
 
     def prepare_gta_prerequisites(self):
         name = "Prepare-GtaPrerequisites.ps1"
@@ -1499,6 +1551,57 @@ $media = Get-Process -Id $id -ErrorAction Stop
         self.runtime.windows_sender_process = tuple(map(int, result.split(":")))
         return True
 
+    def start_developer(self, endpoint, *, width=1920, height=1080,
+                        video_kbps=20000, fec_percent=10, audio_kbps=128,
+                        audio_frame_ms=10, playout_max_ms=20, sender_turn=None):
+        """Start full-desktop WGC/NVENC/WebRTC in the persistent admin session."""
+        if (not self.developer or not re.fullmatch(
+                r"http://10\.0\.2\.2:18751/[A-Za-z0-9_-]{32}/whip", endpoint)
+                or (width, height) not in ((1920, 1080), (2560, 1440))
+                or video_kbps not in DEVELOPER_VIDEO_KBPS
+                or fec_percent not in (0, 10, 20)
+                or audio_kbps not in CS2_AUDIO_KBPS
+                or audio_frame_ms not in CS2_AUDIO_FRAME_MS
+                or playout_max_ms not in CS2_PLAYOUT_MAX_MS):
+            raise ValueError("Invalid Developer Full Access media configuration")
+        self.install_developer_scripts()
+        args = (
+            f'-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy RemoteSigned '
+            f'-File "{SCRIPTS}\\Test-QAWebRtc.ps1" -Endpoint {endpoint} '
+            f'-DeveloperDesktop -DeveloperCapture wgc -PilotDirectSender '
+            f'-PilotDataChannel -PilotLowDelay -PilotTrace -PilotStun '
+            f'-PilotDirectAudio -PilotGccFollow '
+            f'-PilotVideoKbps {video_kbps} -PilotFecPercent {fec_percent} '
+            f'-PilotAudioKbps {audio_kbps} -PilotAudioFrameMs {audio_frame_ms} '
+            f'-PilotPlayoutMaxMs {playout_max_ms} '
+            f'-PilotWidth {width} -PilotHeight {height} -DurationSeconds 14700'
+        )
+        if self.ice_port_range:
+            args += f' -IceMinPort {self.ice_port_range[0]} -IceMaxPort {self.ice_port_range[1]}'
+            self.ensure_webrtc_firewall(self.ice_port_range)
+        if sender_turn is not None:
+            if (not isinstance(sender_turn, str)
+                    or not re.fullmatch(r"turn://[^'\"\s]+@[0-9a-fA-F.:\[\]]+:[0-9]{1,5}", sender_turn)):
+                raise ValueError("Invalid developer TURN route")
+            args += f" -PilotTurnUrl {sender_turn}"
+        command = f"""
+$principal = Get-LocalUser -Name '{self.username}'
+$administrators = @((Get-LocalGroupMember -SID 'S-1-5-32-544').SID)
+if (!$principal.Enabled -or $principal.SID -notin $administrators) {{
+    throw 'Expected the dedicated Developer Full Access administrator.'
+}}
+Add-Type -Path '{SCRIPTS}\\CustomerConsole.cs'
+$id = [CustomerConsole]::RunDeveloper($principal.SID.Value, '{POWERSHELL}', '{args}', 0)
+$media = Get-Process -Id $id -ErrorAction Stop
+[string]$id + ':' + $media.StartTime.ToFileTimeUtc()
+"""
+        with ready_agent(self.runtime.sockets / "agent.sock") as send:
+            result = launch_receipt(send, command)
+        if not re.fullmatch(r"[0-9]{1,10}:[0-9]{1,20}", result):
+            raise RuntimeError("Unverified Windows developer sender identity")
+        self.runtime.windows_sender_process = tuple(map(int, result.split(":")))
+        return True
+
     def ensure_webrtc_firewall(self, port_range):
         """Allow the exact WebRTC UDP port without exposing a firewall prompt."""
         start, end = port_range
@@ -1886,3 +1989,140 @@ def run_pattern(sender, network: WindowsLeaseNetwork, call, generation, stopping
             with suppress(SignalingConflict):
                 exchange.request("revoke")
     return ready
+
+
+def run_developer_desktop(sender, network: WindowsLeaseNetwork, media, generation, stopping, *,
+                          width=1920, height=1080, video_kbps=20000, fec_percent=10,
+                          audio_kbps=128, audio_frame_ms=10, playout_max_ms=20,
+                          restart=None, display_disable=None, display_ready=None,
+                          configure_dwm=None):
+    """Hold one persistent developer desktop until Stop, restart or worker shutdown.
+
+    Closing the browser only drops its media consumer. The VM, profile, game
+    libraries and sender remain alive; a reconnect rotates the media generation
+    through the same isolated UDP path without touching the guest session.
+    """
+    from windows_developer import DeveloperMediaExchange, DeveloperMediaReset
+
+    def call(**payload):
+        return media(payload)
+
+    claimed = call(operation="claim", generation=generation)
+    if not claimed:
+        raise SignalingConflict("Developer lease is no longer active")
+    generation = claimed["generation"]
+    if claimed.get("stop_requested"):
+        return False
+    sender_failures = 0
+    started = monotonic()
+    try:
+        while not stopping():
+            exchange = DeveloperMediaExchange(
+                call, generation, network.permit_media_endpoints,
+                network.permit_media_addresses)
+            reason = None
+            try:
+                with network.signal(exchange) as broker:
+                    if not sender.start_developer(
+                            broker.endpoint, width=width, height=height,
+                            video_kbps=video_kbps, fec_percent=fec_percent,
+                            audio_kbps=audio_kbps, audio_frame_ms=audio_frame_ms,
+                            playout_max_ms=playout_max_ms):
+                        raise RuntimeError(
+                            "Could not dispatch the Developer Full Access sender")
+                    LOG.info(
+                        "Developer desktop %sx%s sender started in generation %s",
+                        width, height, generation)
+                    ready_sent = False
+                    next_alive = monotonic() + 1.5
+                    while not stopping():
+                        row = exchange.request("poll")
+                        if not row:
+                            reason = "conflict"
+                            break
+                        if row.get("stop_requested"):
+                            reason = "stop"
+                            break
+                        if row.get("restart_requested"):
+                            reason = "restart"
+                            break
+                        if row.get("retry_requested"):
+                            reason = "retry"
+                            break
+                        if (row.get("observed_frame") and exchange.media_permitted.is_set()
+                                and broker.media_connected() and not ready_sent):
+                            exchange.request("ready")
+                            ready_sent = True
+                            LOG.info(
+                                "Developer desktop %s active after %.1fs in generation %s",
+                                network.session, monotonic() - started, generation)
+                        if monotonic() >= next_alive:
+                            next_alive = monotonic() + 1.5
+                            if not sender.alive():
+                                reason = "sender_exited"
+                                break
+                        exchange.closed.wait(0.5)
+            except DeveloperMediaReset as error:
+                LOG.info("Developer media reset: %s", error)
+                try:
+                    current = call(operation="poll", generation=generation) or {}
+                except Exception:
+                    current = {}
+                if current.get("stop_requested"):
+                    reason = "stop"
+                elif current.get("restart_requested"):
+                    reason = "restart"
+                else:
+                    reason = "retry"
+            finally:
+                exchange.close()
+                if not sender.stop():
+                    raise RuntimeError("Could not stop the developer Windows sender")
+            if reason == "stop":
+                return True
+            if reason == "retry":
+                if stopping():
+                    return True
+                updated = call(operation="new-generation", generation=generation)
+                if not updated:
+                    return True
+                generation = updated["generation"]
+                sender_failures = 0
+                continue
+            if reason == "restart":
+                if display_disable is not None:
+                    display_disable()
+                call(operation="restarting", generation=generation)
+                if restart is None or restart() is not True:
+                    raise RuntimeError("Windows developer reboot did not complete")
+                if display_ready is not None:
+                    display_ready()
+                if configure_dwm is not None:
+                    configure_dwm()
+                call(operation="running", generation=generation)
+                updated = call(operation="new-generation", generation=generation)
+                if not updated:
+                    raise RuntimeError("Developer media could not restart after reboot")
+                generation = updated["generation"]
+                sender_failures = 0
+                LOG.info("Developer desktop restarted in generation %s", generation)
+                continue
+            if reason == "sender_exited":
+                sender_failures += 1
+                if sender_failures >= 3:
+                    raise RuntimeError(
+                        "The developer desktop sender exited three times consecutively")
+                updated = call(operation="new-generation", generation=generation)
+                if not updated:
+                    raise RuntimeError("Developer desktop lease ended after sender exit")
+                generation = updated["generation"]
+                sleep(1)
+                continue
+            if stopping():
+                return True
+            if reason == "conflict":
+                return True
+    finally:
+        if not sender.stop():
+            LOG.warning("Developer sender cleanup could not be confirmed")
+    return True

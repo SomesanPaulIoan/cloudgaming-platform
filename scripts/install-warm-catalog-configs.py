@@ -58,8 +58,8 @@ def warm_configuration(base):
         configuration["virtual_display"] = {
             "driver": "/opt/cloudgaming-windows-all-current/"
                       "guest/windows/assets/vdd-26.12.3-driver.zip",
-            "width": 2560,
-            "height": 1440,
+            "width": 1920,
+            "height": 1080,
         }
         configuration["gta_video_kbps"] = 25000
     return configuration

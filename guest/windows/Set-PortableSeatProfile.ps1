@@ -2,12 +2,16 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Bind','Unbind')][string]$Action,
-    [Parameter(Mandatory)][ValidatePattern('^pcg-[a-z0-9]{1,16}$')][string]$SeatUser
+    [Parameter(Mandatory)][ValidatePattern('^pcg-[a-z0-9]{1,16}$')][string]$SeatUser,
+    [switch]$AllowDeveloperAdministrator
 )
 $ErrorActionPreference = 'Stop'
 $user = Get-LocalUser -Name $SeatUser
 $sid = $user.SID.Value
-if (!$user.Enabled -or $user.SID -in @((Get-LocalGroupMember -SID 'S-1-5-32-544').SID)) {
+$isAdministrator = $user.SID -in @((Get-LocalGroupMember -SID 'S-1-5-32-544').SID)
+if (!$user.Enabled -or ($isAdministrator -and
+        !($AllowDeveloperAdministrator -and $SeatUser -eq 'pcg-dev')) -or
+    (!$isAdministrator -and $AllowDeveloperAdministrator)) {
     throw 'Expected an enabled limited seat account'
 }
 if ((Test-Path "Registry::HKEY_USERS\$sid") -or

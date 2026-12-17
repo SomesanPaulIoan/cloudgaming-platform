@@ -302,7 +302,8 @@ def install_canary_virtual_display(runtime, spec):
     def invoke(action, *arguments):
         return invoke_canary_vdd(runtime, action, *arguments)
 
-    installed = invoke("install", archive)
+    installed = invoke("install", archive, "--width", str(spec["width"]),
+                       "--height", str(spec["height"]))
     if "REBOOT" in installed["device"]:
         with ready_agent(agent, timeout=30) as send:
             boot = powershell(send, [
@@ -338,7 +339,9 @@ def install_canary_virtual_display(runtime, spec):
 def set_canary_virtual_display(runtime, spec, enabled):
     """Attach VDD only after logon; remove it before any console transition."""
     if (not isinstance(spec, dict)
-            or set(spec) != {"driver", "width", "height"}):
+            or set(spec) != {"driver", "width", "height"}
+            or type(spec["width"]) is not int or type(spec["height"]) is not int
+            or (spec["width"], spec["height"]) not in ((1920, 1080), (2560, 1440))):
         raise RuntimeError("The canary virtual display specification is invalid")
     if enabled:
         created = invoke_canary_vdd(runtime, "create-vdd")
@@ -349,14 +352,19 @@ def set_canary_virtual_display(runtime, spec, enabled):
         deadline = monotonic() + 75
         while monotonic() < deadline:
             try:
-                selected = invoke_canary_vdd(runtime, "mode")
+                selected = invoke_canary_vdd(
+                    runtime, "mode", "--width", str(spec["width"]),
+                    "--height", str(spec["height"]))
                 if selected.get("mode", "").endswith(":0"):
                     return selected
-                last_error = RuntimeError("The VDD 1440p mode was rejected")
+                last_error = RuntimeError(
+                    f"The VDD {spec['width']}x{spec['height']} mode was rejected")
             except (RuntimeError, json.JSONDecodeError, OSError) as error:
                 last_error = error
             sleep(0.5)
-        raise RuntimeError("The VDD 1440p mode did not activate") from last_error
+        raise RuntimeError(
+            f"The VDD {spec['width']}x{spec['height']} mode did not activate"
+        ) from last_error
     if invoke_canary_vdd(runtime, "remove-vdd") != "VDD_DEVICE_ABSENT":
         raise RuntimeError("The VDD device instance did not detach")
     return "VDD_DEVICE_ABSENT"
@@ -474,6 +482,46 @@ def run(configuration):
     slot_name = bdf[5:7]
     readonly_library = cfg.get("readonly_library") is True
     permanent = cfg.get("permanent")
+    developer_raw = cfg.get("developer_access")
+    developer_config = None
+    if developer_raw is not None:
+        if not isinstance(developer_raw, dict):
+            raise RuntimeError("The Developer Full Access specification is invalid")
+        if developer_raw.get("enabled", True):
+            allowed = {
+                "enabled", "width", "height", "video_kbps", "fec_percent",
+                "audio_kbps", "audio_frame_ms", "playout_max_ms",
+                "profile_account", "workspace",
+            }
+            if set(developer_raw) - allowed:
+                raise RuntimeError("Unknown Developer Full Access configuration key")
+            developer_config = {
+                "width": developer_raw.get("width", 1920),
+                "height": developer_raw.get("height", 1080),
+                "video_kbps": developer_raw.get("video_kbps", 20000),
+                "fec_percent": developer_raw.get("fec_percent", 10),
+                "audio_kbps": developer_raw.get("audio_kbps", 128),
+                "audio_frame_ms": developer_raw.get("audio_frame_ms", 10),
+                "playout_max_ms": developer_raw.get("playout_max_ms", 20),
+                "profile_account": developer_raw.get("profile_account", 9999999),
+                "workspace": developer_raw.get(
+                    "workspace", "/var/lib/pcg-windows-catalog/developer"),
+            }
+            if ((developer_config["width"], developer_config["height"]) not in
+                    ((1920, 1080), (2560, 1440))
+                    or developer_config["video_kbps"] not in (12000, 15000, 18000, 20000, 22000, 25000)
+                    or developer_config["fec_percent"] not in (0, 10, 20)
+                    or developer_config["audio_kbps"] not in (64, 96, 128, 160, 192)
+                    or developer_config["audio_frame_ms"] not in (10, 20)
+                    or developer_config["playout_max_ms"] not in (0, 10, 20, 30)
+                    or type(developer_config["profile_account"]) is not int
+                    or developer_config["profile_account"] < 1):
+                raise RuntimeError("The Developer Full Access media profile is invalid")
+            if permanent is None or virtual_display is None:
+                raise RuntimeError("Developer Full Access requires a permanent warm VM and virtual display")
+            if (virtual_display["width"], virtual_display["height"]) != (
+                    developer_config["width"], developer_config["height"]):
+                raise RuntimeError("Developer Full Access must match the configured virtual display")
     steam_local_vdf = cfg.get("steam_local_vdf")
     game_only_capture = cfg.get("game_only_capture")
     cs2 = cfg.get("cs2")
@@ -591,6 +639,72 @@ def run(configuration):
                 or any(type(app_id) is not int or app_id not in games for app_id in catalog_apps)):
             raise RuntimeError("The Windows catalog application advertisement is invalid")
         games = {app_id: games[app_id] for app_id in catalog_apps}
+        identity = pwd.getpwnam(cfg["qemu_user"])
+        if identity.pw_uid == 0:
+            raise RuntimeError("QEMU must use an unprivileged account")
+        qemu_gid = grp.getgrnam("kvm").gr_gid
+        warm_storage_ports = None
+        if permanent is not None:
+            warm_storage_ports = tuple(cfg.get("warm_storage_ports") or (
+                ("warm-profile", "warm-library", "warm-library-2", "warm-library-3")
+                if developer_config is not None else ("warm-profile", "warm-library")))
+            if (len(warm_storage_ports) < (4 if developer_config is not None else 2)
+                    or any(not re.fullmatch(r"[a-zA-Z0-9-]{1,15}", port)
+                           for port in warm_storage_ports)
+                    or len(set(warm_storage_ports)) != len(warm_storage_ports)):
+                raise RuntimeError("Invalid warm storage controller list")
+        developer_libraries = None
+        developer_workspace = None
+        if developer_config is not None:
+            if 730 not in games or 3240220 not in games:
+                raise RuntimeError(
+                    "Developer Full Access requires GTA V Enhanced and CS2 libraries")
+            common_candidates = []
+            for app_id, spec in games.items():
+                if app_id in (3240220, 730) or not spec.get("library"):
+                    continue
+                library_path = Path(spec["library"]).resolve(strict=True)
+                if library_path.name == "steam-library-20261206-9games.qcow2":
+                    common_candidates.append((app_id, library_path))
+            if not common_candidates:
+                raise RuntimeError(
+                    "Developer Full Access requires the shared 9-game Steam library")
+            common_app, common_library = common_candidates[0]
+            developer_libraries = (
+                {
+                    "app_id": 3240220,
+                    "bus": warm_storage_ports[1],
+                    "node": "pcg-dev-gta",
+                    "device": "pcg-dev-gta-ctrl",
+                    "serial": "pcg-gta",
+                    "library": games[3240220]["library"],
+                },
+                {
+                    "app_id": common_app,
+                    "bus": warm_storage_ports[2],
+                    "node": "pcg-dev-games",
+                    "device": "pcg-dev-games-ctrl",
+                    "serial": "pcg-games",
+                    "library": common_library,
+                },
+                {
+                    "app_id": 730,
+                    "bus": warm_storage_ports[3],
+                    "node": "pcg-dev-cs2",
+                    "device": "pcg-dev-cs2-ctrl",
+                    "serial": "pcg-cs2",
+                    "library": games[730]["library"],
+                },
+            )
+            developer_workspace = Path(developer_config["workspace"])
+            developer_workspace.mkdir(mode=0o700, exist_ok=True)
+            developer_workspace.chmod(0o750)
+            if os.geteuid() == 0:
+                os.chown(developer_workspace, 0, qemu_gid)
+            metadata = developer_workspace.lstat()
+            if (not stat.S_ISDIR(metadata.st_mode) or metadata.st_uid != 0
+                    or metadata.st_mode & 0o027):
+                raise RuntimeError("Unexpected Developer Full Access workspace")
         disk = info["virtual-size"]
         registry = LocalLeases(workspace / "leases.db", Budget(8, 16384, disk, 12),
                             golden, workspace, sysfs=Path("/sys/bus/pci/devices"), capacity=1,
@@ -604,10 +718,6 @@ def run(configuration):
                 namespace = f"pcg-staging-{item.session}"
                 if namespace in subprocess.check_output(["ip", "netns", "list"], text=True):
                     subprocess.run(["ip", "netns", "delete", namespace], timeout=20)
-        identity = pwd.getpwnam(cfg["qemu_user"])
-        if identity.pw_uid == 0:
-            raise RuntimeError("QEMU must use an unprivileged account")
-        qemu_gid = grp.getgrnam("kvm").gr_gid
         backend = Controller(cfg["controller"], rig, cfg["token"])
         subnet = session_subnet(rig, slot_name)
         egress = IPv4Network(f"172.31.{subnet}.0/30")
@@ -621,8 +731,7 @@ def run(configuration):
                     profile_root=cfg.get("profile_root") if permanent is None else None,
                     profile_account=cfg.get("profile_account"),
                     profile_accounts=cfg.get("profile_accounts"),
-                    warm_storage_ports=("warm-profile", "warm-library")
-                    if permanent is not None else None)
+                    warm_storage_ports=warm_storage_ports)
         def issue_grant(session, _token):
             return backend.request(slot_data.uuid, "windows-save-grant", [str(session)])["grant"]
         gpu.journal = workspace / f"slot-{slot_name}-vfio.json"
@@ -701,9 +810,34 @@ foreach ($setting in @('standby-timeout-ac', 'standby-timeout-dc',
                     install_wgc_4ms_plugin(runtime)
                     configure_dwm_frame_rate(runtime)
                 install_steam_client_service(runtime)
-                if cfg.get("native_steam") is True:
+                if cfg.get("native_steam") is True or developer_config is not None:
                     bootstrap_native_steam(runtime)
                     logging.info("Permanent machine-wide Steam client bootstrapped on %s", bdf)
+                if game_only_capture is not None:
+                    # Run before developer scripts: the commercial Game-Only
+                    # compiler source may pin an older PilotGst.cs, while the
+                    # dedicated developer lease requires the current capture
+                    # and telemetry implementation.
+                    install_game_only_capture(runtime, game_only_capture)
+                    logging.info(
+                        "Permanent Windows Game-Only capture plugin verified on %s", bdf)
+                if developer_config is not None:
+                    installer = WindowsSender(
+                        runtime, "pcg-dev", egress, developer=True)
+                    installer.install_developer_scripts()
+                    with ready_agent(runtime.sockets / "agent.sock", timeout=60) as send:
+                        output = powershell(send, [
+                            "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                            "RemoteSigned", "-File",
+                            r"C:\Program Files\CloudGaming\Customer\Provision-DeveloperAdmin.ps1",
+                            "-SeatUser", "pcg-dev",
+                        ], timeout=120)
+                    if not output.startswith("DEVELOPER_ADMIN_READY:"):
+                        raise RuntimeError(
+                            f"Developer administrator provisioning failed: {output[-500:]}")
+                    logging.info(
+                        "Permanent Developer Full Access administrator configured on %s: %s",
+                        bdf, output)
                 if cfg.get("evaluation_required") is True:
                     license_state = sender.invoke(r"""
 function Get-TrialLicense {
@@ -725,15 +859,25 @@ if ($active.Count -ne 1) {
                         raise RuntimeError("The permanent Windows evaluation is unverified")
                     logging.info("Permanent Windows evaluation verified on %s (%s minutes remaining)",
                                  bdf, license_state.rsplit(":", 1)[1])
-                if game_only_capture is not None:
-                    install_game_only_capture(runtime, game_only_capture)
-                    logging.info(
-                        "Permanent Windows Game-Only capture plugin verified on %s", bdf)
                 prepare_display(runtime, cfg["display_assets"])
                 install_idle_miner(runtime, idle_user, miner_binary, miner_config)
+                if developer_config is not None:
+                    with ready_agent(runtime.sockets / "agent.sock", timeout=60) as send:
+                        profile = powershell(send, [
+                            "-NoProfile", "-NonInteractive", "-ExecutionPolicy",
+                            "RemoteSigned", "-File",
+                            r"C:\Program Files\CloudGaming\Customer\Initialize-DeveloperProfile.ps1",
+                        ], timeout=420)
+                    if profile != "DEVELOPER_PROFILE_INITIALIZED":
+                        raise RuntimeError(
+                            f"Developer profile initialization failed: {profile[-500:]}")
+                    logging.info(
+                        "Permanent Developer Full Access profile initialized on %s", bdf)
                 if virtual_display is not None:
                     install_canary_virtual_display(runtime, virtual_display)
-                    logging.info("Permanent Windows 1440p virtual display verified on %s", bdf)
+                    logging.info(
+                        "Permanent Windows %sx%s virtual display verified on %s",
+                        virtual_display["width"], virtual_display["height"], bdf)
                 if not sender.configure():
                     raise RuntimeError(
                         "The permanent Windows network was lost during console recovery")
@@ -757,32 +901,40 @@ if ($active.Count -ne 1) {
                                           portable_login_reboot=cfg.get("portable_login_reboot") is True,
                                           repair_portable_profile=cfg.get("repair_portable_profile") is True,
                                           steam_local_vdf=steam_local_vdf,
-                                          native_steam=cfg.get("native_steam") is True)
-                prewarm_started = monotonic()
-                prewarm_sender = WindowsSender(runtime, username, egress, app_id=3240220)
-                gta_spec = games[3240220]
-                prewarm_library = WindowsWarmLibrary(
-                    runtime.sockets / "qmp.sock", runtime.sockets / "agent.sock",
-                    gta_spec["library"], app_id=3240220, writable=True,
-                    workspace=runtime.directory, bus="warm-library",
-                    qemu_uid=identity.pw_uid, qemu_gid=qemu_gid,
-                    verify_owner=verify_owner)
-                prewarm_library.attach()
-                try:
-                    if not prewarm_sender.mount_library(gta_spec["build"]):
-                        raise RuntimeError("The prewarm GTA library did not come online")
-                    warm.guest.prewarm(prewarm_sender, gta_prerequisites=True)
-                except Exception:
-                    prewarm_library.detach()
-                    raise
-                # Keep the disposable, verified overlay attached for the first
-                # customer lease. Retiring it immediately after prewarm failed
-                # because Windows keeps a mounted NVMe device from completing
-                # asynchronous PCIe removal.
-                warm.prewarm_library = prewarm_library
-                logging.info(
-                    "Permanent Windows customer assets prewarmed in %.2fs on %s",
-                    monotonic() - prewarm_started, bdf)
+                                          native_steam=(
+                                              cfg.get("native_steam") is True
+                                              or developer_config is not None),
+                                          developer_libraries=developer_libraries,
+                                          developer_workspace=developer_workspace,
+                                          developer_profile_account=(
+                                              developer_config["profile_account"]
+                                              if developer_config is not None else 9999999))
+                if developer_config is None:
+                    prewarm_started = monotonic()
+                    prewarm_sender = WindowsSender(runtime, username, egress, app_id=3240220)
+                    gta_spec = games[3240220]
+                    prewarm_library = WindowsWarmLibrary(
+                        runtime.sockets / "qmp.sock", runtime.sockets / "agent.sock",
+                        gta_spec["library"], app_id=3240220, writable=True,
+                        workspace=runtime.directory, bus="warm-library",
+                        qemu_uid=identity.pw_uid, qemu_gid=qemu_gid,
+                        verify_owner=verify_owner)
+                    prewarm_library.attach()
+                    try:
+                        if not prewarm_sender.mount_library(gta_spec["build"]):
+                            raise RuntimeError("The prewarm GTA library did not come online")
+                        warm.guest.prewarm(prewarm_sender, gta_prerequisites=True)
+                    except Exception:
+                        prewarm_library.detach()
+                        raise
+                    # Keep the disposable, verified overlay attached for the first
+                    # customer lease. Retiring it immediately after prewarm failed
+                    # because Windows keeps a mounted NVMe device from completing
+                    # asynchronous PCIe removal.
+                    warm.prewarm_library = prewarm_library
+                    logging.info(
+                        "Permanent Windows customer assets prewarmed in %.2fs on %s",
+                        monotonic() - prewarm_started, bdf)
                 mining.start_idle(machine, 1)
                 return warm
 
@@ -796,8 +948,11 @@ if ($active.Count -ne 1) {
                     display_mode=(
                         lambda enabled: set_canary_virtual_display(
                             warm.runtime, virtual_display, enabled)
-                        if virtual_display is not None else None))
-                logging.info("Permanent Windows catalog worker ready for leases")
+                        if virtual_display is not None else None),
+                    developer=developer_config)
+                logging.info(
+                    "Permanent Windows %s worker ready for leases",
+                    "Developer Full Access" if developer_config is not None else "catalog")
                 service.serve(stop)
             return
 

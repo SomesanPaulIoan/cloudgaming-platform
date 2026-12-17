@@ -1,0 +1,58 @@
+{
+  "height": 8273,
+  "width": 1602,
+  "sections": [
+    {
+      "id": "",
+      "cls": "hero-2027",
+      "top": 0,
+      "height": 830
+    },
+    {
+      "id": "jocuri",
+      "cls": "catalog-2027 is-revealed",
+      "top": 830,
+      "height": 1008
+    },
+    {
+      "id": "cum-functioneaza",
+      "cls": "how-reference",
+      "top": 1838,
+      "height": 941
+    },
+    {
+      "id": "performanta",
+      "cls": "performance-2027 is-revealed",
+      "top": 2779,
+      "height": 1443
+    },
+    {
+      "id": "dispozitive",
+      "cls": "advantage-2027 is-revealed",
+      "top": 4222,
+      "height": 657
+    },
+    {
+      "id": "preturi",
+      "cls": "pricing-2027 is-revealed",
+      "top": 4879,
+      "height": 1295
+    },
+    {
+      "id": "faq",
+      "cls": "cg-section faq-section",
+      "top": 6174,
+      "height": 961
+    },
+    {
+      "id": "",
+      "cls": "final-2027 is-revealed",
+      "top": 7135,
+      "height": 600
+    }
+  ],
+  "images": [
+    "http://127.0.0.1:8894/static/art/anpc-sal-2026.png"
+  ],
+  "heroTitle": "Gaming ultra-performant.\nDirect în browser."
+}

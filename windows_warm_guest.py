@@ -25,6 +25,7 @@ class WindowsWarmGuest:
         self.username_value = username
         self.games = games
         self.lease = None
+        self.developer_lease = None
         self.vault = WindowsSaveQga(
             self._runtime, issue_grant, verify_runtime=self._verify_runtime)
 
@@ -191,6 +192,34 @@ if ((Test-Path -LiteralPath '{marker}' -PathType Leaf) -and
         if not sender.configure():
             raise RuntimeError("The synthetic QA seat did not configure its egress")
         return sender
+
+    def prepare_developer(self, session, username, lease):
+        """Prepare the isolated administrator desktop and its game libraries."""
+        self.verify_owner()
+        if (self.lease is not None or self.developer_lease is not None
+                or not isinstance(session, UUID) or username != "pcg-dev"):
+            raise RuntimeError("Expected one exclusive Developer Full Access lease")
+        developer = _DeveloperLease(self, session, username, lease)
+        self.developer_lease = developer
+        return developer.prepare()
+
+    def cleanup_developer(self, session, username):
+        self.verify_owner()
+        developer = self.developer_lease
+        if developer is None:
+            return True
+        if (session, username) != (developer.session, developer.username):
+            raise RuntimeError("Developer cleanup belongs to another lease")
+        result = developer.cleanup()
+        self.developer_lease = None
+        return result
+
+    def reboot_developer(self, session):
+        self.verify_owner()
+        developer = self.developer_lease
+        if developer is None or developer.session != session:
+            raise RuntimeError("Developer reboot belongs to another lease")
+        return developer.reboot()
 
     def prepare(self, session, account, username, setup, app_id):
         self.verify_owner()
@@ -589,3 +618,152 @@ if ($running.Count) {{
 
 # Backward-compatible import for tests and callers from the CS2-only release.
 _CS2CustomerLease = _StandardCustomerLease
+
+
+class _DeveloperLease:
+    """No-launcher desktop lifecycle for the dedicated pcg-dev seat."""
+
+    def __init__(self, host, session, username, lease):
+        self.host = host
+        self.session = session
+        self.username = username
+        self.lease = lease
+        ice_port_range = getattr(host, "ice_port_range", None)
+        if not isinstance(ice_port_range, tuple):
+            ice_port_range = None
+        self.sender = WindowsSender(
+            host.runtime, username, host.egress, app_id=3240220,
+            ice_port_range=ice_port_range, developer=True)
+
+    def _verify_steam(self):
+        result = self.sender.invoke(r"""
+$ErrorActionPreference='Stop'
+$steam = 'C:\Program Files (x86)\Steam\Steam.exe'
+if (!(Test-Path -LiteralPath $steam -PathType Leaf)) {
+    throw 'The machine-wide Steam client is not installed.'
+}
+$signature = Get-AuthenticodeSignature -LiteralPath $steam
+if ($signature.Status -ne 'Valid' -or
+        $signature.SignerCertificate.Subject -notmatch '(?:^|,\s*)(?:CN|O)=Valve\b') {
+    throw 'The machine-wide Steam client did not pass Valve signature verification.'
+}
+'DEVELOPER_STEAM_READY'
+""", command_timeout=45)
+        if result != "DEVELOPER_STEAM_READY":
+            raise RuntimeError("The machine-wide Steam client is not verified")
+
+    def _prepare_guest(self):
+        self.sender.install_developer_scripts()
+        self.sender.synchronize_clock()
+        if not self.sender.configure():
+            raise RuntimeError("The developer VM network did not configure")
+        self._verify_steam()
+        # Attach and assign G:/H:/I: to the developer NVMe libraries before
+        # GTA prerequisites inspect G:. Drive letters are not persisted in a
+        # freshly recreated Windows system overlay.
+        script = SCRIPTS / "Prepare-DeveloperLibraries.ps1"
+        with ready_agent(self.host.runtime.sockets / "agent.sock", timeout=45) as send:
+            output = powershell(send, [
+                "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
+                "-File", str(script), "-SeatUser", self.username,
+            ], timeout=240)
+        try:
+            libraries = json.loads(output)
+        except json.JSONDecodeError as error:
+            raise RuntimeError(
+                f"Developer library preparation returned invalid data: {output[-500:]}"
+            ) from error
+        for key in ("gta", "games", "cs2", "steam"):
+            if key not in libraries:
+                raise RuntimeError(f"Developer library preparation omitted {key}")
+        if not libraries["gta"].get("exists") or not libraries["games"].get("exists") or \
+                not libraries["cs2"].get("exists"):
+            raise RuntimeError("One or more developer Steam libraries are unavailable")
+        with ready_agent(self.host.runtime.sockets / "agent.sock", timeout=30) as send:
+            WindowsSaveQga._write(
+                send, r"C:\ProgramData\CloudGamingV2\developer-ready.json",
+                json.dumps(libraries, separators=(",", ":")).encode("ascii"))
+        if not getattr(self.host.runtime, "gta_prerequisites_ready", False):
+            self.sender.prepare_gta_prerequisites()
+            self.host.runtime.gta_prerequisites_ready = True
+        return True
+
+    def prepare(self):
+        started = monotonic()
+        result = self._prepare_guest()
+        LOG.info("Developer desktop preparation completed in %.2fs",
+                 monotonic() - started)
+        return result
+
+    def cleanup(self):
+        return self.sender.stop()
+
+    def reboot(self):
+        runtime = self.host.runtime
+        agent = runtime.sockets / "agent.sock"
+        with ready_agent(agent, timeout=45) as send:
+            boot_before = powershell(send, [
+                "-NoProfile", "-NonInteractive", "-Command",
+                "(Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToFileTimeUtc()",
+            ], timeout=30).strip()
+            armed = powershell(send, [
+                "-NoProfile", "-NonInteractive", "-ExecutionPolicy", "RemoteSigned",
+                "-File", str(SCRIPTS / "Enable-QAPilotAutologon.ps1"),
+                "-SeatUser", self.username,
+                "-AllowDeveloperAdministrator",
+                "-UseStoredSeatPassword",
+            ], timeout=60)
+            if armed != "CUSTOMER_AUTOLOGON_CONFIGURED":
+                raise RuntimeError("Windows did not arm the developer console for reboot")
+            send("guest-exec", {
+                "path": r"C:\Windows\System32\shutdown.exe",
+                "arg": ["/r", "/f", "/t", "0"],
+                "capture-output": False,
+            })
+        deadline = monotonic() + 360
+        last = ""
+        while monotonic() < deadline:
+            sleep(2)
+            probe = ""
+            prepare_error = None
+            status = None
+            try:
+                with ready_agent(agent, timeout=8) as send:
+                    probe = powershell(send, [
+                        "-NoProfile", "-NonInteractive", "-Command", rf"""
+$ErrorActionPreference='Stop'
+if (!('CustomerConsole' -as [type])) {{
+    Add-Type -Path '{SCRIPTS / 'CustomerConsole.cs'}'
+}}
+$seat = Get-LocalUser -Name '{self.username}'
+[pscustomobject]@{{
+    boot = (Get-CimInstance Win32_OperatingSystem).LastBootUpTime.ToFileTimeUtc()
+    owned = [CustomerConsole]::IsDeveloperOwnedBy($seat.SID.Value)
+}} | ConvertTo-Json -Compress
+"""], timeout=30)
+                # Close the probe's single-client QGA connection before
+                # preparation opens its own QGA sessions.
+                status = json.loads(probe)
+                last = probe
+            except (OSError, RuntimeError, TimeoutError, ValueError) as error:
+                prepare_error = error
+            if (prepare_error is None and status is not None
+                    and str(status.get("boot")) != boot_before
+                    and status.get("owned") is True):
+                # Let QEMU's virtio-serial chardev observe the probe socket
+                # close before the preparation session opens a fresh client.
+                sleep(0.2)
+                try:
+                    self._prepare_guest()
+                except (OSError, RuntimeError, TimeoutError, ValueError) as error:
+                    prepare_error = error
+                else:
+                    return True
+            if prepare_error is not None:
+                last = f"{probe}; {type(prepare_error).__name__}: {prepare_error}"
+            elif probe:
+                last = probe
+            if prepare_error is not None:
+                LOG.warning("Developer Windows reboot is not ready yet: %s", last)
+                continue
+        raise TimeoutError(f"Developer Windows reboot did not return its desktop ({last})")

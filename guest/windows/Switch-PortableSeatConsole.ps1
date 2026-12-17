@@ -3,17 +3,39 @@
 param(
     [Parameter(Mandatory)][ValidatePattern('^pcg-[a-z0-9]{1,16}$')][string]$SourceUser,
     [Parameter(Mandatory)][ValidatePattern('^pcg-[a-z0-9]{1,16}$')][string]$TargetUser,
-    [switch]$PortableTarget
+    [switch]$PortableTarget,
+    [switch]$DeveloperTarget,
+    [switch]$DeveloperSource
 )
 $ErrorActionPreference = 'Stop'
 if ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value -ne 'S-1-5-18' -or
         $SourceUser -eq $TargetUser) {
     throw 'Expected a LocalSystem switch between distinct seat accounts'
 }
+if ($DeveloperTarget -and $TargetUser -ne 'pcg-dev') {
+    throw 'Developer console switch is reserved for pcg-dev'
+}
+if ($DeveloperSource -and $SourceUser -ne 'pcg-dev') {
+    throw 'Developer console source is reserved for pcg-dev'
+}
 $source = Get-LocalUser -Name $SourceUser
 $target = Get-LocalUser -Name $TargetUser
 $administrators = @((Get-LocalGroupMember -SID 'S-1-5-32-544').SID)
-if (!$source.Enabled -or !$target.Enabled -or $source.SID -in $administrators -or $target.SID -in $administrators) {
+if (!$source.Enabled -or !$target.Enabled) {
+    throw 'The console switch requires enabled users'
+}
+if ($DeveloperSource) {
+    if ($source.SID -notin $administrators) {
+        throw 'The developer source must be a local administrator'
+    }
+} elseif ($source.SID -in $administrators) {
+    throw 'The console switch requires a limited source user'
+}
+if ($DeveloperTarget) {
+    if ($target.SID -notin $administrators) {
+        throw 'The developer target must be a local administrator'
+    }
+} elseif ($target.SID -in $administrators) {
     throw 'The console switch requires enabled limited users'
 }
 $sourceHive = "Registry::HKEY_USERS\$($source.SID.Value)"
@@ -25,7 +47,17 @@ if ($armed.AutoAdminLogon -ne '1' -or $armed.DefaultUserName -cne $TargetUser -o
     throw 'The expected local target has not been armed for a one-time console switch'
 }
 if (!('CustomerConsole' -as [type])) { Add-Type -Path (Join-Path $PSScriptRoot 'CustomerConsole.cs') }
-if (![CustomerConsole]::IsOwnedBy($source.SID.Value) -or (Test-Path $targetHive)) {
+$targetOwned = if ($DeveloperTarget) {
+    [CustomerConsole]::IsDeveloperOwnedBy($target.SID.Value)
+} else {
+    [CustomerConsole]::IsOwnedBy($target.SID.Value)
+}
+$sourceOwned = if ($DeveloperSource) {
+    [CustomerConsole]::IsDeveloperOwnedBy($source.SID.Value)
+} else {
+    [CustomerConsole]::IsOwnedBy($source.SID.Value)
+}
+if (!$sourceOwned -or $targetOwned -or (Test-Path $targetHive)) {
     throw 'Unexpected current Windows console owner'
 }
 if ($PortableTarget) {
@@ -36,22 +68,41 @@ if ($PortableTarget) {
 }
 try {
     Set-ItemProperty -LiteralPath $winlogon -Name ForceAutoLogon -Value '1'
-    [CustomerConsole]::LogoffIfOwned($source.SID.Value)
+    if ($DeveloperSource) {
+        [CustomerConsole]::LogoffIfOwnedAny($source.SID.Value)
+    } else {
+        [CustomerConsole]::LogoffIfOwned($source.SID.Value)
+    }
     $deadline = [Diagnostics.Stopwatch]::StartNew()
     $tokenError = $null
     while ($deadline.Elapsed.TotalSeconds -lt 300) {
-        if ([CustomerConsole]::IsOwnedBy($target.SID.Value) -and (Test-Path $targetHive) -and
+        $targetActive = if ($DeveloperTarget) {
+            [CustomerConsole]::IsDeveloperOwnedBy($target.SID.Value)
+        } else {
+            [CustomerConsole]::IsOwnedBy($target.SID.Value)
+        }
+        if ($targetActive -and (Test-Path $targetHive) -and
                 !(Test-Path $sourceHive)) {
             if ($PortableTarget) {
                 $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($target.SID.Value)'"
                 if (!$profile.Loaded -or $profile.LocalPath -ne 'P:\Profile\Windows' -or ($profile.Status -band 1)) {
                     throw 'Target did not load the expected Windows profile'
                 }
+            } elseif ($DeveloperTarget) {
+                $profile = Get-CimInstance Win32_UserProfile -Filter "SID='$($target.SID.Value)'"
+                $expected = Join-Path (Join-Path $env:SystemDrive 'Users') $TargetUser
+                if (!$profile.Loaded -or $profile.LocalPath -ne $expected -or ($profile.Status -band 1)) {
+                    throw 'Developer target did not load its native Windows profile'
+                }
             }
             'PORTABLE_CONSOLE_SWITCHED'
             return
         }
-        $current = [CustomerConsole]::DescribeConsole($target.SID.Value)
+        $current = if ($DeveloperTarget) {
+            [CustomerConsole]::DescribeConsoleAny($target.SID.Value)
+        } else {
+            [CustomerConsole]::DescribeConsole($target.SID.Value)
+        }
         if ($current -match 'token-error-1008') {
             if ($null -eq $tokenError) {
                 $tokenError = [Diagnostics.Stopwatch]::StartNew()
@@ -63,10 +114,18 @@ try {
         }
         Start-Sleep -Seconds 1
     }
-    $owned = [CustomerConsole]::IsOwnedBy($target.SID.Value)
+    $owned = if ($DeveloperTarget) {
+        [CustomerConsole]::IsDeveloperOwnedBy($target.SID.Value)
+    } else {
+        [CustomerConsole]::IsOwnedBy($target.SID.Value)
+    }
     $targetLoaded = Test-Path $targetHive
     $sourceLoaded = Test-Path $sourceHive
-    $console = [CustomerConsole]::DescribeConsole($target.SID.Value)
+    $console = if ($DeveloperTarget) {
+        [CustomerConsole]::DescribeConsoleAny($target.SID.Value)
+    } else {
+        [CustomerConsole]::DescribeConsole($target.SID.Value)
+    }
     $startup = @(Get-Process -Name winlogon,logonui,userinit,explorer,CloudExperienceHost -ErrorAction SilentlyContinue |
         ForEach-Object { "$($_.ProcessName):$($_.SessionId)" }) -join ','
     $gpsvc = (Get-Service gpsvc -ErrorAction SilentlyContinue).Status

@@ -8,7 +8,7 @@ from uuid import UUID
 from windows_display import prepare_display
 from windows_lease_network import WindowsLeaseNetwork
 from windows_pilot_signaling import SignalingConflict
-from windows_sender import WindowsSender, run_golden, run_pattern
+from windows_sender import WindowsSender, run_developer_desktop, run_golden, run_pattern
 from windows_qemu import WindowsQemuLauncher
 from windows_warm_seat import WindowsHandoffCancelled
 from windows_games import CATALOG_APP_IDS
@@ -20,7 +20,8 @@ LOG = logging.getLogger(__name__)
 class WindowsCatalogWorker:
     def __init__(self, backend, worker, gpu, request, username, *, stopping, audio=False,
                  gpu_scope=nullcontext, warm_runtime=None, cs2_worker=None,
-                 virtual_display=None, display_mode=None, configure_dwm=None):
+                 virtual_display=None, display_mode=None, configure_dwm=None,
+                 developer=None):
         self.backend = backend
         self.worker = worker
         self.gpu = gpu
@@ -34,6 +35,7 @@ class WindowsCatalogWorker:
         self.virtual_display = virtual_display
         self.display_mode = display_mode
         self.configure_dwm = configure_dwm
+        self.developer = developer
         self.next_health_check = 0
         self.next_mining_check = 0
 
@@ -52,6 +54,8 @@ class WindowsCatalogWorker:
                 stop_event.wait(wait_seconds)
 
     def run_pending(self):
+        if self.developer is not None:
+            return self.run_developer_pending()
         applications = sorted(self.warm_runtime.games) if self.warm_runtime is not None else [
             app_id for app_id, worker in ((3240220, self.worker), (730, self.cs2_worker))
             if worker is not None
@@ -147,6 +151,101 @@ class WindowsCatalogWorker:
             if token is not None and not worker.stop(session, token):
                 raise RuntimeError("Windows hardware remains fenced after lease cleanup")
             control("finalize", "COMPLETED" if ready else "FAILED")
+        return True
+
+    def run_developer_pending(self):
+        """Serve the isolated Developer Full Access slot without commercial jobs."""
+        warm = self.warm_runtime
+        if warm is None or not self.developer:
+            raise RuntimeError("Developer Full Access requires the warm Windows runtime")
+        warm.verify_owner()
+        if not warm.seat.idle():
+            warm.seat.reconcile()
+            return False
+        pending = self.backend.request(self.gpu, "developer-pending", [])
+        if not pending:
+            return False
+        return self.run_developer(pending)
+
+    def run_developer(self, pending):
+        machine_id = UUID(pending["id"])
+        lease_id = UUID(pending["lease_id"])
+        generation = int(pending["generation"])
+        warm = self.warm_runtime
+
+        def media(payload):
+            if not isinstance(payload, dict):
+                raise ValueError("Invalid developer media request")
+            return self.backend.request(
+                self.gpu, "developer-media", [str(lease_id)], developer=payload)
+
+        lease = warm.lease_developer(lease_id, "pcg-dev")
+        handled = False
+        display = self.display_mode
+        display_enabled = False
+
+        def set_display(enabled):
+            nonlocal display_enabled
+            if display is None:
+                return None
+            if enabled:
+                # Mark the intent before create-device/mode so a partial
+                # failure still tears the virtual monitor down before the
+                # console returns to the idle mining account.
+                display_enabled = True
+            try:
+                return display(enabled)
+            finally:
+                if not enabled:
+                    display_enabled = False
+
+        def cleanup():
+            try:
+                if display_enabled and display is not None:
+                    set_display(False)
+            except Exception:
+                LOG.exception("Could not detach the developer virtual display")
+            return lease.cleanup()
+
+        try:
+            with warm.seat.checkout(
+                    lease_id, lease.volume, lease.username, cleanup, admin=True):
+                sender, network = lease.prepare_developer()
+                set_display(True)
+                if self.configure_dwm is not None:
+                    self.configure_dwm()
+                run_developer_desktop(
+                    sender, network, media, generation, self.stopping,
+                    width=self.developer.get("width", 1920),
+                    height=self.developer.get("height", 1080),
+                    video_kbps=self.developer.get("video_kbps", 20000),
+                    fec_percent=self.developer.get("fec_percent", 10),
+                    audio_kbps=self.developer.get("audio_kbps", 128),
+                    audio_frame_ms=self.developer.get("audio_frame_ms", 10),
+                    playout_max_ms=self.developer.get("playout_max_ms", 20),
+                    restart=lease.reboot,
+                    display_disable=(
+                        (lambda: set_display(False))
+                        if display is not None else None),
+                    display_ready=(
+                        (lambda: set_display(True))
+                        if display is not None else None),
+                    configure_dwm=self.configure_dwm)
+                handled = True
+        except Exception as error:
+            LOG.exception("Developer Full Access machine %s failed", machine_id)
+            try:
+                media({"operation": "failed", "generation": generation,
+                       "error": f"{type(error).__name__}: {error}"[:900]})
+            except Exception:
+                LOG.exception("Could not publish developer failure state")
+            return True
+        if handled:
+            try:
+                media({"operation": "stopped", "generation": generation,
+                       "detail": "Mașina virtuală a fost oprită și GPU-ul a fost eliberat"})
+            except Exception:
+                LOG.exception("Could not publish developer stopped state")
         return True
 
     def run_warm_lease(self, pending):

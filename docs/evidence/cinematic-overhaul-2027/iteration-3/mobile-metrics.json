@@ -1,0 +1,142 @@
+{
+  "viewport": {
+    "name": "mobile",
+    "width": 390,
+    "height": 844
+  },
+  "metrics": {
+    "scrollWidth": 390,
+    "clientWidth": 390,
+    "hero": {
+      "l": 16,
+      "r": 374,
+      "w": 358
+    },
+    "pricing": {
+      "l": 18,
+      "r": 372,
+      "w": 354
+    },
+    "cards": [
+      {
+        "l": 18,
+        "r": 372,
+        "w": 354
+      },
+      {
+        "l": 18,
+        "r": 372,
+        "w": 354
+      },
+      {
+        "l": 18,
+        "r": 372,
+        "w": 354
+      },
+      {
+        "l": 18,
+        "r": 372,
+        "w": 354
+      }
+    ],
+    "images": [
+      {
+        "src": "/static/art/cloudgaming-hero-natural.webp",
+        "current": "http://127.0.0.1:8891/static/art/cloudgaming-hero-natural-small.avif",
+        "ok": true
+      },
+      {
+        "src": "/static/art/cinematic-2027/hero-browser-rocks.png",
+        "current": "http://127.0.0.1:8891/static/art/cinematic-2027/hero-browser-rocks.webp",
+        "ok": true
+      },
+      {
+        "src": "/static/art/cinematic-2027/category-adventure.png",
+        "current": "http://127.0.0.1:8891/static/art/cinematic-2027/category-adventure.webp",
+        "ok": true
+      },
+      {
+        "src": "/static/art/cinematic-2027/category-racing.png",
+        "current": "http://127.0.0.1:8891/static/art/cinematic-2027/category-racing.webp",
+        "ok": true
+      },
+      {
+        "src": "/static/art/cinematic-2027/category-action.png",
+        "current": "http://127.0.0.1:8891/static/art/cinematic-2027/category-action.webp",
+        "ok": true
+      },
+      {
+        "src": "/static/art/cinematic-2027/category-strategy.png",
+        "current": "http://127.0.0.1:8891/static/art/cinematic-2027/category-strategy.webp",
+        "ok": true
+      },
+      {
+        "src": "/static/art/cinematic-2027/arc-texture.png",
+        "current": "http://127.0.0.1:8891/static/art/cinematic-2027/arc-texture.png",
+        "ok": true
+      },
+      {
+        "src": "/static/art/how-it-works-2027/background-bottom.png",
+        "current": "http://127.0.0.1:8891/static/art/how-it-works-2027/background-bottom.avif",
+        "ok": true
+      },
+      {
+        "src": "/static/art/how-it-works-2027/step-01-signup.png",
+        "current": "http://127.0.0.1:8891/static/art/how-it-works-2027/step-01-signup.avif",
+        "ok": true
+      },
+      {
+        "src": "/static/art/how-it-works-2027/step-02-library.png",
+        "current": "http://127.0.0.1:8891/static/art/how-it-works-2027/step-02-library.avif",
+        "ok": true
+      },
+      {
+        "src": "/static/art/how-it-works-2027/step-03-stream.png",
+        "current": "http://127.0.0.1:8891/static/art/how-it-works-2027/step-03-stream.avif",
+        "ok": true
+      },
+      {
+        "src": "/static/art/cinematic-2027/gpu-stage.png",
+        "current": "http://127.0.0.1:8891/static/art/cinematic-2027/gpu-stage.webp",
+        "ok": true
+      },
+      {
+        "src": "/static/art/cinematic-2027/device-stage.png",
+        "current": "http://127.0.0.1:8891/static/art/cinematic-2027/device-stage.webp",
+        "ok": true
+      },
+      {
+        "src": "/static/art/cloudgaming-hero-natural.webp",
+        "current": "http://127.0.0.1:8891/static/art/cloudgaming-hero-natural-small.avif",
+        "ok": true
+      },
+      {
+        "src": "/static/art/anpc-sal-2026.png",
+        "current": "http://127.0.0.1:8891/static/art/anpc-sal-2026.png",
+        "ok": true
+      }
+    ],
+    "headings": [
+      "Gaming ultra-performant. Direct în browser.",
+      "Ce jucăm astăzi?",
+      "Cum începi o sesiune",
+      "Performanță de top. NVIDIA GeForce RTX.",
+      "Gaming direct de pe laptop.",
+      "Alege pachetul potrivit.",
+      "Întrebări frecvente.",
+      "Începe experiența CloudGaming.ro."
+    ],
+    "faq": 8,
+    "interactions": {
+      "menuOpen": true,
+      "menuClosed": true,
+      "focus": "cg-menu-button",
+      "faqToggle": {
+        "before": false,
+        "after": true
+      }
+    }
+  },
+  "errors": [],
+  "failed": []
+}

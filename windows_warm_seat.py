@@ -197,7 +197,8 @@ $ErrorActionPreference='Stop'
         self._record({"revision": revision, "phase": "idle"})
 
     @contextmanager
-    def checkout(self, session, volume, username, cleanup, *, enroll=None, after_detach=None):
+    def checkout(self, session, volume, username, cleanup, *, enroll=None, after_detach=None,
+                 admin=False):
         """Yield an isolated volume. Cleanup must revoke access, save and log off."""
         if not isinstance(session, UUID):
             raise ValueError("Expected a catalog lease UUID")
@@ -219,7 +220,10 @@ $ErrorActionPreference='Stop'
             if enroll is not None:
                 enroll()
             volume.attach()
-            volume.activate(username)
+            if admin:
+                volume.activate(username, admin=True)
+            else:
+                volume.activate(username)
             self._record({**owned, "phase": "leased"})
             try:
                 yield

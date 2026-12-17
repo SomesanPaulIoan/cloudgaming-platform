@@ -4,6 +4,15 @@ if (![Security.Principal.WindowsIdentity]::GetCurrent().IsSystem) {
 }
 
 $game = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced'
+if (!(Test-Path -LiteralPath $game -PathType Container)) {
+    # Developer Full Access attaches the GTA library on its own NVMe port.
+    # Assign its drive letter before the prerequisite manifest is inspected.
+    # Commercial GTA sessions never carry this developer-only helper.
+    $developerLibraries = Join-Path $PSScriptRoot 'Prepare-DeveloperLibraries.ps1'
+    if (Test-Path -LiteralPath $developerLibraries -PathType Leaf) {
+        $null = & $developerLibraries -SeatUser 'pcg-dev'
+    }
+}
 $vendor = '(?:^|,\s*)(?:CN|O)="?(?:Rockstar Games|Take-Two)'
 $products = @{
     'Social-Club-Setup.exe' = @{
@@ -108,7 +117,11 @@ if (!(Test-Path -LiteralPath $gameKey)) { $null = New-Item -Path $gameKey }
 $null = New-ItemProperty -LiteralPath $gameKey -Name InstallFolderSteam -Value ($game + '\') -PropertyType String -Force
 
 $pins = Join-Path $PSScriptRoot 'capture-executables.json'
-$manifest = Get-Content -LiteralPath $pins -Raw | ConvertFrom-Json
+$manifest = if (Test-Path -LiteralPath $pins -PathType Leaf) {
+    Get-Content -LiteralPath $pins -Raw | ConvertFrom-Json
+} else {
+    [pscustomobject]@{}
+}
 $helper = Join-Path $env:ProgramFiles 'Rockstar Games\Social Club\SocialClubHelper.exe'
 $manifest | Add-Member -NotePropertyName SocialClubHelper -NotePropertyValue @{
     sha256=(Get-FileHash -LiteralPath $helper).Hash
@@ -117,6 +130,11 @@ $launcher = Join-Path $env:ProgramFiles 'Rockstar Games\Launcher\Launcher.exe'
 $manifest | Add-Member -NotePropertyName Launcher -NotePropertyValue @{
     sha256=(Get-FileHash -LiteralPath $launcher).Hash
 } -Force
-[IO.File]::WriteAllText(($pins + '.new'), ($manifest | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
-[IO.File]::Replace(($pins + '.new'), $pins, [NullString]::Value)
+$pending = $pins + '.new'
+[IO.File]::WriteAllText($pending, ($manifest | ConvertTo-Json -Depth 5), [Text.UTF8Encoding]::new($false))
+if (Test-Path -LiteralPath $pins -PathType Leaf) {
+    [IO.File]::Replace($pending, $pins, [NullString]::Value)
+} else {
+    [IO.File]::Move($pending, $pins)
+}
 'GTA_PREREQUISITES_READY'

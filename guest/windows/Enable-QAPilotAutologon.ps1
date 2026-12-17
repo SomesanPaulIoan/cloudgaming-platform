@@ -6,6 +6,7 @@ param(
     [switch]$EnrollPortableSeat,
     [switch]$EnrollmentOnly,
     [switch]$UseStoredSeatPassword,
+    [switch]$AllowDeveloperAdministrator,
     [string]$PortablePasswordFile
 )
 $ErrorActionPreference = 'Stop'
@@ -17,6 +18,9 @@ if (($EnrollPortableSeat -and !$GenerateCustomerPassword -and !$UseStoredSeatPas
         (($EnrollPortableSeat -or $UseStoredSeatPassword) -and $SeatUser -notmatch '^pcg-')) {
     throw 'Invalid portable seat credential operation'
 }
+if ($AllowDeveloperAdministrator -and $SeatUser -ne 'pcg-dev') {
+    throw 'Administrator enrollment is reserved for the dedicated pcg-dev account.'
+}
 if ([Security.Principal.WindowsIdentity]::GetCurrent().User.Value -ne 'S-1-5-18') {
     throw 'The pilot autologon setup requires the local guest agent.'
 }
@@ -25,8 +29,13 @@ if (!$account.Enabled -or (Get-CimInstance Win32_ComputerSystem).PartOfDomain) {
     throw 'Expected the enabled, standalone pilot account.'
 }
 $administrators = Get-LocalGroup -SID 'S-1-5-32-544'
-if (Get-LocalGroupMember -Group $administrators | Where-Object { $_.SID -eq $account.SID }) {
+$isAdministrator = [bool](Get-LocalGroupMember -Group $administrators |
+    Where-Object { $_.SID -eq $account.SID })
+if ($isAdministrator -and !$AllowDeveloperAdministrator) {
     throw 'The interactive pilot account must be a standard user.'
+}
+if (!$isAdministrator -and $AllowDeveloperAdministrator) {
+    throw 'The dedicated developer account must be a local administrator.'
 }
 $path = 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon'
 $previous = Get-ItemProperty -LiteralPath $path

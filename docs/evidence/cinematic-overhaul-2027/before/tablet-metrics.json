@@ -1,0 +1,55 @@
+{
+  "height": 7764,
+  "width": 768,
+  "viewport": 768,
+  "sections": [
+    {
+      "id": "",
+      "cls": "hero-2027",
+      "top": 135,
+      "height": 671
+    },
+    {
+      "id": "jocuri",
+      "cls": "catalog-2027 is-revealed",
+      "top": 806,
+      "height": 503
+    },
+    {
+      "id": "cum-functioneaza",
+      "cls": "how-reference",
+      "top": 1309,
+      "height": 2146
+    },
+    {
+      "id": "performanta",
+      "cls": "performance-2027 is-revealed",
+      "top": 3455,
+      "height": 1150
+    },
+    {
+      "id": "preturi",
+      "cls": "pricing-2027 is-revealed",
+      "top": 4605,
+      "height": 1371
+    },
+    {
+      "id": "",
+      "cls": "founder-pack founder-pack-closed",
+      "top": 4893,
+      "height": 387
+    },
+    {
+      "id": "faq",
+      "cls": "cg-section faq-section",
+      "top": 5976,
+      "height": 926
+    },
+    {
+      "id": "",
+      "cls": "final-2027 is-revealed",
+      "top": 6902,
+      "height": 420
+    }
+  ]
+}

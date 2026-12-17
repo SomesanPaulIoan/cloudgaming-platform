@@ -111,6 +111,37 @@ test('CS2 continues polling for a delayed offer past the GTA deadline', async ()
   }
 });
 
+test('display FPS uses rVFC expected display time, not delayed callback execution time', async () => {
+  const clock = {now: () => 10000};
+  const {player} = setup({phase: 'desktop'}, undefined, clock);
+  player.presentation.samples = Array.from({length: 61}, (_, index) => ({
+    now: 9000 + Math.floor(index / 2) * (1000 / 30),
+    mediaTime: index / 60,
+    expectedDisplayTime: 9000 + index * (1000 / 60),
+    width: 1920,
+    height: 1080,
+  }));
+  player.peer = {
+    async getStats() {
+      return new Map([
+        ['video', {
+          type: 'inbound-rtp', kind: 'video', codecId: 'h264',
+          frameWidth: 1920, frameHeight: 1080, framesDecoded: 60,
+          packetsReceived: 1000, packetsLost: 0, bytesReceived: 100000,
+          jitter: 0.01, framesDropped: 0, freezeCount: 0,
+          totalFreezesDuration: 0, totalDecodeTime: 0.1,
+          jitterBufferDelay: 0.1, jitterBufferEmittedCount: 10,
+        }],
+        ['h264', {type: 'codec', mimeType: 'video/H264'}],
+      ]);
+    },
+  };
+  const result = await player.stats();
+  assert.ok(Math.abs(result.displayFps - 60) < 0.1, String(result.displayFps));
+  assert.ok(Math.abs(result.displayCadence.p50Ms - 16.667) < 0.1,
+    String(result.displayCadence.p50Ms));
+});
+
 test('a transient signaling timeout and gateway failure preserve the same lease', async () => {
   let polls = 0;
   const {player, video, posts} = setup({phase: 'auth'}, request => {
@@ -429,6 +460,63 @@ test('CS2 menu forwards absolute mouse, wheel and keyboard before relative captu
     assert.deepEqual(packets.at(-1).keys, [114]);
     await new Promise(resolve => setTimeout(resolve, 120));
     assert.deepEqual(packets.at(-1).keys, []);
+  } finally {
+    player.close();
+    await connected.catch(() => {});
+  }
+});
+
+test('desktop mouse bursts are coalesced latest-wins without delaying clicks', async () => {
+  const {player, video, peer, document} = setup({phase: 'desktop'});
+  const packets = [];
+  const connected = player.connect();
+  function event(type, fields) {
+    const input = Object.assign(new Event(type, {cancelable: true}), fields);
+    Object.defineProperty(input, 'target', {value: video});
+    document.dispatchEvent(input);
+  }
+  try {
+    await new Promise(resolve => setImmediate(resolve));
+    peer().connectionState = 'connected';
+    for (const [label, ordered, maxPacketLifeTime, data] of [
+      ['cg-pilot-motion', false, 75, 'a'.repeat(32)],
+      ['cg-pilot-control', true, null, 'input-ready'],
+    ]) {
+      const channel = Object.assign(new EventTarget(), {
+        label, ordered, maxPacketLifeTime, maxRetransmits: null, readyState: 'open', bufferedAmount: 0,
+        send(packet) { packets.push(JSON.parse(packet.split(':').slice(2).join(':'))); },
+      });
+      peer().dispatchEvent(Object.assign(new Event('datachannel'), {channel}));
+      channel.dispatchEvent(Object.assign(new Event('message'), {data}));
+    }
+    video.readyState = 2;
+    video.videoWidth = 1920;
+    video.videoHeight = 1080;
+    video.dispatchEvent(new Event('loadeddata'));
+    await connected;
+
+    for (let i = 0; i < 120; i++) {
+      event('mousemove', {
+        clientX: i === 119 ? 400 : 200 + i % 40,
+        clientY: i === 119 ? 250 : 220 + i % 30,
+      });
+    }
+    assert.equal(packets.filter(packet => packet.absolute).length, 0,
+      'mousemove must wait for the coalescing interval');
+    await new Promise(resolve => setTimeout(resolve, 30));
+    const absolute = packets.filter(packet => packet.absolute);
+    assert.equal(absolute.length, 1);
+    assert.deepEqual(absolute[0].absolute, {x: 5000, y: 5000});
+    const input = player.input.metrics();
+    assert.equal(input.pointerEvents, 120);
+    assert.equal(input.pointerPackets, 1);
+    assert.equal(input.controlBackpressure, 0);
+
+    event('mousedown', {button: 0, clientX: 250, clientY: 250});
+    assert.equal(packets.at(-1).buttons, 1);
+    assert.deepEqual(packets.at(-1).absolute, {x: 2500, y: 5000});
+    event('mouseup', {button: 0});
+    assert.equal(packets.at(-1).buttons, 0);
   } finally {
     player.close();
     await connected.catch(() => {});
