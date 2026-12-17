@@ -18,8 +18,8 @@ async function consume(file) {
 
 async function main() {
   const [authFile, output, mode] = process.argv.slice(2);
-  if (!authFile || !output || !['latency', 'buffer-ab', 'stability'].includes(mode))
-    throw new Error('Usage: node qa-windows-browser.cjs AUTH_JSON NEW_OUTPUT_DIRECTORY latency|buffer-ab|stability');
+  if (!authFile || !output || !['latency', 'buffer-ab', 'stability', 'track-tap'].includes(mode))
+    throw new Error('Usage: node qa-windows-browser.cjs AUTH_JSON NEW_OUTPUT_DIRECTORY latency|buffer-ab|stability|track-tap');
   const {origin, token, cookie} = JSON.parse(await fs.readFile(authFile, 'utf8'));
   const url = new URL(origin);
   if (url.protocol !== 'https:' || !/^192\.168\.1\.\d{1,3}$/.test(url.hostname) || url.port !== '18456')
@@ -63,6 +63,12 @@ async function main() {
           await ready();
           await page.keyboard.press('Backspace', {delay: 260});
         }
+        for (const [marker, key] of [['story-next','e'], ['story-prev','q'], ['story-enter','Enter']]) {
+          if (await consume(path.join(output, marker))) {
+            await ready();
+            await page.keyboard.press(key, {delay: 200});
+          }
+        }
         if (await consume(path.join(output, 'begin'))) {
           qualified = true;
           break;
@@ -74,6 +80,31 @@ async function main() {
       await screenshot(path.join(output, 'gameplay-start.png'));
       if (mode !== 'stability') {
         await page.evaluate(() => { document.querySelector('#pilot-diagnostics').open = true; });
+        if (mode === 'track-tap') {
+          await page.evaluate(() => {
+            const received = peer.getReceivers().find(r => r.track.kind === 'video')?.track;
+            if (!received || !('MediaStreamTrackProcessor' in window))
+              throw new Error('This Chrome does not expose the received track processor');
+            const track = received.clone();
+            const reader = new MediaStreamTrackProcessor({track, maxBufferSize: 1}).readable.getReader();
+            const frames = [];
+            window.qaTrackTap = {frames, close: async () => {
+              try { await reader.cancel(); } finally { track.stop(); }
+            }};
+            void (async () => {
+              while (true) {
+                const {value, done} = await reader.read();
+                if (done) return;
+                try {
+                  const rtp = value.metadata().rtpTimestamp;
+                  if (Number.isInteger(rtp)) record(frames, {rtp, atMs: performance.now()}, 900);
+                } finally {
+                  value.close();
+                }
+              }
+            })().catch(error => { window.qaTrackTap.error = error.message; });
+          });
+        }
         const phases = mode === 'buffer-ab'
           ? [['auto-a', null], ['zero', 0], ['auto-b', null]]
           : [['browser', null]];
@@ -87,6 +118,17 @@ async function main() {
             }, target);
           }
           await page.waitForTimeout(1800);
+          const sample = () => page.evaluate(async () => {
+            const rtc = [...(await peer.getStats()).values()].find(
+              r => r.type === 'inbound-rtp' && r.kind === 'video');
+            const description = side => peer[side + 'Description'].sdp.split('\n')
+              .map(line => line.trim()).filter(line => /a=extmap:.*playout-delay/.test(line));
+            const counters = ['framesDecoded', 'framesDropped', 'freezeCount', 'jitterBufferDelay',
+              'jitterBufferEmittedCount', 'jitterBufferTargetDelay', 'jitterBufferMinimumDelay'];
+            return {atMs: performance.now(), offer: description('remote'), answer: description('local'),
+              rtc: Object.fromEntries(counters.map(field => [field, rtc[field]]))};
+          });
+          const before = await sample();
           const start = await page.evaluate(() => performance.now());
           for (let i = 0; i < 24; i++) {
             await page.evaluate(dx => document.dispatchEvent(new MouseEvent('mousemove', {
@@ -98,8 +140,17 @@ async function main() {
             frames: frameSamples.filter(f => f.expectedDisplayAtMs >= start),
             inputHttp: inputSamples.filter(x => x.motion && x.eventAt >= start),
             clocks: clockSamples,
+            trackTap: window.qaTrackTap?.frames.filter(frame => frame.atMs >= start),
           }), start);
+          receipt.playout = {before, after: await sample()};
           await fs.writeFile(path.join(output, name + '.json'), JSON.stringify(receipt));
+        }
+        if (mode === 'track-tap') {
+          await page.evaluate(async () => {
+            await window.qaTrackTap.close();
+            if (window.qaTrackTap.error || !window.qaTrackTap.frames.length)
+              throw new Error(window.qaTrackTap.error || 'No RTP-correlated decoded frames');
+          });
         }
       } else {
         const sample = () => page.evaluate(async () => {

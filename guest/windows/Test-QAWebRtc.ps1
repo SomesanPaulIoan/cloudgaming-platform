@@ -188,8 +188,14 @@ if ($PilotDirectSender) {
     }
     $pipeline = @('-v','webrtcbin','name=direct_sender','bundle-policy=max-bundle')
     if ($PilotStun) { $pipeline += 'stun-server=stun://31.97.46.227:27049' }
-    $transport = @('!','rtph264pay','name=direct_pay','mtu=1200','pt=96','config-interval=-1','aggregate-mode=zero-latency',
-        '!','application/x-rtp,media=video,encoding-name=H264,clock-rate=90000,payload=96,rtcp-fb-transport-cc=(boolean)true',
+    $directMtu = 1200
+    $directCaps = 'application/x-rtp,media=video,encoding-name=H264,clock-rate=90000,payload=96,rtcp-fb-transport-cc=(boolean)true'
+    if ($PilotLan) {
+        $directMtu = 1192
+        $directCaps += ',extmap-3=(string)http://www.webrtc.org/experiments/rtp-hdrext/playout-delay'
+    }
+    $transport = @('!','rtph264pay','name=direct_pay',"mtu=$directMtu",'pt=96','config-interval=-1','aggregate-mode=zero-latency',
+        '!',$directCaps,
         '!','direct_sender.sink_0')
 }
 $rawQueue = @('queue')
