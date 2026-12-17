@@ -1,0 +1,142 @@
+[
+  {
+    "i": 0,
+    "session": "20290f87-c071-4176-93bc-5d4db1591216",
+    "status": "stopped-normal",
+    "detail": "ready after 82s",
+    "ms": 81792
+  },
+  {
+    "i": 1,
+    "session": "ae3cabbe-7d80-4365-b78b-acfd2d025e88",
+    "status": "stopped-abrupt",
+    "detail": "ready after 131s",
+    "ms": 131289
+  },
+  {
+    "i": 2,
+    "session": "37ca9fae-e6cd-4b62-a10a-9e3516394821",
+    "status": "stopped-normal",
+    "detail": "ready after 133s",
+    "ms": 132809
+  },
+  {
+    "i": 3,
+    "session": "ac08e86b-162d-48c4-8489-ee9f7c19029b",
+    "status": "stopped-abrupt",
+    "detail": "ready after 133s",
+    "ms": 133159
+  },
+  {
+    "i": 4,
+    "session": "973a2f9c-249b-49df-b05d-f5708b0a9993",
+    "status": "stopped-normal",
+    "detail": "ready after 133s",
+    "ms": 133285
+  },
+  {
+    "i": 5,
+    "session": "eebc593f-0389-4feb-9e99-e705a51f6a38",
+    "status": "stopped-abrupt",
+    "detail": "ready after 131s",
+    "ms": 130694
+  },
+  {
+    "i": 6,
+    "session": "abb287ac-d56c-4043-81f4-a8c9607d926c",
+    "status": "stopped-normal",
+    "detail": "ready after 132s",
+    "ms": 132258
+  },
+  {
+    "i": 7,
+    "session": "a81ac645-5df0-4d42-97ce-e467e51b0e30",
+    "status": "stopped-abrupt",
+    "detail": "ready after 132s",
+    "ms": 132228
+  },
+  {
+    "i": 8,
+    "session": "7e0a322f-88ca-48ae-9c1e-9f6e372b0565",
+    "status": "stopped-normal",
+    "detail": "ready after 131s",
+    "ms": 131229
+  },
+  {
+    "i": 9,
+    "session": "133bdb90-4923-4048-8fbc-9f9d934b932c",
+    "status": "stopped-abrupt",
+    "detail": "ready after 133s",
+    "ms": 133151
+  },
+  {
+    "i": 10,
+    "session": "0cf99eaa-fddd-4efa-9efe-fb6c2d32667e",
+    "status": "stopped-normal",
+    "detail": "ready after 132s",
+    "ms": 132298
+  },
+  {
+    "i": 11,
+    "session": "dd51e3d8-d22f-43d5-999b-ac4ff71f72c4",
+    "status": "stopped-abrupt",
+    "detail": "ready after 132s",
+    "ms": 132202
+  },
+  {
+    "i": 12,
+    "session": "be306207-f05b-4dd3-afa1-02d30ff3a47c",
+    "status": "stopped-normal",
+    "detail": "ready after 132s",
+    "ms": 132277
+  },
+  {
+    "i": 13,
+    "session": "da1a32af-57bf-40ec-9d03-d075d1a166f8",
+    "status": "stopped-abrupt",
+    "detail": "ready after 136s",
+    "ms": 135649
+  },
+  {
+    "i": 14,
+    "session": "55ae4481-ec9e-49f9-b580-2eb049b2bfb8",
+    "status": "stopped-normal",
+    "detail": "ready after 135s",
+    "ms": 134745
+  },
+  {
+    "i": 15,
+    "session": "2c88b70d-80e1-4e55-8b64-afced9962745",
+    "status": "stopped-abrupt",
+    "detail": "ready after 132s",
+    "ms": 132199
+  },
+  {
+    "i": 16,
+    "session": "224d609d-05a3-40d6-bfb9-3f488a717e8e",
+    "status": "stopped-normal",
+    "detail": "ready after 131s",
+    "ms": 131324
+  },
+  {
+    "i": 17,
+    "session": "679f70e6-614e-478b-af51-f562db9e8b64",
+    "status": "stopped-abrupt",
+    "detail": "ready after 132s",
+    "ms": 132248
+  },
+  {
+    "i": 18,
+    "session": "932a6a54-4562-47ce-b696-09547641a18b",
+    "status": "stopped-normal",
+    "detail": "ready after 134s",
+    "ms": 133798
+  },
+  {
+    "i": 19,
+    "session": "7c7a8eae-1f16-4efd-b52b-0c31c6d20fa5",
+    "status": "stopped-abrupt",
+    "detail": "ready after 133s",
+    "ms": 132750
+  }
+]

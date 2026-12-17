@@ -1,0 +1,1151 @@
+{
+  "measuredAt": "2026-12-09T11:11:05.993Z",
+  "sessionId": "1391ec1d-ecd0-4341-994d-a4a0901426d8",
+  "acceptedMs": 491,
+  "firstFrameMs": 169106,
+  "method": "normal production GTA launch; no legal acceptance and no credentials were submitted",
+  "diagnostic": {
+    "phase": "auth",
+    "stage": "Așteptăm imaginea jocului.",
+    "hasFocus": true,
+    "activeElement": "windows-video",
+    "pointerLock": null,
+    "video": {
+      "width": 2560,
+      "height": 1440,
+      "framesDecoded": 178,
+      "framesDropped": 15,
+      "jitterBufferMs": 140.62070466321245
+    },
+    "rttMs": 118,
+    "pointerInputSent": [
+      {
+        "at": 174904.09999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 175036.79999995232,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 175168.09999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 175296.59999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 175424,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 175557.89999985695,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 175687.29999995232,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 175816,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 175945,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 176072.09999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 176200,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 176327.70000004768,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 176456.5,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 176583.70000004768,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 176712.70000004768,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 176840.20000004768,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 176967.5,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 177096.70000004768,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 177224.20000004768,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 177351.5,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 177479.39999985695,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 177608.70000004768,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 177736.70000004768,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 177865.29999995232,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 177991.5,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 178118.59999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 178249.20000004768,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 178376.29999995232,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 178503.20000004768,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 178632.20000004768,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 178760.59999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 178886.59999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 179015.20000004768,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 179144,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 179247.59999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 179269.70000004768,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "absolute": {
+            "x": 5000,
+            "y": 3196
+          },
+          "auth_click": true
+        }
+      },
+      {
+        "at": 179318.5,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 179367.70000004768,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 179415.09999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 179464.39999985695,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 179512.5,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 179560.09999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 179608.59999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 179656.20000004768,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 179703.59999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 179752.70000004768,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 179800.39999985695,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 179849,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 179895,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 179944.5,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 179991.79999995232,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180040,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180088.29999995232,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180137.89999985695,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180184,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180232.59999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180280.39999985695,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180329,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180375.29999995232,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180424,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180471.89999985695,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180520.29999995232,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180568.39999985695,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180615.09999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180664,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180711.5,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180759.59999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180809.29999995232,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180856.39999985695,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180905.09999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 180952,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181000.29999995232,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181048,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181097.20000004768,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181144.5,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181190.89999985695,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181240.79999995232,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181286.59999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181336.89999985695,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181384.29999995232,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181433.5,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181479.59999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181527.29999995232,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181576.29999995232,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181624.79999995232,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181672.39999985695,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181720.79999995232,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181769.09999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181816.5,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181863.70000004768,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181912.59999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 181959.59999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      },
+      {
+        "at": 182006.59999990463,
+        "label": "cg-pilot-control",
+        "payload": {
+          "keys": [],
+          "buttons": 0,
+          "dx": 0,
+          "dy": 0,
+          "wheel": 0,
+          "auth_click": false
+        }
+      }
+    ],
+    "frameCallbacks": 133,
+    "lastFrame": {
+      "callbackAt": 181051.7,
+      "presentationTime": 181052,
+      "expectedDisplayTime": 181068.3,
+      "presentedFrames": 144
+    }
+  }
+}

@@ -1,0 +1,23 @@
+[
+  {
+    "i": 0,
+    "session": "1c1a633f-2f95-4bff-9697-8ecae55f8a7f",
+    "status": "stopped-normal",
+    "detail": "ready after 99s",
+    "ms": 98774
+  },
+  {
+    "i": 1,
+    "session": null,
+    "status": "failed",
+    "detail": "page.evaluate: Error: Session start failed: 409\n    at eval (eval at evaluate (:303:30), <anonymous>:21:13)\n    at async <anonymous>:329:30",
+    "ms": 283
+  },
+  {
+    "i": 2,
+    "session": null,
+    "status": "failed",
+    "detail": "page.evaluate: Error: Session start failed: 409\n    at eval (eval at evaluate (:303:30), <anonymous>:21:13)\n    at async <anonymous>:329:30",
+    "ms": 236
+  }
+]

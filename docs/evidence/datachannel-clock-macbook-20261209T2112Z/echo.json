@@ -1,0 +1,54 @@
+{
+  "counts": {
+    "echo": 0,
+    "clock": 399,
+    "pending": 1
+  },
+  "echoRtt": {
+    "n": 0,
+    "p50": null,
+    "p95": null,
+    "p99": null
+  },
+  "echoByChannel": {},
+  "clockRtt": {
+    "n": 399,
+    "min": 16.899999856948853,
+    "p50": 34,
+    "p95": 76.09999990463257,
+    "p99": 115.10000014305115,
+    "max": 191.29999995231628
+  },
+  "clockServerProc": {
+    "n": 399,
+    "min": 0.013999998569488525,
+    "p50": 0.3240000009536743,
+    "p95": 2.054999992251396,
+    "p99": 3.0320000052452087,
+    "max": 4.847000002861023
+  },
+  "echoBuffered0": {
+    "n": 0,
+    "p50": null,
+    "p95": null,
+    "p99": null
+  },
+  "echoBufferedGt0": {
+    "n": 0,
+    "p50": null,
+    "p95": null,
+    "p99": null
+  },
+  "longTasks": {
+    "n": 0,
+    "p50": null,
+    "p95": null
+  },
+  "offsetFromFastestEcho": {
+    "n": 0,
+    "p50": null,
+    "p10": null,
+    "p90": null,
+    "spread": null
+  }
+}

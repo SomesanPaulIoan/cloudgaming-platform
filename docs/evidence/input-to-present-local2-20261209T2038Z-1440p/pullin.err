@@ -1,0 +1,12 @@
+Traceback (most recent call last):
+  File "/home/paul-ioan-somesan-rig-ai-2/cloudgaming-streaming-full/scripts/qa-guest-file.py", line 99, in <module>
+    main()
+  File "/home/paul-ioan-somesan-rig-ai-2/cloudgaming-streaming-full/scripts/qa-guest-file.py", line 90, in main
+    data = read_file(sock, args.guest_path)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/paul-ioan-somesan-rig-ai-2/cloudgaming-streaming-full/scripts/qa-guest-file.py", line 70, in read_file
+    handle = call("guest-file-open", {"path": guest_path, "mode": "rb"})
+             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/home/paul-ioan-somesan-rig-ai-2/cloudgaming-streaming-full/scripts/qa-guest-file.py", line 66, in call
+    raise RuntimeError(f"guest agent rejected {operation}")
+RuntimeError: guest agent rejected guest-file-open
