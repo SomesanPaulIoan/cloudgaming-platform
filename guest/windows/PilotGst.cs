@@ -125,6 +125,7 @@ public sealed class PilotGst : IDisposable
     readonly AuxSender onDirectAux;
     IntPtr directPacer;
     bool directSender;
+    bool traceDirectStartup;
     const string TwccUri = "http://www.ietf.org/id/draft-holmer-rmcat-transport-wide-cc-extensions-01";
 
     [StructLayout(LayoutKind.Sequential)]
@@ -277,6 +278,8 @@ public sealed class PilotGst : IDisposable
         if (directSender) ConfigureDirect();
         if (gst_element_set_state(pipeline, 4) == 0)
             throw new InvalidOperationException(CheckError() ?? "GStreamer could not enter PLAYING.");
+        traceDirectStartup = lan && directSender;
+        if (traceDirectStartup) NoteDirectStartup("qpc-playing");
         if (directSender) NegotiateDirect();
         leaseWatch = new Timer(CheckLease, null, 0, 200);
     }
@@ -354,6 +357,18 @@ public sealed class PilotGst : IDisposable
         finally { gst_mini_object_unref(promise); }
     }
 
+    static void NoteDirectStartup(string stage)
+    {
+        long ms = (long)Milliseconds(Stopwatch.GetTimestamp());
+        try
+        {
+            File.AppendAllText(Path.Combine(Path.GetTempPath(), "cloudgaming-gta-startup-timing.log"),
+                stage + " " + ms.ToString(CultureInfo.InvariantCulture) + Environment.NewLine);
+        }
+        catch (IOException error) { Console.Error.WriteLine("QA startup timing: " + error.Message); }
+        catch (UnauthorizedAccessException error) { Console.Error.WriteLine("QA startup timing: " + error.Message); }
+    }
+
     void NegotiateDirect()
     {
         IntPtr peer = gst_bin_get_by_name(pipeline, "direct_sender");
@@ -372,6 +387,7 @@ public sealed class PilotGst : IDisposable
                 }, "video caps");
             }
             finally { g_object_unref(pad); }
+            if (traceDirectStartup) NoteDirectStartup("qpc-caps");
             AddConsumer(IntPtr.Zero, IntPtr.Zero, peer, IntPtr.Zero);
             if (channel == IntPtr.Zero || controlChannel == IntPtr.Zero)
                 throw new InvalidOperationException("Direct sender could not create both input channels.");
@@ -393,6 +409,7 @@ public sealed class PilotGst : IDisposable
                 return state == 2;
             }, "ICE gathering");
 
+            if (traceDirectStartup) NoteDirectStartup("qpc-local-ice");
             IntPtr local;
             g_object_get(peer, "local-description", out local, IntPtr.Zero);
             if (local == IntPtr.Zero) throw new InvalidOperationException("Local SDP missing.");
@@ -409,6 +426,7 @@ public sealed class PilotGst : IDisposable
             if (!offer.Contains(TwccUri) || !offer.Contains("transport-cc") || !offer.Contains("a=candidate:"))
                 throw new InvalidOperationException("Direct SDP lacks ICE or congestion feedback.");
             string answer = ExchangeDirectOffer(offer);
+            if (traceDirectStartup) NoteDirectStartup("qpc-answer");
             // Chrome may reuse the offered extmap while omitting unsupported feedback formats.
             if (!answer.Contains(TwccUri) || !answer.Contains("transport-cc"))
                 throw new InvalidOperationException("Browser did not negotiate congestion feedback.");

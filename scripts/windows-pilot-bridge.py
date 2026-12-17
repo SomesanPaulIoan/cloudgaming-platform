@@ -112,15 +112,23 @@ def main():
         controller.startup_since = started
     media_seconds = 750 if trace else 600
     seat_probe = str(ROOT / "scripts/windows-seat-probe.py")
-    status = subprocess.check_output(["/usr/bin/python3", seat_probe, "gta-running"],
-                                     text=True, cwd=ROOT, timeout=45).strip()
-    if status == "GTA_STOPPED":
-        subprocess.run(["/usr/bin/python3", seat_probe, "gta-launch"],
-                       check=True, cwd=ROOT, timeout=350)
+    def ensure_game():
+        status = subprocess.check_output(["/usr/bin/python3", seat_probe, "gta-running"],
+                                         text=True, cwd=ROOT, timeout=45).strip()
+        if status == "GTA_STOPPED":
+            subprocess.run(["/usr/bin/python3", seat_probe, "gta-launch"],
+                           check=True, cwd=ROOT, timeout=350)
+        if trace:
+            print(f"QA_STARTUP game-verified {1000 * (monotonic() - started):.1f}", flush=True)
+
+    # The interactive sender independently verifies the GTA process, signature
+    # and hardware adapter before producing media. On a prepared LAN seat,
+    # dispatch it first and run the slower launcher only if no offer arrives.
+    prefer_warm = args.lan and golden
+    if not prefer_warm:
+        ensure_game()
     if controller.current() is None:
         return
-    if trace:
-        print(f"QA_STARTUP game-verified {1000 * (monotonic() - started):.1f}", flush=True)
     def run_sender(controller):
         ticket = secrets.token_urlsafe(24)
         with TemporaryDirectory(dir=ROOT / "runtime", prefix="windows-generation.") as directory:
@@ -207,8 +215,11 @@ def main():
             controller.startup_since = started
         active = controller.current()
         if active is not None and not active["offer"]:
-            print("Retrying private WHIP startup after sender exit.", file=sys.stderr)
-            run_sender(controller)
+            if prefer_warm:
+                ensure_game()
+            if controller.current() is not None:
+                print("Retrying private media startup after sender exit.", file=sys.stderr)
+                run_sender(controller)
     with db() as conn:
         closed = revoke(conn, args.account, args.session, args.generation)
         if not closed:

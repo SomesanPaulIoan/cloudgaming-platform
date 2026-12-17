@@ -166,6 +166,7 @@ def main():
         parser.error("Camera motion is only available for local GTA comparisons")
     if args.resume_paused_story and not args.gameplay_camera:
         parser.error("Resuming paused Story Mode requires a local camera comparison")
+    guest_dispatch = time.monotonic()
     stream = channel()
     try:
         io = next(stream)
@@ -321,9 +322,12 @@ if ($owner.User -ne 'pcgqa') {{ throw 'GTA is not running as the pilot user.' }}
                 files = ("Test-QAWebRtc.ps1", fixture, *helpers)
                 for file in dict.fromkeys(files):
                     upload_payload(io, file)
+                if args.pilot_lan:
+                    print(f"QA_STARTUP_QGA staged {1000 * (time.monotonic() - guest_dispatch):.1f}", flush=True)
                 helper = "".join(f",'{file}'" for file in dict.fromkeys(helpers))
                 command = r'''
 $ErrorActionPreference='Stop'
+$taskClock = [Diagnostics.Stopwatch]::StartNew()
 $identity = (Get-CimInstance Win32_ComputerSystem).UserName
 if ($identity -notmatch '\\pcgqa$') { throw 'The guest must be signed in as the local QA operator.' }
 $path = '\CloudGamingV2\'
@@ -364,6 +368,7 @@ try {
         Remove-Item -LiteralPath $receipt -ErrorAction SilentlyContinue
     }
     Start-ScheduledTask -TaskName $name -TaskPath $path
+    if ($cmd -match ' -PilotLan(?: |$)') { "QA_STARTUP_TASK scheduler-dispatched $($taskClock.ElapsedMilliseconds)" }
     Start-Sleep -Seconds 3
     $waitSeconds = if ($extended) { 785 } elseif ($isGameLaunch) { 205 } elseif ($isPilot) { 635 } else { 105 }
     for ($i=0; $i -lt $waitSeconds; $i++) {
@@ -441,6 +446,10 @@ try {
                 code, output = run(io, POWERSHELL, "-NoProfile", "-NonInteractive", "-Command",
                                    command, timeout=810 if args.pilot_trace else 660 if args.pilot_input else 230 if args.action == "gta-launch" else 130,
                                    capture_errors=True)
+            if args.pilot_lan:
+                for line in output.splitlines():
+                    if re.fullmatch(r"QA_STARTUP_TASK scheduler-dispatched [0-9]+", line):
+                        print(line, flush=True)
             if code:
                 if args.action == "gta" and args.pilot_trace:
                     for receipt in ("cloudgaming-gta-launcher.failure", "cloudgaming-gta-probe.failure"):

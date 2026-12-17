@@ -29,6 +29,10 @@ function Trace-InputStartup([string]$Phase) {
     }
 }
 Trace-InputStartup 'input-entry'
+if ($PilotStartupTrace) {
+    $qpc = [long]([Diagnostics.Stopwatch]::GetTimestamp() * 1000.0 / [Diagnostics.Stopwatch]::Frequency)
+    Add-Content -LiteralPath (Join-Path $env:TEMP 'cloudgaming-gta-startup-timing.log') -Value "qpc-input-entry $qpc"
+}
 . (Join-Path $PSScriptRoot 'Get-QAGameImage.ps1')
 $session = (Get-Process -Id $PID).SessionId
 $expected = 'G:\SteamLibrary\steamapps\common\Grand Theft Auto V Enhanced\GTA5_Enhanced.exe'

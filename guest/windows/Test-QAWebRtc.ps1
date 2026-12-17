@@ -54,7 +54,10 @@ if ($PilotGcc1ms -and (!$PilotDirectSender -or !$PilotTrace -or !$PilotVideoOnly
 }
 $startup = [Diagnostics.Stopwatch]::StartNew()
 $startupReceipt = Join-Path $env:TEMP 'cloudgaming-gta-startup-timing.log'
-if ($PilotTrace) { Set-Content -LiteralPath $startupReceipt -Value 'entry 0' }
+if ($PilotTrace) {
+    $qpc = [long]([Diagnostics.Stopwatch]::GetTimestamp() * 1000.0 / [Diagnostics.Stopwatch]::Frequency)
+    Set-Content -LiteralPath $startupReceipt -Value @('entry 0', "qpc-entry $qpc")
+}
 function Trace-Startup([string]$Phase) {
     if ($PilotTrace) {
         Add-Content -LiteralPath $startupReceipt -Value "$Phase $($startup.ElapsedMilliseconds)"
@@ -115,7 +118,10 @@ if ($GtaEnhanced) {
         if ($luids | Where-Object { $_ -notin $hardwareLuids }) {
             throw 'GTA reported 3D activity on an unapproved adapter.'
         }
-        if ($luids | Where-Object { $_ -in $hardwareLuids }) { $hardwareSamples++ }
+        if ($luids | Where-Object { $_ -in $hardwareLuids }) {
+            $hardwareSamples++
+            if ($PilotLan -and $PilotDirectSender -and $hardwareSamples -eq 3) { break }
+        }
         if ($sample -lt 4) { Start-Sleep -Milliseconds 600 }
     }
     if ($hardwareSamples -lt 3) { throw 'GTA hardware rendering is not yet confirmed.' }
