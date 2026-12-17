@@ -166,6 +166,7 @@ def main():
         parser.error("Camera motion is only available for local GTA comparisons")
     if args.resume_paused_story and not args.gameplay_camera:
         parser.error("Resuming paused Story Mode requires a local camera comparison")
+    guest_dispatch = time.monotonic()
     stream = channel()
     try:
         io = next(stream)
@@ -321,6 +322,8 @@ if ($owner.User -ne 'pcgqa') {{ throw 'GTA is not running as the pilot user.' }}
                 files = ("Test-QAWebRtc.ps1", fixture, *helpers)
                 for file in dict.fromkeys(files):
                     upload_payload(io, file)
+                if args.pilot_lan:
+                    print(f"QA_STARTUP_QGA staged {1000 * (time.monotonic() - guest_dispatch):.1f}", flush=True)
                 helper = "".join(f",'{file}'" for file in dict.fromkeys(helpers))
                 command = r'''
 $ErrorActionPreference='Stop'
